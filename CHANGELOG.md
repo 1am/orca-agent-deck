@@ -15,7 +15,7 @@ A new look for the keys, and a key for Claude's remaining use. Version 0.3.3.0, 
 
 - **Every key redrawn (A-neo):** nothing smaller than 22 px, main text 28 px, pane names two lines of 24–28 px that end in an ellipsis instead of running off the key.
 - **「Claude の残り」keys:** the number is white on every ground, and the character is 44 px wide so its face reads on the key.
-- **Status key:** without the Orca plugin it says「slow updates」and no longer the version, which was cut to「…」on the key. With the plugin it still says「live」and the version.
+- **Status key:** without the Orca plugin the caption「slow updates <version>」now breaks before the version (「slow updates」/「1.4.245」) instead of being cut to「…」.
 
 ## [0.3.2] - 2026-11-22
 

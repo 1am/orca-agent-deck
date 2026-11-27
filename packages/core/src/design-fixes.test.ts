@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { claudeCells } from './claude-character.ts';
 import {
   EDGE_PX,
+  MIN_AUX_PX,
   MIN_PANE_PX,
+  WIDE_CAPTION_WIDTH,
   PANE_NAME_WIDTH,
   QUOTA_CHARACTER_PX,
   QUOTA_GROUND,
@@ -166,45 +168,59 @@ describe('quota key: a character big enough for its face', () => {
   });
 });
 
-describe('Status key: the degraded caption is short enough to read whole', () => {
+describe('Status key: a long caption breaks before its last word', () => {
   const degraded = {
     mode: 'degraded',
     version: '0.3.3',
     unsupported: false,
     hostsDown: 0,
   } as const;
-  const facts = {
-    orcaRunning: true,
-    orcaVersion: '0.3.3',
-    orcaUnsupported: false,
-    binSource: 'app-bundle',
-    mappedSlots: 4,
-  } as const;
 
-  it('says only "slow updates", whatever the version; live still names it', async () => {
+  it('the caption is unchanged, with the version', async () => {
     const { statusInfo } = await import('./render.ts');
-    expect(statusInfo(degraded).caption).toBe('slow updates');
-    expect(statusInfo({ ...degraded, version: null }).caption).toBe('slow updates');
+    expect(statusInfo(degraded).caption).toBe('slow updates 0.3.3');
     expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('live 0.3.3');
   });
 
-  it('the doctor says the same', async () => {
-    const { doctorInfo, runChecks } = await import('./doctor.ts');
-    const link = { mode: 'degraded' as const, version: '0.3.3', hostsDown: 0 };
-    expect(doctorInfo(runChecks(facts), { ...link, orcaPlugin: null }).caption).toBe(
-      'slow updates',
-    );
-    expect(doctorInfo(runChecks(facts), { ...link, orcaPlugin: 'asleep' }).caption).toBe(
-      'live 0.3.3',
-    );
+  it('wraps as「slow updates」then the version, both lines whole and at least 22 px', async () => {
+    const { layoutInfoCaption, statusInfo } = await import('./render.ts');
+    for (const version of ['1.4.245', '0.3.3', '1.4.2', '1.10.123']) {
+      const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
+      expect(lines, version).toEqual(['slow updates', version]);
+      expect(size).toBeGreaterThanOrEqual(22);
+    }
   });
 
-  it('lays out in at most two caption lines, every word whole, without an ellipsis', async () => {
-    const { layoutInfoCaption, renderInfoKey, statusInfo } = await import('./render.ts');
-    const m = statusInfo(degraded);
-    const { lines } = layoutInfoCaption(m.caption);
-    expect(lines.length).toBeLessThanOrEqual(2);
-    expect(lines.join(' ')).toBe('slow updates');
-    expect(renderInfoKey(m)).not.toContain('…');
+  it('「slow updates」is allowed nearer the edge than 8 px, but never off the key', async () => {
+    const { layoutInfoCaption, statusInfo, textWidth } = await import('./render.ts');
+    const [head, tail] = layoutInfoCaption(
+      statusInfo({ ...degraded, version: '1.4.245' }).caption,
+    ).lines;
+    const size = MIN_AUX_PX;
+    // The drawn ink (rsvg-convert, Helvetica and DejaVu alike) is 4.5 % wider than textWidth here.
+    const ink = (l: string) => textWidth(l, size) * 1.045;
+    const left = (l: string) => 72 - ink(l) / 2;
+    expect(left(head!)).toBeLessThan(EDGE_PX);
+    expect(72 - ink(head!) / 2).toBeGreaterThanOrEqual(0);
+    expect(72 + ink(head!) / 2).toBeLessThanOrEqual(144);
+    expect(textWidth(head!, size)).toBeLessThanOrEqual(WIDE_CAPTION_WIDTH);
+    expect(72 - ink(tail!) / 2).toBeGreaterThanOrEqual(EDGE_PX - 2);
+    expect(textWidth(tail!, size)).toBeLessThanOrEqual(124);
+  });
+
+  it('only a version too long for the key ends in an ellipsis, inside the edge', async () => {
+    const { layoutInfoCaption, statusInfo, textWidth } = await import('./render.ts');
+    const version = `1.4.245-preview-${'1234567890'.repeat(3)}`;
+    const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('slow updates');
+    expect(lines[1]!.endsWith('…')).toBe(true);
+    expect(lines[1]!.length).toBeLessThan(version.length);
+    expect(textWidth(lines[1]!, size)).toBeLessThanOrEqual(124);
+  });
+
+  it('a caption that fits by wrapping alone is left alone', async () => {
+    const { layoutInfoCaption } = await import('./render.ts');
+    expect(layoutInfoCaption('Orca not running').lines).toEqual(['Orca not', 'running']);
   });
 });

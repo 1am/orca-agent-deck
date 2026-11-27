@@ -410,6 +410,16 @@ export function layoutInfoCaption(caption: string): { lines: string[]; size: num
   for (const size of [26, 24]) if (textWidth(text, size) <= width) return { lines: [text], size };
   const size = MIN_AUX_PX;
   const lines = wrap(text, size, width);
+  // The last word (the version after「slow updates」) broken over lines or cut: break before it
+  // instead, when the words before it fit the key on one line. The first line may then come
+  // nearer the edge than the usual 8 px (「slow updates」at 22 px leaves 3 px), never off the key;
+  // the last word keeps the usual margin and ends in an ellipsis only when it is too long.
+  const at = text.lastIndexOf(' ');
+  if (at > 0 && lines.at(-1) !== (text.split(' ').pop() ?? text)) {
+    const head = text.slice(0, at);
+    if (textWidth(head, size) <= WIDE_CAPTION_WIDTH)
+      return { lines: [head, truncate(text.slice(at + 1), size, width)], size };
+  }
   if (lines.length <= 2) return { lines, size };
   const cut = lines.slice(0, 2);
   cut[1] = truncate(`${cut[1] ?? ''} ${lines.slice(2).join(' ')}`, size, width);
@@ -419,6 +429,12 @@ export function layoutInfoCaption(caption: string): { lines: string[]; size: num
 /** Margins of the 144-unit key. */
 /** How far every text and mark stays from the key's edge (the frame Stream Deck draws). */
 export const EDGE_PX = 8;
+/**
+ * A caption line that only reads whole at its full length (「slow updates」, 22 px) may come this
+ * near the key's edge instead: textWidth is a little narrower than the drawn ink, which leaves 3 px
+ * on the key on each side.
+ */
+export const WIDE_CAPTION_WIDTH = 144 - 2 * EDGE_PX + 12;
 const MX = 12;
 const MY = 12;
 /** Room for a pane name: from `MX` to `EDGE_PX` short of the right edge, less the text's outline (1.5). */
@@ -753,7 +769,7 @@ export function statusInfo(o: {
   }
   return o.mode === 'live'
     ? { tone: 'completed', value: 'OK', caption: `live ${o.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: 'slow updates' };
+    : { tone: 'idle', value: 'OK', caption: `slow updates ${o.version ?? ''}`.trim() };
 }
 
 /**
