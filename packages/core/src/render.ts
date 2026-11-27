@@ -219,7 +219,25 @@ function glyphWidth(c: string): number {
   if (c === '…') return 1;
   if (c >= 'A' && c <= 'Z') return 0.68;
   if (c >= '0' && c <= '9') return 0.56;
-  return 0.54;
+  return isWide(c) ? 1 : 0.54;
+}
+
+/**
+ * Characters drawn one em wide in a sans font: CJK ideographs, kana, full-width forms and the
+ * CJK punctuation and symbols that Japanese pane names use (`・`, `｜`, `→`). Measured narrow
+ * before, such a line was laid out as fitting and ran off the key's right edge.
+ */
+export function isWide(c: string): boolean {
+  const p = c.codePointAt(0) ?? 0;
+  return (
+    (p >= 0x3000 && p <= 0x303f) || // CJK punctuation (、。「」)
+    (p >= 0x3040 && p <= 0x30ff) || // kana
+    (p >= 0x3200 && p <= 0x33ff) || // enclosed CJK, compatibility
+    (p >= 0x4e00 && p <= 0x9fff) || // CJK ideographs
+    (p >= 0xff00 && p <= 0xff60) || // full-width forms (Ａ！)：)
+    (p >= 0xffe0 && p <= 0xffe6) || // full-width signs (｜→)
+    (p >= 0x2000 && p <= 0x206f && p !== 0x2026) // general punctuation (—)
+  );
 }
 
 export const textWidth = (s: string, size: number): number =>
@@ -255,10 +273,11 @@ function wrap(text: string, size: number, width: number): string[] {
 }
 
 /** Cuts a line until it plus an ellipsis fits `width`. */
-function truncate(line: string, size: number, width: number): string {
-  let l = line.trimEnd();
-  while (l.length > 0 && textWidth(`${l}…`, size) > width) l = l.slice(0, -1).trimEnd();
-  return `${l}…`;
+function truncate(line: string, size: number, width: number, always = false): string {
+  let l = [...line.trimEnd()];
+  if (!always && textWidth(l.join(''), size) <= width) return l.join('');
+  while (l.length > 0 && textWidth(`${l.join('')}…`, size) > width) l = l.slice(0, -1);
+  return `${l.join('').trimEnd()}…`;
 }
 
 /** Name box: below the top line, 10% bottom margin; everything must stay inside. */
@@ -366,18 +385,21 @@ export function paneTitle(label: string): string {
  * fit is cut with an ellipsis. The size never goes below the minimum, long names lose their tail.
  */
 export function layoutPaneName(label: string): { lines: string[]; size: number } {
-  const width = 126;
+  const width = PANE_NAME_WIDTH;
   const title = ellipsis(paneTitle(label), 160);
   // 28 px when it fits in two lines, else as large as fits down to 24 px.
   for (let size = MIN_MAIN_PX; size >= MIN_PANE_PX; size--) {
     const lines = wrap(title, size, width);
     if (lines.length <= 2) return { lines, size };
   }
+  // Nothing smaller: two lines at the minimum, the second ends in an ellipsis (the rest is cut).
   const size = MIN_PANE_PX;
   const lines = wrap(title, size, width);
-  const cut = lines.slice(0, 2);
-  cut[1] = truncate(`${cut[1] ?? ''} ${lines.slice(2).join(' ')}`, size, width);
-  return { lines: cut, size };
+  // The second line, with the rest of the name after it, is cut where it still ends in an ellipsis.
+  const second = lines[1] ?? '';
+  const rest = lines.slice(2).join(' ');
+  const joined = second + (rest && !/[-_./\s]$/.test(second) ? ' ' : '') + rest;
+  return { lines: [lines[0] ?? '', truncate(joined, size, width, true)], size };
 }
 
 /** Caption of an info key: `MIN_AUX_PX`, at most two lines, centred. */
@@ -395,8 +417,12 @@ export function layoutInfoCaption(caption: string): { lines: string[]; size: num
 }
 
 /** Margins of the 144-unit key. */
+/** How far every text and mark stays from the key's edge (the frame Stream Deck draws). */
+export const EDGE_PX = 8;
 const MX = 12;
 const MY = 12;
+/** Room for a pane name: from `MX` to `EDGE_PX` short of the right edge, less the text's outline (1.5). */
+export const PANE_NAME_WIDTH = 144 - EDGE_PX - MX - 2;
 const RIGHT = 144 - MX;
 
 /**
@@ -582,20 +608,31 @@ export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
   );
 }
 
-/** Ground of a quota key by level: the palette of the matching state; unknown = unmapped. */
-const QUOTA_GROUND: Record<QuotaLevel, { from: string; to: string }> = {
-  normal: PALETTE.working,
-  warning: PALETTE.needs_input,
-  critical: PALETTE.error,
+/**
+ * Ground of a quota key by level: the `from` colour of the matching state (the level is told by
+ * the ground), with a light end darkened just enough that white reads on it at 4.5:1 or better
+ * (the number and the name are white on every level); unknown = unmapped.
+ */
+export const QUOTA_GROUND: Record<QuotaLevel, { from: string; to: string }> = {
+  normal: { from: PALETTE.working.from, to: '#0d7cb2' },
+  warning: { from: PALETTE.needs_input.from, to: '#9e6a0b' },
+  critical: { from: PALETTE.error.from, to: '#da343a' },
   unknown: PALETTE.unmapped,
 };
-/** Number colour by level: white normally, amber under the warning share, red-pink under the critical share. */
-const QUOTA_NUM_INK: Record<QuotaLevel, string> = {
-  normal: '#ffffff',
-  warning: '#ffd27a',
-  critical: '#ff9e9e',
-  unknown: '#ffffff',
-};
+
+/** Relative luminance of a `#rrggbb` colour (WCAG). */
+export function luminance(hex: string): number {
+  const ch = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = ch.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+}
+
+/** Light-to-dark luminance ratio of two `#rrggbb` colours (WCAG), at least 1. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
 
 /** Clock glyph on a 16 grid, drawn in `ink`, scaled to `size`. */
 function clockGlyph(ink: string, size: number): string {
@@ -609,10 +646,24 @@ function resetGlyph(ink: string, size: number): string {
 
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 
+/** Width of the quota character on the key (16 x 12 grid: 44 x 33 px). */
+export const QUOTA_CHARACTER_PX = 44;
+
+/**
+ * The account name beside the character in a box `width` wide: `MIN_MAIN_PX` when it fits, else
+ * smaller down to `MIN_AUX_PX`, else cut with an ellipsis at `MIN_AUX_PX`.
+ */
+export function fitQuotaName(name: string, width: number): { text: string; size: number } {
+  for (let size = MIN_MAIN_PX; size > MIN_AUX_PX; size--)
+    if (textWidth(name, size) <= width) return { text: name, size };
+  return { text: truncate(name, MIN_AUX_PX, width), size: MIN_AUX_PX };
+}
+
 /**
  * "Claude の残り" key, one account: the Claude character (its face follows the quota), the account's
  * name, a ring when it is the account in use, the remaining share of session / weekly / Fable with
  * bars, and the next reset (or the age of the values, or when Orca retries) as the footer.
+ * Every text on the key is white; the level is told by the ground alone.
  */
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
@@ -622,15 +673,20 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const fg = hc?.fg ?? '#ffffff';
   const ink = hc ? fg : '#ffffff';
   // Layout of the page-1 sheet (案 3): character and name on top, the lower of W and F as one big number,
-  // the date line at the bottom. Name, letter and date 28 px; the number 44 px.
-  const chSize = 36;
+  // the date line at the bottom. Letter and date 28 px; the number 44 px.
+  // The character is 44 px wide (33 tall) so the face reads at 1x; the name sits beside it, inside the ring
+  // with it, and shrinks from 28 px to 22 px (then is cut) to stay 8 px short of the right edge.
+  const chSize = QUOTA_CHARACTER_PX;
+  const chY = 3;
   const name = quotaName(q.index, q.name);
-  const fs = 28;
+  const fs = MIN_MAIN_PX;
   const pick = quotaPick(q.weekly, q.fable);
-  const character = `<g transform="translate(${MX} 4)">${claudeCharacter(q.expression, { size: chSize, shadow: !hc })}</g>`;
+  const character = `<g transform="translate(${MX} ${chY})">${claudeCharacter(q.expression, { size: chSize, shadow: !hc })}</g>`;
   const nameX = MX + chSize + 6;
-  const nameY = 4 + (chSize * 12) / 16 / 2 + fs * 0.36;
-  const ringW = nameX + textWidth(name, fs) + 10 - (MX - 5);
+  const nameBox = 144 - EDGE_PX - 10 - nameX;
+  const fitted = fitQuotaName(name, nameBox);
+  const nameY = chY + (chSize * 12) / 16 / 2 + fitted.size * 0.36;
+  const ringW = nameX + textWidth(fitted.text, fitted.size) + 10 - (MX - 5);
   const activeRing = q.active
     ? `<rect x="${MX - 5}" y="1" width="${ringW.toFixed(1)}" height="40" rx="20" fill="none" stroke="${ink}" stroke-width="2.5"/>`
     : '';
@@ -638,11 +694,7 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const value = pick.window?.remaining ?? null;
   const body =
     text(MX, 68, fs, letter, { ink: fg, outline: !hc }) +
-    text(RIGHT, 107, 44, pct(value), {
-      anchor: 'end',
-      ink: hc ? fg : QUOTA_NUM_INK[q.level],
-      outline: !hc,
-    });
+    text(RIGHT, 107, 44, pct(value), { anchor: 'end', ink: fg, outline: !hc });
   // Date line: the reset of the shown window; or, when the values are not fresh, a clock and the time.
   const fY = 133;
   const footerInk = q.footer.kind === 'reset' || q.footer.kind === 'none' ? fg : '#ffd27a';
@@ -666,7 +718,7 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       : `<rect width="144" height="144" fill="${pal.from}"/><rect width="144" height="144" fill="url(#${gid})"/>`) +
     activeRing +
     character +
-    text(nameX, nameY.toFixed(1), fs, name, { ink: fg, outline: !hc }) +
+    text(nameX, nameY.toFixed(1), fitted.size, fitted.text, { ink: fg, outline: !hc }) +
     body +
     footer +
     `</svg>`

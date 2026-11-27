@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.3] - unreleased
+
+A new look for the keys, and a key for Claude's remaining use. Version 0.3.3.0, so a Stream Deck that still has 0.3.2 can tell them apart.
+
+### Added
+
+- **New action「Claude の残り」(Claude's remaining):** one account per key, the lower of the weekly and Fable shares as one number, the reset time, and a Claude character whose face follows the quota.
+- **Version 0.3.3** across the Stream Deck plugin, the Orca plugin and their manifests.
+
+### Changed
+
+- **Every key redrawn (A-neo):** nothing smaller than 22 px, main text 28 px, pane names two lines of 24–28 px that end in an ellipsis instead of running off the key.
+- **「Claude の残り」keys:** the number is white on every ground, and the character is 44 px wide so its face reads on the key.
+
 ## [0.3.2] - 2026-11-22
 
 Three fixes for the Agent Deck panel and for keys of paired servers.

@@ -214,7 +214,7 @@ describe('quota key', () => {
     expect(stale).not.toContain('最終');
   });
 
-  it('changes the number colour and the background by level', () => {
+  it('changes the background by level; the number stays white', () => {
     // Fill of the last drawn (top) W number.
 
     const ground = (q: QuotaView) =>
@@ -226,8 +226,8 @@ describe('quota key', () => {
         (m) => m[1],
       );
     expect(ink(variants.normal!)).toEqual(['#ffffff']);
-    expect(ink(variants.low!)).toEqual(['#ffd27a']);
-    expect(ink(variants.critical!)).toEqual(['#ff9e9e']);
+    expect(ink(variants.low!)).toEqual(['#ffffff']);
+    expect(ink(variants.critical!)).toEqual(['#ffffff']);
     // S is not shown: a low S alone neither colours the number nor the ground.
     expect(ink(variants['low S only']!)).toEqual(['#ffffff']);
     expect(ground(variants['low S only']!)).toBe(PALETTE.working.from);
