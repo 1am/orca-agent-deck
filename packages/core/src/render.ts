@@ -753,7 +753,7 @@ export function statusInfo(o: {
   }
   return o.mode === 'live'
     ? { tone: 'completed', value: 'OK', caption: `live ${o.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `slow updates ${o.version ?? ''}`.trim() };
+    : { tone: 'idle', value: 'OK', caption: 'slow updates' };
 }
 
 /**

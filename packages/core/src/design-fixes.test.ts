@@ -165,3 +165,46 @@ describe('quota key: a character big enough for its face', () => {
     expect(fitQuotaName('A1', 64)).toEqual({ text: 'A1', size: 28 });
   });
 });
+
+describe('Status key: the degraded caption is short enough to read whole', () => {
+  const degraded = {
+    mode: 'degraded',
+    version: '0.3.3',
+    unsupported: false,
+    hostsDown: 0,
+  } as const;
+  const facts = {
+    orcaRunning: true,
+    orcaVersion: '0.3.3',
+    orcaUnsupported: false,
+    binSource: 'app-bundle',
+    mappedSlots: 4,
+  } as const;
+
+  it('says only "slow updates", whatever the version; live still names it', async () => {
+    const { statusInfo } = await import('./render.ts');
+    expect(statusInfo(degraded).caption).toBe('slow updates');
+    expect(statusInfo({ ...degraded, version: null }).caption).toBe('slow updates');
+    expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('live 0.3.3');
+  });
+
+  it('the doctor says the same', async () => {
+    const { doctorInfo, runChecks } = await import('./doctor.ts');
+    const link = { mode: 'degraded' as const, version: '0.3.3', hostsDown: 0 };
+    expect(doctorInfo(runChecks(facts), { ...link, orcaPlugin: null }).caption).toBe(
+      'slow updates',
+    );
+    expect(doctorInfo(runChecks(facts), { ...link, orcaPlugin: 'asleep' }).caption).toBe(
+      'live 0.3.3',
+    );
+  });
+
+  it('lays out in at most two caption lines, every word whole, without an ellipsis', async () => {
+    const { layoutInfoCaption, renderInfoKey, statusInfo } = await import('./render.ts');
+    const m = statusInfo(degraded);
+    const { lines } = layoutInfoCaption(m.caption);
+    expect(lines.length).toBeLessThanOrEqual(2);
+    expect(lines.join(' ')).toBe('slow updates');
+    expect(renderInfoKey(m)).not.toContain('…');
+  });
+});

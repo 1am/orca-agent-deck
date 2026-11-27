@@ -426,5 +426,5 @@ export function doctorInfo(
   // next agent event and the runtime socket already serves the data.
   return ok.mode === 'live' || ok.orcaPlugin === 'asleep'
     ? { tone: 'completed', value: 'OK', caption: `live ${ok.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `slow updates ${ok.version ?? ''}`.trim() };
+    : { tone: 'idle', value: 'OK', caption: 'slow updates' };
 }
