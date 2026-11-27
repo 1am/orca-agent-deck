@@ -1,0 +1,221 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ui = vi.hoisted(() => ({
+  action: undefined as { id: string } | undefined,
+  sendToPropertyInspector: vi.fn<(payload: unknown) => Promise<void>>(async () => {}),
+}));
+vi.mock('./pi-send.ts', () => ({ sendToInspectorOf: vi.fn(async () => {}) }));
+vi.mock('@elgato/streamdeck', () => ({
+  default: { ui, logger: { info: vi.fn() } },
+  action: () => (target: unknown) => target,
+  SingletonAction: class {},
+}));
+
+const load = async () => await import('./quota.ts');
+
+// Shape of `orca account list --json`; made-up values. The e-mail must never show up anywhere.
+const T = Date.UTC(2026, 10, 28, 12, 0);
+const win = (usedPercent: number, resetsAt: number | null = T + 3_600_000) => ({
+  usedPercent,
+  resetsAt,
+});
+const accountList = (status = 'ok') =>
+  JSON.stringify({
+    result: {
+      claude: {
+        activeAccountId: 'id-2',
+        accounts: [
+          { id: 'id-1', email: 'secret@example.test' },
+          { id: 'id-2' },
+          { id: 'id-3' },
+          { id: 'id-4' },
+        ],
+      },
+      rateLimits: {
+        claude: { status, session: win(10), weekly: win(96), fableWeekly: win(30), updatedAt: T },
+        inactiveClaudeAccounts: [
+          {
+            accountId: 'id-1',
+            rateLimits: {
+              status: 'ok',
+              session: win(10),
+              weekly: win(50),
+              fableWeekly: null,
+              updatedAt: T,
+            },
+          },
+        ],
+      },
+    },
+  });
+
+/** A key event; `payload.settings` is what the SDK delivers with willAppear / didReceiveSettings. */
+const ev = (id: string, payload: unknown = {}, settings: unknown = {}) => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the SDK hands the image back
+  const setImage = vi.fn(async (_img: string) => {});
+  return {
+    setImage,
+    event: {
+      action: { id, isKey: () => true, setImage, setTitle: vi.fn(async () => {}) },
+      payload: { settings, ...(payload as object) },
+    } as never,
+  };
+};
+/** The SVG of the last image sent for an event. */
+const lastSvg = (e: ReturnType<typeof ev>) => decodeURIComponent(e.setImage.mock.calls.at(-1)![0]);
+
+describe('quota key', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    ui.sendToPropertyInspector.mockClear();
+    ui.action = { id: 'K1' };
+  });
+
+  it('settings: account 1..4 (else 1) and an optional name', async () => {
+    const { quotaSettings } = await load();
+    expect(quotaSettings({})).toEqual({ account: 1, name: null });
+    expect(quotaSettings({ account: 3, name: ' 仕事 ' })).toEqual({ account: 3, name: '仕事' });
+    expect(quotaSettings({ account: 9 })).toEqual({ account: 4, name: null });
+    expect(quotaSettings({ account: 0 })).toEqual({ account: 1, name: null });
+    expect(quotaSettings({ account: '2', name: 7 })).toEqual({ account: 2, name: null });
+  });
+
+  it('source: reads `account list --json` only, and parses it', async () => {
+    const { accountListSource } = await load();
+    const calls: string[][] = [];
+    const exec = async (args: string[]) => {
+      calls.push(args);
+      return accountList();
+    };
+    const read = await accountListSource(exec)();
+    expect(calls).toEqual([['account', 'list', '--json']]);
+    expect(read?.accounts.map((a) => a.active)).toEqual([false, true, false, false]);
+    expect(JSON.stringify(read)).not.toContain('example');
+  });
+
+  it('the cache is shared: one read for the four keys, and the exec runs once', async () => {
+    const exec = vi.fn(async () => accountList());
+    const { QuotaKey, accountListSource, quotaCache } = await load();
+    const source = accountListSource(exec);
+    const key = new QuotaKey(async () => ({}) as never, source);
+    expect(quotaCache(source)).toBe(quotaCache(source));
+    const images: string[] = [];
+    for (const id of ['K1', 'K2', 'K3', 'K4']) {
+      const e = ev(id, {}, { account: Number(id[1]) });
+      await key.onWillAppear(e.event);
+      images.push(lastSvg(e));
+    }
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(key.view('K1')).toMatchObject({ index: 1, name: 'A1', active: false, level: 'normal' });
+    expect(key.view('K2')).toMatchObject({
+      index: 2,
+      name: 'A2',
+      active: true,
+      level: 'critical',
+      expression: 'surprised',
+    });
+    expect(key.view('K3')).toMatchObject({ index: 3, level: 'unknown', expression: 'sleepy' });
+    // Every key shows its own account: the images differ and each carries its number and name.
+    expect(new Set(images).size).toBe(4);
+    expect(images[1]).toContain('data-number="2"');
+    expect(images[1]).toContain('data-active="true"');
+    expect(images[1]).toContain('data-expression="surprised"');
+    expect(images[0]).toContain('data-active="false"');
+    for (const img of images) expect(img).not.toContain('example');
+  });
+
+  it('an e-mail-like name from the settings never reaches the image nor the PI', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    const e = ev('K1', {}, { account: 1, name: 'who@example.test' });
+    await key.onWillAppear(e.event);
+    const img = lastSvg(e);
+    expect(img).toContain('data-label="A1"');
+    expect(img).not.toContain('example');
+    await key.onSendToPlugin(ev('K1', { type: 'load' }).event);
+    const reply = ui.sendToPropertyInspector.mock.calls[0]![0] as { name: string };
+    expect(reply.name).toBe('A1');
+    expect(JSON.stringify(reply)).not.toContain('example');
+    expect(JSON.stringify(reply)).not.toContain('id-');
+  });
+
+  it('the PI reply carries numbers, times and flags only', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    await key.onWillAppear(ev('K1', {}, { account: 2 }).event);
+    await key.onSendToPlugin(ev('K1', { type: 'load' }).event);
+    expect(ui.sendToPropertyInspector).toHaveBeenCalledOnce();
+    const m = ui.sendToPropertyInspector.mock.calls[0]![0] as Record<string, unknown>;
+    expect(m['type']).toBe('quota');
+    expect(m['context']).toBe('K1');
+    expect(m['account']).toBe(2);
+    expect(m['windows']).toEqual({
+      S: { remaining: 90, resetsAt: T + 3_600_000 },
+      W: { remaining: 4, resetsAt: T + 3_600_000 },
+      F: { remaining: 70, resetsAt: T + 3_600_000 },
+    });
+    expect(m['accounts']).toEqual([1, 2, 3, 4]);
+    for (const k of Object.keys(m)) expect(k).not.toMatch(/mail|token|key|id$/i);
+  });
+
+  it('`configure` from the PI sets the account and name of that key only', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    await key.onWillAppear(ev('K1').event);
+    await key.onWillAppear(ev('K2').event);
+    await key.onSendToPlugin(
+      ev('K2', { type: 'configure', settings: { account: 3, name: '仕事' } }).event,
+    );
+    expect(key.setting('K1')).toEqual({ account: 1, name: null });
+    expect(key.setting('K2')).toEqual({ account: 3, name: '仕事' });
+    expect(key.view('K2').name).toBe('仕事');
+    expect(key.view('K2').index).toBe(3);
+  });
+
+  it('press reads again (within the shared interval) and reports ok', async () => {
+    const exec = vi.fn(async () => accountList());
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
+    await key.onWillAppear(ev('K1').event);
+    expect(exec).toHaveBeenCalledTimes(1);
+    await key.onKeyDown(ev('K1').event);
+    expect(exec).toHaveBeenCalledTimes(1); // not before the interval
+    vi.advanceTimersByTime(120_000);
+    await key.onKeyDown(ev('K1').event);
+    expect(exec).toHaveBeenCalledTimes(2);
+  });
+
+  it('settings from the app (copied key, profile restore) change the key', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    const e = ev('K1');
+    await key.onWillAppear(e.event);
+    await key.onDidReceiveSettings(ev('K1', {}, { account: 4, name: 'D' }).event);
+    expect(key.view('K1')).toMatchObject({ index: 4, name: 'D' });
+    const img = lastSvg(e);
+    expect(img).toContain('data-number="4"');
+  });
+
+  it('no visible key: nothing is read', async () => {
+    const exec = vi.fn(async () => accountList());
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(exec).not.toHaveBeenCalled();
+    key.onWillDisappear(ev('K1').event);
+    expect(key.view('K1')).toMatchObject({ index: 1, level: 'unknown' });
+  });
+});

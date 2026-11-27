@@ -50,5 +50,8 @@ window.connectPi = (replyType, onReply, isDone = () => true) => {
   };
   // The host app opens links for the inspector (`openUrl` is part of both hosts' inspector protocol).
   send.openUrl = (url) => ws.send(JSON.stringify({ event: 'openUrl', payload: { url } }));
+  // Saves an action's settings (the app keeps them with the profile and sends them to the plugin).
+  send.setSettings = (payload) =>
+    ws.send(JSON.stringify({ event: 'setSettings', context: uuid, payload }));
   return send;
 };

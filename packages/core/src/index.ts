@@ -10,6 +10,8 @@ export * from './mapping.ts';
 export * from './shortid.ts';
 export * from './deck.ts';
 export * from './render.ts';
+export * from './claude-character.ts';
+export * from './quota.ts';
 export * from './gesture.ts';
 export * from './keynumber.ts';
 export * from './deck-layout.ts';

@@ -15,8 +15,11 @@ interface Key {
   showAlert(): Promise<void>;
 }
 
-/** Base for the Status and Attention keys: shows `model()` of the shared controller, redrawn on change. */
-export abstract class InfoKey extends SingletonAction {
+/**
+ * Base for the Status, Attention and Quota keys: shows `model()` on every key, redrawn every second.
+ * A key may show its own model (`model(c, id)`), e.g. one account per key.
+ */
+export abstract class InfoKey<M = InfoModel> extends SingletonAction {
   private readonly keys = new Map<string, Key>();
   private readonly sent = new Map<string, string>();
   protected readonly create: () => Promise<DeckController>;
@@ -29,8 +32,12 @@ export abstract class InfoKey extends SingletonAction {
     }, 1000);
   }
 
-  protected abstract model(c: DeckController): InfoModel;
+  protected abstract model(c: DeckController, id: string): M;
   protected abstract press(c: DeckController): Promise<'ok' | 'failed'>;
+  /** The image of a model; the info key drawing unless a key has its own. */
+  protected draw(model: M): string {
+    return renderInfoKey(model as InfoModel);
+  }
 
   /** The key image carries the whole label; a title set in the Stream Deck app is wiped at once. */
   override async onTitleParametersDidChange(ev: TitleParametersDidChangeEvent): Promise<void> {
@@ -54,15 +61,20 @@ export abstract class InfoKey extends SingletonAction {
     if ((await this.press(c)) === 'failed') await ev.action.showAlert();
   }
 
-  private async repaint(): Promise<void> {
-    if (this.keys.size === 0) return;
+  /** What the keys read before they are drawn: the deck's panes (a key that reads elsewhere overrides this). */
+  protected async read(): Promise<DeckController> {
     const c = await this.create();
     await c.refresh([]);
-    const model = this.model(c);
-    const svg = renderInfoKey(model, { size: 144 });
-    const img = image(svg);
+    return c;
+  }
+
+  protected async repaint(): Promise<void> {
+    if (this.keys.size === 0) return;
+    const c = await this.read();
+    // Redraws every visible key from its own model; only keys whose image changed are sent.
     await Promise.all(
       [...this.keys].map(async ([id, k]) => {
+        const img = image(this.draw(this.model(c, id)));
         if (this.sent.get(id) === img) return;
         this.sent.set(id, img);
         await k.setImage(img);

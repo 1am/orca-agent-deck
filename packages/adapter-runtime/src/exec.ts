@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CliAdapter, type Exec } from '@orca-agent-deck/adapter-cli';
-import { RuntimeClient, RuntimeUnavailableError, defaultMetaPath } from './client.ts';
+import { RuntimeClient, RuntimeError, RuntimeUnavailableError, defaultMetaPath } from './client.ts';
 
 export interface RuntimeExecOptions {
   client: RuntimeClient;
@@ -126,6 +126,16 @@ export function makeRuntimeExec(opts: RuntimeExecOptions): Exec {
           orcadDeployment: { sshTargetId: e.sshTargetId },
         })),
       });
+    }
+    if (a === 'account' && b === 'list') {
+      // Quota of the Claude accounts (the "Claude の残り" keys). An Orca without this method
+      // answers with an error, which falls through to the CLI like an unknown route.
+      try {
+        return envelope(await c.call('account.list'));
+      } catch (e) {
+        if (!(e instanceof RuntimeError)) throw e;
+        return null;
+      }
     }
     if (a === 'host' && b === 'list') {
       const { targets } = await c.call<{

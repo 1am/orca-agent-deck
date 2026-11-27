@@ -1,0 +1,391 @@
+import { describe, expect, it } from 'vitest';
+import {
+  QUOTA_INTERVAL_MS,
+  QUOTA_LEVELS,
+  QuotaCache,
+  formatReset,
+  parseAccountList,
+  quotaExpression,
+  quotaLevel,
+  quotaName,
+  quotaPick,
+  quotaView,
+  type QuotaAccount,
+} from './quota.ts';
+
+// Shape of `orca account list --json` with made-up ids and values.
+const win = (used: number, resetsAt: number | null = null) => ({ usedPercent: used, resetsAt });
+const record = (
+  o: Partial<Record<'session' | 'weekly' | 'fableWeekly', unknown>> = {},
+  status: string = 'ok',
+  retryAtMs?: number,
+) => ({
+  status,
+  session: o.session ?? win(10, T + 3_600_000),
+  weekly: o.weekly ?? win(40, T + 86_400_000),
+  fableWeekly: o.fableWeekly === undefined ? win(15, T + 7_200_000) : o.fableWeekly,
+  updatedAt: T,
+  ...(retryAtMs === undefined ? {} : { usageMetadata: { retryAtMs } }),
+});
+const T = Date.UTC(2026, 10, 28, 12, 0); // 2026-11-28 21:00 JST
+const list = (
+  o: { accounts?: unknown[]; active?: string; claude?: unknown; inactive?: unknown[] } = {},
+): { result: unknown } => ({
+  result: {
+    claude: {
+      activeAccountId: o.active ?? 'acc-1',
+      accounts: o.accounts ?? [
+        { id: 'acc-1', email: 'someone@example.test' },
+        { id: 'acc-2' },
+        { id: 'acc-3' },
+        { id: 'acc-4' },
+      ],
+    },
+    rateLimits: {
+      claude: o.claude ?? record(),
+      inactiveClaudeAccounts: o.inactive ?? [
+        { accountId: 'acc-2', rateLimits: record({ weekly: win(85) }) },
+      ],
+    },
+  },
+});
+const json = (o: Parameters<typeof list>[0] = {}) => JSON.stringify(list(o));
+
+describe('parseAccountList', () => {
+  it('numbers the accounts as listed, marks the active one, and reads each quota', () => {
+    const r = parseAccountList(json(), T)!;
+    expect(r).not.toBeNull();
+    expect(r.accounts.map((a) => a.index)).toEqual([1, 2, 3, 4]);
+    expect(r.accounts.map((a) => a.active)).toEqual([true, false, false, false]);
+    expect(r.accounts[0]).toMatchObject({
+      status: 'ok',
+      session: { remaining: 90 },
+      weekly: { remaining: 60 },
+      fable: { remaining: 85 },
+    });
+    expect(r.accounts[1]).toMatchObject({ status: 'ok', weekly: { remaining: 15 } });
+    expect(r.at).toBe(T);
+  });
+
+  it('reads an error status and its retry time, without values', () => {
+    const r = parseAccountList(json({ claude: record({}, 'error', T + 60_000) }), T)!;
+    expect(r.accounts[0]!).toMatchObject({ status: 'error', retryAt: T + 60_000, session: null });
+  });
+
+  it('reads a missing account (no record) as missing', () => {
+    const r = parseAccountList(json({ inactive: [] }), T)!;
+    expect(r.accounts[1]!).toMatchObject({
+      status: 'missing',
+      session: null,
+      weekly: null,
+      fable: null,
+    });
+  });
+
+  it('keeps the ids, e-mails and other fields out of what it returns', () => {
+    const text = JSON.stringify(parseAccountList(json(), T));
+    for (const secret of ['acc-1', 'someone', 'example.test', 'email'])
+      expect(text).not.toContain(secret);
+  });
+
+  it('returns null for output that is not the expected shape', () => {
+    expect(parseAccountList('not json', T)).toBeNull();
+    expect(parseAccountList('{}', T)).toBeNull();
+    expect(parseAccountList(JSON.stringify({ result: { claude: {} } }), T)).toBeNull();
+    expect(parseAccountList(JSON.stringify({ error: 'not signed in' }), T)).toBeNull();
+  });
+
+  it('ignores a used share outside 0..100', () => {
+    const r = parseAccountList(json({ claude: record({ session: win(140) }) }), T)!;
+    expect(r.accounts[0]!.session).toBeNull();
+    expect(r.accounts[0]!.weekly).not.toBeNull();
+  });
+});
+
+describe('quotaLevel', () => {
+  it('uses the thresholds as constants', () => {
+    expect(QUOTA_LEVELS).toEqual({ warn: 20, critical: 5 });
+    expect(quotaLevel(20)).toBe('normal');
+    expect(quotaLevel(19.6)).toBe('warning');
+    expect(quotaLevel(5)).toBe('warning');
+    expect(quotaLevel(4)).toBe('critical');
+    expect(quotaLevel(null)).toBe('unknown');
+  });
+});
+
+describe('formatReset (JST, the page-1 rule)', () => {
+  it('shows the clock when the moment is today in Japan', () => {
+    // Now is 2026-11-28 21:00 JST (12:00 UTC). 2026-11-28 23:30 JST is the same day in Japan…
+    expect(formatReset(Date.UTC(2026, 10, 28, 14, 30), T)).toBe('23:30');
+    // …and 2026-11-28 08:00 JST (still the 27th in UTC) too.
+    expect(formatReset(Date.UTC(2026, 10, 27, 23, 0), T)).toBe('08:00');
+  });
+
+  it('shows the date only from tomorrow on in Japan', () => {
+    // Just past midnight JST is the next day even though it is still the 28th in UTC.
+    expect(formatReset(Date.UTC(2026, 10, 28, 17, 5), T)).toBe('11/29');
+    expect(formatReset(Date.UTC(2026, 10, 30, 15, 0), T)).toBe('12/1');
+    expect(formatReset(Date.UTC(2026, 10, 27, 14, 30), T)).toBe('11/27'); // yesterday: a date too
+  });
+
+  it('never shows 24:00 and returns null for nothing', () => {
+    expect(formatReset(Date.UTC(2026, 10, 28, 15, 0), T)).toBe('11/29');
+    expect(formatReset(null, T)).toBeNull();
+  });
+});
+
+describe('quotaPick', () => {
+  it('is the lower of W and F, whichever is known; a dash when neither', () => {
+    expect(
+      quotaPick({ remaining: 40, resetsAt: null }, { remaining: 60, resetsAt: null }),
+    ).toMatchObject({ letter: 'W' });
+    expect(
+      quotaPick({ remaining: 60, resetsAt: null }, { remaining: 40, resetsAt: null }),
+    ).toMatchObject({ letter: 'F' });
+    expect(quotaPick({ remaining: 40, resetsAt: null }, null)).toMatchObject({ letter: 'W' });
+    expect(quotaPick(null, { remaining: 40, resetsAt: null })).toMatchObject({ letter: 'F' });
+    expect(quotaPick(null, null)).toEqual({ letter: '—', window: null });
+  });
+});
+
+describe('quotaExpression', () => {
+  it('is neutral normally, surprised under the warning share, sleepy when error or no value', () => {
+    expect(quotaExpression({ waiting: false, level: 'normal', known: true })).toBe('neutral');
+    expect(quotaExpression({ waiting: false, level: 'warning', known: true })).toBe('surprised');
+    expect(quotaExpression({ waiting: false, level: 'critical', known: true })).toBe('surprised');
+    expect(quotaExpression({ waiting: true, level: 'unknown', known: true })).toBe('sleepy');
+    expect(quotaExpression({ waiting: false, level: 'unknown', known: false })).toBe('sleepy');
+  });
+});
+
+describe('quotaName', () => {
+  it('uses a configured short name, else A + index', () => {
+    expect(quotaName(2, '仕事')).toBe('仕事');
+    expect(quotaName(3, null)).toBe('A3');
+    expect(quotaName(4, '  ')).toBe('A4');
+  });
+
+  it('refuses an e-mail-like or secret-like name', () => {
+    expect(quotaName(1, 'me@example.test')).toBe('A1');
+    expect(quotaName(1, 'a b')).toBe('A1');
+    expect(quotaName(1, 'deadbeef01')).toBe('A1');
+    expect(quotaName(1, 'longname')).toBe('A1');
+  });
+});
+
+describe('quotaView', () => {
+  const win2 = (remaining: number, resetsAt: number | null = T + 3_600_000) => ({
+    remaining,
+    resetsAt,
+  });
+  const read = (status: QuotaAccount['status'], o: Partial<QuotaAccount> = {}): QuotaAccount => ({
+    index: 1,
+    active: false,
+    status,
+    retryAt: null,
+    session: win2(80),
+    weekly: win2(50),
+    fable: win2(85),
+    updatedAt: T,
+    ...o,
+  });
+
+  it('normal: fresh values, the level of the shown (lower) window, the next reset of W or F', () => {
+    const v = quotaView(1, {
+      last: null,
+      fresh: { accounts: [read('ok', { weekly: win2(18, T + 3_600_000) })], at: T },
+      name: 'A1',
+      now: T,
+    });
+    expect(v).toMatchObject({
+      name: 'A1',
+      level: 'warning',
+      stale: false,
+      waiting: false,
+      expression: 'surprised',
+      footer: { kind: 'reset', text: '22:00', letter: 'W' },
+    });
+    expect(v.weekly).toEqual(win2(18, T + 3_600_000));
+    // S is not shown: a low S alone does not colour the key (page-1 rule).
+    expect(
+      quotaView(1, {
+        last: null,
+        fresh: { accounts: [read('ok', { session: win2(2) })], at: T },
+        now: T,
+      }).level,
+    ).toBe('normal');
+  });
+
+  it('waiting: the fresh read is an error, the last good values are shown as stale with the retry time', () => {
+    const last = { accounts: [read('ok', { active: true })], at: T - 120_000 };
+    const fresh = {
+      accounts: [read('error', { session: null, weekly: null, fable: null, retryAt: T + 60_000 })],
+      at: T,
+    };
+    const v = quotaView(1, { last, fresh, now: T });
+    // In use follows the latest read, even a failed one.
+    expect(v).toMatchObject({
+      active: false,
+      level: 'unknown',
+      stale: true,
+      waiting: true,
+      expression: 'sleepy',
+      footer: { kind: 'retry', text: '21:01' },
+    });
+    expect(v.weekly).toEqual(win2(50));
+  });
+
+  it('no value yet: unknown, sleepy, no footer text', () => {
+    const v = quotaView(2, { last: null, fresh: null, now: T });
+    expect(v).toMatchObject({
+      name: 'A2',
+      level: 'unknown',
+      stale: false,
+      waiting: false,
+      expression: 'sleepy',
+      footer: { kind: 'none', text: '' },
+    });
+    expect([v.session, v.weekly, v.fable]).toEqual([null, null, null]);
+  });
+
+  it('stale: the read failed, the last good values stay, marked stale and unknown, with the time of that read', () => {
+    const v = quotaView(1, {
+      last: { accounts: [read('ok', { weekly: win2(4) })], at: T - 180_000 },
+      fresh: null,
+      now: T,
+    });
+    expect(v).toMatchObject({
+      level: 'unknown',
+      stale: true,
+      waiting: false,
+      expression: 'sleepy',
+      footer: { kind: 'last', text: '20:57' },
+    });
+    expect(v.weekly).toEqual(win2(4));
+  });
+
+  it('an account missing from the read shows the last good one, or nothing', () => {
+    expect(
+      quotaView(3, { last: null, fresh: { accounts: [read('ok')], at: T }, now: T }),
+    ).toMatchObject({ level: 'unknown', footer: { kind: 'none' } });
+  });
+});
+
+describe('QuotaCache', () => {
+  const read = (at: number): QuotaAccount => ({
+    index: 1,
+    active: true,
+    status: 'ok',
+    retryAt: null,
+    session: win2(90),
+    weekly: win2(70),
+    fable: win2(85),
+    updatedAt: at,
+  });
+  const win2 = (remaining: number) => ({ remaining, resetsAt: null });
+
+  function harness() {
+    let t = T;
+    let calls = 0;
+    let gate: Promise<void> | null = null;
+    let fail = false;
+    const fetch = async () => {
+      calls++;
+      if (gate) await gate;
+      if (fail) return null;
+      return { accounts: [read(t)], at: t };
+    };
+    const cache = new QuotaCache(fetch, { now: () => t });
+    return {
+      cache,
+      calls: () => calls,
+      advance: (ms: number) => (t += ms),
+      gate: (p: Promise<void>) => (gate = p),
+      fail: () => (fail = true),
+      ok: () => (fail = false),
+    };
+  }
+
+  it('reads once for the four keys, then not again before the interval', async () => {
+    const h = harness();
+    await Promise.all([h.cache.refresh(), h.cache.refresh(), h.cache.refresh(), h.cache.refresh()]);
+    expect(h.calls()).toBe(1);
+    await h.cache.refresh();
+    expect(h.calls()).toBe(1);
+    h.advance(QUOTA_INTERVAL_MS - 1);
+    await h.cache.refresh();
+    expect(h.calls()).toBe(1);
+    h.advance(1);
+    await h.cache.refresh();
+    expect(h.calls()).toBe(2);
+  });
+
+  it('the interval is two minutes or more', () => {
+    expect(QUOTA_INTERVAL_MS).toBeGreaterThanOrEqual(120_000);
+  });
+
+  it('keys that ask while a read is in flight wait for that read, not a second one', async () => {
+    const h = harness();
+    let release!: () => void;
+    h.gate(new Promise<void>((r) => (release = r)));
+    const first = h.cache.refresh();
+    const second = h.cache.refresh();
+    await Promise.resolve();
+    expect(h.calls()).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(h.calls()).toBe(1);
+    expect(h.cache.views([null])[0]).toMatchObject({ level: 'normal', stale: false });
+  });
+
+  it('a failed read keeps the last good values (stale) and does not retry before the interval', async () => {
+    const h = harness();
+    await h.cache.refresh();
+    expect(h.cache.views([null])[0]).toMatchObject({ level: 'normal', stale: false });
+    h.advance(QUOTA_INTERVAL_MS);
+    h.fail();
+    await h.cache.refresh();
+    expect(h.cache.degraded).toBe(true);
+    expect(h.cache.views([null])[0]).toMatchObject({
+      level: 'unknown',
+      stale: true,
+      expression: 'sleepy',
+    });
+    await h.cache.refresh();
+    expect(h.calls()).toBe(2);
+    h.advance(QUOTA_INTERVAL_MS);
+    h.ok();
+    await h.cache.refresh();
+    expect(h.cache.degraded).toBe(false);
+    expect(h.cache.views([null])[0]).toMatchObject({ level: 'normal', stale: false });
+  });
+
+  it('before the first good read a failure shows nothing, not a value', async () => {
+    const h = harness();
+    h.fail();
+    await h.cache.refresh();
+    expect(h.cache.views([null])[0]).toMatchObject({
+      level: 'unknown',
+      stale: false,
+      expression: 'sleepy',
+    });
+  });
+
+  it('names the views by index and never carries an id or e-mail', async () => {
+    const h = harness();
+    await h.cache.refresh();
+    const views = h.cache.views(['仕事', null, 'me@example.test', null]);
+    expect(views.map((v) => v.name)).toEqual(['仕事', 'A2', 'A3', 'A4']);
+    expect(views.map((v) => v.index)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('reports a failure without a value', async () => {
+    const h = harness();
+    const messages: string[] = [];
+    h.cache.diag = (m) => messages.push(m);
+    h.fail();
+    await h.cache.refresh();
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).not.toMatch(/acc-|example|\d+%/);
+  });
+});

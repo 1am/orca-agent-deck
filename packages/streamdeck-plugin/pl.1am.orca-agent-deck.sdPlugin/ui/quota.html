@@ -1,0 +1,159 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Claude の残り</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 8px;
+        font:
+          11px system-ui,
+          sans-serif;
+        color: #d8d8d8;
+        background: #2d2d2d;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 12px;
+      }
+      label {
+        display: block;
+        margin: 8px 0 2px;
+        color: #9a9a9a;
+      }
+      select,
+      input {
+        width: 100%;
+        font: inherit;
+        color: inherit;
+        background: #3a3a3a;
+        border: 1px solid #555;
+        border-radius: 3px;
+        padding: 4px;
+      }
+      table {
+        width: 100%;
+        margin-top: 8px;
+        border-collapse: collapse;
+      }
+      td {
+        padding: 3px 0;
+        border-top: 1px solid #444;
+      }
+      td:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .warn {
+        color: #ffd27a;
+      }
+      .crit {
+        color: #ff9e9e;
+      }
+      #stamp {
+        margin-top: 8px;
+        color: #9a9a9a;
+      }
+      #hint {
+        margin-top: 6px;
+        color: #9a9a9a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Claude の残り</h1>
+    <label for="account">アカウント (Orca の一覧の順)</label>
+    <select id="account">
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+    </select>
+    <label for="name">キーに出す短い名前 (任意・6 字まで。メールアドレスは出せません)</label>
+    <input id="name" maxlength="6" placeholder="A1" />
+    <table id="values"></table>
+    <div id="stamp" role="status"></div>
+    <div id="hint"></div>
+    <script src="pi.js"></script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const pct = (w) => (w && typeof w.remaining === 'number' ? w.remaining + '%' : '—');
+      const tone = (w) =>
+        !w || typeof w.remaining !== 'number'
+          ? ''
+          : w.remaining < 5
+            ? 'crit'
+            : w.remaining < 20
+              ? 'warn'
+              : '';
+      function render(m) {
+        $('account').value = String(m.account);
+        if (document.activeElement !== $('name'))
+          $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
+        const rows = [
+          ['Session', m.windows.S],
+          ['Weekly', m.windows.W],
+          ['Fable', m.windows.F],
+        ];
+        $('values').innerHTML = '';
+        for (const [label, w] of rows) {
+          const tr = document.createElement('tr');
+          const td1 = document.createElement('td');
+          td1.textContent = label;
+          const td2 = document.createElement('td');
+          td2.textContent = pct(w);
+          td2.className = tone(w);
+          tr.appendChild(td1);
+          tr.appendChild(td2);
+          $('values').appendChild(tr);
+        }
+        const tr = document.createElement('tr');
+        const td1 = document.createElement('td');
+        td1.textContent = m.waiting
+          ? 'Orca の再試行'
+          : m.stale
+            ? '最後に読めた時刻'
+            : '次のリセット';
+        const td2 = document.createElement('td');
+        td2.textContent = m.footer.text || '—';
+        td2.className = m.waiting || m.stale ? 'warn' : '';
+        tr.appendChild(td1);
+        tr.appendChild(td2);
+        $('values').appendChild(tr);
+        $('stamp').textContent =
+          (m.active ? '使用中のアカウント · ' : '') +
+          (m.stale
+            ? '読めなかったので前の値を表示しています'
+            : m.waiting
+              ? '上限に当たって待っています'
+              : '更新 ' + new Date().toLocaleTimeString());
+        $('hint').textContent =
+          'キーには W と F のうち少ない方と更新日 (今日なら時刻、明日以降なら日付) を出します。読み取りは 2 分に 1 回、4 つのキーで共有します。アカウントの切り替えはしません (表示だけ)。';
+      }
+      let settings = { account: 1, name: '' };
+      const send = connectPi('quota', (m) => {
+        settings = { account: m.account, name: m.name && !/^A[1-4]$/.test(m.name) ? m.name : '' };
+        render(m);
+      });
+      const save = () => {
+        // The app keeps the settings with the profile; the plugin reads them back as `didReceiveSettings`.
+        send.setSettings(settings);
+        send({ type: 'configure', settings });
+      };
+      $('account').onchange = () => {
+        settings.account = Number($('account').value);
+        save();
+      };
+      $('name').onchange = () => {
+        settings.name = $('name').value.trim();
+        save();
+      };
+    </script>
+  </body>
+</html>

@@ -71,6 +71,21 @@
           "ShowTitle": false
         }
       ]
+    },
+    {
+      "UUID": "pl.1am.orca-agent-deck.quota",
+      "Name": "Claude の残り",
+      "Tooltip": "Shows the remaining Claude usage of one account. Press to refresh.",
+      "Icon": "imgs/action-quota",
+      "PropertyInspectorPath": "ui/quota.html",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/key-quota",
+          "TitleAlignment": "middle",
+          "ShowTitle": false
+        }
+      ]
     }
   ]
 }

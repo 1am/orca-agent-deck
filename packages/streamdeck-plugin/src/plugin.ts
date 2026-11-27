@@ -6,6 +6,7 @@ import {
   RuntimeClient,
   RuntimeUnavailableError,
   createRuntimeAdapter,
+  makeRuntimeExec,
   openPluginPanel,
 } from '@orca-agent-deck/adapter-runtime';
 import { makeRaiser } from '@orca-agent-deck/window-raiser';
@@ -15,6 +16,7 @@ import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
+import { QuotaKey, accountListSource } from './actions/quota.ts';
 import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
@@ -62,9 +64,10 @@ async function createController(): Promise<DeckController> {
       `mappings: pane ${d.paneKey} was on ${d.removed.length + 1} keys, kept the newest (${d.removed.length} cleared)`,
     );
   // Steady state reads the runtime socket (no process spawns); the CLI is the degraded fallback.
+  const cli = makeExec();
   const orca = createRuntimeAdapter({
     client: runtime,
-    fallback: makeExec(),
+    fallback: cli,
     onFallback: (r) => streamDeck.logger.warn(`runtime socket unusable, using CLI: ${r}`),
     onRecover: () => streamDeck.logger.info('runtime socket back, CLI fallback off'),
   });
@@ -233,12 +236,19 @@ bridgeServer.on('message', (m) => {
 statusFeed.onChange(() => void paneSlot.nudge().catch(logFailure('key refresh')));
 const statusKey = new StatusKey(controller);
 const attentionKey = new AttentionKey(controller);
+// The Claude quota keys read `orca account list --json` through the same route as the panes
+// (runtime socket, else the CLI), one read for all of them.
+const quotaKey = new QuotaKey(
+  controller,
+  accountListSource(makeRuntimeExec({ client: runtime, fallback: makeExec() })),
+);
 paneSlot.setInfoKeys([
   { kind: 'status', source: statusKey },
   { kind: 'attention', source: attentionKey },
 ]);
 streamDeck.actions.registerAction(statusKey);
 streamDeck.actions.registerAction(attentionKey);
+streamDeck.actions.registerAction(quotaKey);
 await streamDeck.connect();
 const host = currentHost();
 streamDeck.logger.info(
