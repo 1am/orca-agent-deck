@@ -32,6 +32,10 @@
         border-radius: 3px;
         padding: 2px 4px;
       }
+      #hint {
+        font-size: 10px;
+        line-height: 1.4;
+      }
       #row {
         display: flex;
         gap: 4px;
@@ -60,8 +64,9 @@
     </div>
     <div id="stamp" role="status"></div>
     <div id="hint">
-      押すと Orca を前に出すだけ (chat は開きません。Orca の chat を開く命令は Home の chat
-      を作り直すため)。Needs you は runtime から読めたときだけ。改名した Bot は「見つからない」。
+      押すと Orca を前に出し、開いている Home Chat を選びます (Orca がその Bot
+      の作業場所を表示しているときだけ。ほかでは前に出るだけ)。chat は開きません。Needs you は
+      runtime から読めたときだけ。改名した Bot は「見つからない」。
     </div>
     <script src="pi.js"></script>
     <script>
@@ -102,13 +107,33 @@
       $('image').oninput = () => (typingImage = true);
       $('image').onkeydown = (e) => e.key === 'Enter' && e.target.blur();
       $('image').onblur = saveImage;
-      // Stream Deck's file picker: it gives the path when the host passes one (else type the path).
+      // Stream Deck's file picker. The way sdpi-components reads it: the input's value is
+      // `C:\fakepath\` followed by the absolute path, URL-encoded. (`File.path` and
+      // `webkitRelativePath` stay for older hosts; a bare file name is not a path.)
+      const isAbsolute = (p) =>
+        typeof p === 'string' && (p[0] === '/' || /^[A-Za-z]:[\\/]/.test(p));
+      const pickedPath = (f) => {
+        const file = f.files && f.files[0];
+        let v = typeof f.value === 'string' ? f.value.replace(/^C:\\fakepath\\/, '') : '';
+        try {
+          v = v ? decodeURIComponent(v) : '';
+        } catch {
+          v = '';
+        }
+        return isAbsolute(v)
+          ? v
+          : isAbsolute(file && file.path)
+            ? file.path
+            : isAbsolute(file && file.webkitRelativePath)
+              ? file.webkitRelativePath
+              : '';
+      };
       $('pick').onclick = () => {
         const f = document.createElement('input');
         f.type = 'file';
         f.accept = 'image/png,image/jpeg';
         f.onchange = () => {
-          const path = f.files[0] && (f.files[0].path || f.files[0].webkitRelativePath);
+          const path = pickedPath(f);
           if (!path) {
             $('stamp').textContent = 'この host は path を渡しません: 欄に書いてください';
             return;

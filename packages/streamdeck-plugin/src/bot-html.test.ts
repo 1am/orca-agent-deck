@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 // The Orca Bot slot's property inspector (ui/bot.html): one select for the Bots, one row for the
 // key's picture (a path box and a file picker), then the state line and the hint. Nothing else, so
-// it fits a Stream Deck + settings pane of about 200 px (impl-preview-037/pi/pi-bot-*.png: 196 px
-// at 260 px wide).
+// it fits a Stream Deck + settings pane of about 200 px (measured in headless Chrome at 260 px wide:
+// 181 px, 198 px in the longest state; 0.3.7's pictures impl-preview-037/pi/pi-bot-*.png were 196 px).
 
 const html = readFileSync(
   new URL('../pl.1am.orca-agent-deck.sdPlugin/ui/bot.html', import.meta.url),
@@ -23,10 +23,16 @@ describe('the Orca Bot inspector', () => {
   it('has no heading above the select, and says what a press does and does not do', () => {
     expect(html).not.toMatch(/<h\d/);
     expect(html).not.toMatch(/<div[^>]*id="[^"]*"[^>]*hidden/);
-    const hint = /<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!;
-    expect(hint).toContain('Orca を前に出すだけ');
+    // What a press does, as Orca 1.4.281 behaves (verify-ay 高-1): the open Home Chat is selected, and
+    // the window switches to it only while it shows the Bot's workspace; from elsewhere Orca only comes forward.
+    const hint = /<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!.replace(/\s+/g, ' ');
+    expect(hint).toContain('Orca を前に出し');
+    expect(hint).toContain('開いている Home Chat を選びます');
+    expect(hint).toContain('作業場所を表示しているときだけ');
+    expect(hint).toContain('ほかでは前に出るだけ');
     expect(hint).toContain('chat は開きません');
     expect(hint).toContain('「見つからない」');
+    expect(hint).not.toContain('前に出すだけ (chat は開きません'); // the 0.3.7 text: a press did only raise Orca
     // The list of ids in document order: select, picture row, state line, hint.
     expect([...html.matchAll(/<\w+ id="([^"]+)"/g)].map((m) => m[1])).toEqual([
       'bot',
@@ -47,6 +53,8 @@ describe('the Orca Bot inspector', () => {
     // What goes to the plugin is the path: `settings.image` is set from the box and from the picker's path.
     expect(html).toContain("settings.image = $('image').value.trim();");
     expect(html).toContain("$('image').value = path;");
+    // ... and never the file itself.
+    expect(html).not.toContain('file://');
     expect(html).not.toMatch(/FileReader|readAsDataURL/);
     // Enter or leaving the box saves; a poll from the plugin does not overwrite the box while typing.
     expect(html).toContain("$('image').onkeydown = (e) => e.key === 'Enter' && e.target.blur();");
@@ -54,13 +62,57 @@ describe('the Orca Bot inspector', () => {
     expect(html).toContain('if (!typingImage) {');
   });
 
-  it('tells when the picture could not be read, and keeps the whole page within 200 px (measured in headless Chrome)', () => {
+  it('tells when the picture could not be read', () => {
     expect(html).toContain("failed: ' · 絵を読めない (今までの印)'");
     expect(html).toContain("'この host は path を渡しません: 欄に書いてください'");
-    // The hint is three short lines at 260 px wide; the measured heights are in
-    // impl-preview-037/pi/heights (bot: 196 px for all four states).
+  });
+
+  // Measured in headless Chrome at 260 px wide (the wrapper page of impl-preview-037/pi/page, the
+  // four states idle / needs / missing / failed = needs 12 + stale + 絵を読めない): 181 / 181 / 181 /
+  // 198 px. 0.3.8's page with its longer hint was 213 / 230 (its hint at 11 px took one line more);
+  // the hint is set to 10 px so that the whole page stays within 200 px in every state.
+  it('keeps the whole page within 200 px: the hint is 10 px and short', () => {
+    const hint = /<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!;
+    expect(/#hint\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
+    expect((hint.match(/\S+/g) ?? []).length).toBeLessThan(40);
+  });
+
+  /** The picker's path function, run as the page would run it (the page's own source, not a copy). */
+  const pickedPath = (() => {
+    const src = html.slice(html.indexOf('const isAbsolute'), html.indexOf("$('pick').onclick"));
+    return new Function(`${src}\nreturn pickedPath;`)() as (f: unknown) => string;
+  })();
+
+  it("takes the picker's path the sdpi way: the input's value after `C:\\fakepath\\`, decoded, only when absolute", () => {
+    // Stream Deck's PI (sdpi-components src/core/file.ts) puts the absolute path URL-encoded after the fake prefix.
     expect(
-      (/<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!.match(/\S+/g) ?? []).length,
-    ).toBeLessThan(40);
+      pickedPath({
+        value: 'C:\\fakepath\\%2FUsers%2Fx%2Fmy%20mark.png',
+        files: [{}],
+      }),
+    ).toBe('/Users/x/my mark.png');
+    expect(pickedPath({ value: 'C:\\fakepath\\C%3A%5CUsers%2Fx%2Fmark.png', files: [{}] })).toBe(
+      'C:\\Users/x/mark.png',
+    );
+    // Not encoded: still a path when absolute.
+    expect(pickedPath({ value: 'C:\\fakepath\\/Users/x/mark.png', files: [{}] })).toBe(
+      '/Users/x/mark.png',
+    );
+    // A bare file name, a relative path, or a value that is not a path: no path (the box keeps its text).
+    expect(pickedPath({ value: 'C:\\fakepath\\mark.png', files: [{}] })).toBe('');
+    expect(pickedPath({ value: 'C:\\fakepath\\..%2Fmark.png', files: [{}] })).toBe('');
+    expect(pickedPath({ value: '%E0%A4%A', files: [{}] })).toBe(''); // broken encoding
+    expect(pickedPath({ value: '', files: [] })).toBe('');
+    expect(pickedPath({ files: [{}] })).toBe('');
+    // Older hosts (Electron's File.path, or webkitRelativePath) still work.
+    expect(
+      pickedPath({ value: 'C:\\fakepath\\mark.png', files: [{ path: '/Users/x/a.png' }] }),
+    ).toBe('/Users/x/a.png');
+    expect(pickedPath({ value: '', files: [{ webkitRelativePath: '/Users/x/b.png' }] })).toBe(
+      '/Users/x/b.png',
+    );
+    expect(pickedPath({ value: 'mark.png', files: [{ path: 'relative.png' }] })).toBe('');
+    // The page saves what the function found, through the same box as a typed path.
+    expect(html).toContain('const path = pickedPath(f);');
   });
 });
