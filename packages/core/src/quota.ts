@@ -590,6 +590,8 @@ export class QuotaCache {
   private fresh: QuotaRead | null = null;
   private lastAt = 0;
   private failed = false;
+  /** How the last `refresh` ended (see `outcome`). */
+  private lastOutcome: 'ok' | 'failed' | 'reused' = 'reused';
   private flight: Promise<void> | null = null;
   private readonly fetch: QuotaFetcher;
   private readonly intervalMs: number;
@@ -618,17 +620,31 @@ export class QuotaCache {
       this.last = r;
       this.fresh = r;
       this.failed = false;
+      this.lastOutcome = 'ok';
     } catch {
       this.failed = true;
       this.fresh = null;
+      this.lastOutcome = 'failed';
       this.diag?.('claude quota: read failed, keeping the last good values');
     }
+  }
+
+  /**
+   * How the last `refresh` ended (0.3.11): `ok` a due read got new numbers; `failed` a due read
+   * got none (the keys show the last good values, `degraded`); `reused` no read was due, so the
+   * numbers on the keys are the ones already shown (nothing new was read, nothing failed).
+   */
+  get outcome(): 'ok' | 'failed' | 'reused' {
+    return this.lastOutcome;
   }
 
   /** Resolves when a due read is done; reads nothing when one is not due. Keys that ask while a read is in flight wait for that same read. */
   async refresh(): Promise<void> {
     if (this.flight) return this.flight;
-    if (!this.due()) return;
+    if (!this.due()) {
+      this.lastOutcome = 'reused';
+      return;
+    }
     this.flight = this.run().finally(() => (this.flight = null));
     return this.flight;
   }

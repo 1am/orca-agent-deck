@@ -1,6 +1,7 @@
 import {
   SingletonAction,
   type KeyDownEvent,
+  type KeyUpEvent,
   type TitleParametersDidChangeEvent,
   type WillAppearEvent,
   type WillDisappearEvent,
@@ -17,8 +18,12 @@ interface Key {
   showAlert(): Promise<void>;
 }
 
-/** What a press came to: it worked, it failed (the key shows the alert), or there was nothing to do. */
-export type PressResult = 'ok' | 'failed' | 'nothing';
+/**
+ * What a press came to: it worked, it failed (the key shows the alert), there was nothing to do, or
+ * the key keeps its previous answer: the read was not fresh (the shared pace was not due), so neither
+ * an OK mark nor an alert would be true. Logged as `kept`.
+ */
+export type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';
 
 /** How long a key says that a press had nothing to do. */
 export const NOTHING_MS = 1200;
@@ -33,6 +38,8 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
   /** Keys showing a short mark: the mark and the read that put it there; a redraw in between leaves the mark alone. */
   private readonly marks = new Map<string, { svg: string; seq: number }>();
   private markSeq = 0;
+  /** Keys whose keyDown was seen and whose keyUp is not in yet: their release is not a press. */
+  private readonly down = new Set<string>();
   protected readonly create: () => Promise<DeckController>;
 
   constructor(create: () => Promise<DeckController>) {
@@ -76,17 +83,38 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     this.keys.delete(ev.action.id);
     this.sent.delete(ev.action.id);
     this.marks.delete(ev.action.id);
+    this.down.delete(ev.action.id);
   }
 
   /**
    * Every press is answered on the key and in the log: ok -> showOk, failed -> showAlert, nothing ->
    * the key's `nothing` image for a moment (the key's own image when it gives none). A press that throws is a
    * failure too, and its error name is logged (never its message: it may carry runtime text).
+   * `kept` (nothing new was read) puts no mark on the key: the key's image says what is shown.
    */
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
     const id = ev.action.id;
-    const t0 = Date.now();
+    this.down.add(id);
     log(`press ${this.kind} key=${shortId(id)}`);
+    await this.answer(ev.action, id);
+  }
+
+  /**
+   * These keys act on keyDown, so the release of a press that was seen does nothing. A release whose
+   * press never reached the plugin (the host dropped the keyDown, seen on the device on a Pane key)
+   * would be a press without any answer: it is taken as a tap and logged as such. These keys have no
+   * hold, so a release is never a hold's.
+   */
+  override async onKeyUp(ev: KeyUpEvent): Promise<void> {
+    const id = ev.action.id;
+    if (this.down.delete(id)) return; // the press was seen: its release ends it
+    log(`keyUp without keyDown ${this.kind} key=${shortId(id)}: taken as a tap`);
+    log(`press ${this.kind} key=${shortId(id)}`);
+    await this.answer(ev.action, id);
+  }
+
+  private async answer(k: Key, id: string): Promise<void> {
+    const t0 = Date.now();
     let r: PressResult;
     try {
       const c = await this.create();
@@ -97,9 +125,9 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     }
     log(`press ${this.kind} key=${shortId(id)} -> ${r} ${Date.now() - t0}ms`);
     try {
-      if (r === 'ok') await ev.action.showOk();
-      else if (r === 'failed') await ev.action.showAlert();
-      else if (this.nothing) await this.flash(id, this.nothing, NOTHING_MS);
+      if (r === 'ok') await k.showOk();
+      else if (r === 'failed') await k.showAlert();
+      else if (r === 'nothing' && this.nothing) await this.flash(id, this.nothing, NOTHING_MS);
     } catch {
       // The key is gone or the host is asleep: the log has the result.
     }

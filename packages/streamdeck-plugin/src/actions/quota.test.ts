@@ -394,7 +394,7 @@ describe('quota key', () => {
     expect(img).not.toContain('sign-in expired');
   });
 
-  it('press reads again (within the shared interval), shows ok on the key, and the log has no address', async () => {
+  it('press: within the shared interval nothing is read, so no OK mark (kept); after it a fresh read is OK; the log has no address', async () => {
     const exec = vi.fn(async () => accountList());
     const { QuotaKey, accountListSource } = await load();
     const { default: sd } = await import('@elgato/streamdeck');
@@ -406,18 +406,48 @@ describe('quota key', () => {
     const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
     await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(1); // not before the interval
-    // 0.3.10: the press is seen to arrive (showOk) and recorded (0.3.9: nothing on the key, no log).
-    expect(marks.showOk).toHaveBeenCalledTimes(1);
+    // 0.3.11: nothing new was read, so nothing can be vouched for: no OK mark (0.3.10 showed one), no alert.
+    expect(marks.showOk).not.toHaveBeenCalled();
     expect(marks.showAlert).not.toHaveBeenCalled();
     const lines = vi.mocked(sd.logger.info).mock.calls.map((c) => String(c[0]));
     expect(lines[0]).toBe('press Quota key=K1');
-    expect(lines[1]).toMatch(/^press Quota key=K1 -> ok \d+ms$/);
+    expect(lines[1]).toMatch(/^press Quota key=K1 -> kept \d+ms$/);
     expect(lines.join('\n')).not.toContain('example');
     expect(lines.join('\n')).not.toContain('id-');
     vi.advanceTimersByTime(120_000);
     await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(2);
-    expect(marks.showOk).toHaveBeenCalledTimes(2);
+    expect(marks.showOk).toHaveBeenCalledTimes(1);
+    expect(
+      vi
+        .mocked(sd.logger.info)
+        .mock.calls.map((c) => String(c[0]))
+        .at(-1),
+    ).toMatch(/^press Quota key=K1 -> ok \d+ms$/);
+  });
+
+  it('press: a read that fails is the alert, not OK (0.3.10 said OK while the key showed the last good values)', async () => {
+    let fail = false;
+    const exec = vi.fn(async () => {
+      if (fail) throw new Error('orca down');
+      return accountList();
+    });
+    const { QuotaKey, accountListSource } = await load();
+    const { default: sd } = await import('@elgato/streamdeck');
+    const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
+    await key.onWillAppear(ev('K1').event);
+    vi.mocked(sd.logger.info).mockClear();
+    const e = ev('K1');
+    const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
+    fail = true;
+    vi.advanceTimersByTime(120_000);
+    await key.onKeyDown(e.event);
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(marks.showOk).not.toHaveBeenCalled();
+    expect(marks.showAlert).toHaveBeenCalledTimes(1);
+    const lines = vi.mocked(sd.logger.info).mock.calls.map((c) => String(c[0]));
+    expect(lines[1]).toMatch(/^press Quota key=K1 -> failed \d+ms$/);
+    expect(lines.join('\n')).not.toContain('orca down'); // only the result, never the error text
   });
 
   it('settings from the app (copied key, profile restore) change the key', async () => {

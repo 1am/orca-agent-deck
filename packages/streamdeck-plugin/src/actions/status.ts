@@ -117,9 +117,15 @@ export class StatusKey extends InfoKey {
     });
   }
 
-  /** Reads again; a refresh that throws is a failure (the key shows the alert). */
+  /**
+   * Reads again now (`force`: never a read that was just done). The key says what came of it: a
+   * fresh listing is OK; Orca not answering, a reply that did not parse, or a refresh that gave up
+   * is the alert (0.3.10 said OK for all of these, since `refresh` keeps the last view rather than
+   * throwing).
+   */
   protected async press(c: DeckController): Promise<PressResult> {
-    await c.refresh([]);
-    return 'ok';
+    await c.refresh([], { force: true });
+    const read = c.readOutcome();
+    return read === 'ok' ? 'ok' : 'failed';
   }
 }

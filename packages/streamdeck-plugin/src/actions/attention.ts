@@ -24,11 +24,20 @@ export class AttentionKey extends InfoKey {
     const svg = renderInfoKey(model);
     return paneKeysNotInView() ? withNote(svg, PANE_KEYS_NOTE) : svg;
   }
+  /**
+   * Focuses the most urgent pane. The answer is read from a fresh listing first (`force`), so that
+   * 「待ちなし」is only said when Orca was read and nothing waits: when Orca is down, its reply did not
+   * parse or the read gave up, the press is the alert (0.3.10 said「待ちなし」for Orca down too, since
+   * an unreadable Orca lists no urgent panes).
+   */
   protected async press(c: DeckController): Promise<PressResult> {
+    await c.refresh([], { force: true });
+    const read = c.readOutcome();
+    if (read !== 'ok') return 'failed';
     const r = await c.pressAttention();
     return r === 'failed' ? 'failed' : r === 'unmapped' ? 'nothing' : 'ok';
   }
-  /** Nothing waits: a green OK over 待ちなし for a moment, so the press is seen to have arrived. */
+  /** Nothing waits (read from Orca just now): a green OK over 待ちなし for a moment. */
   protected override get nothing(): string {
     return renderInfoKey({ tone: 'completed', value: 'OK', caption: '待ちなし' });
   }

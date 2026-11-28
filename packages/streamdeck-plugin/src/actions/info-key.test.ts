@@ -33,9 +33,9 @@ describe('an info key answers every press on the key and in the log (0.3.10)', (
     log.info.mockClear();
   });
 
-  /** A Status key (the smallest info key) whose controller refresh answers as `refresh` says. */
+  /** A Status key (the smallest info key) whose controller refresh answers as `refresh` says (a fresh read). */
   const status = async (refresh: () => Promise<void>) =>
-    new StatusKey(async () => ({ refresh }) as never);
+    new StatusKey(async () => ({ refresh, readOutcome: () => 'ok' }) as never);
 
   it('a press that works: showOk, and one line before and one after it', async () => {
     const k = key('AB6415F0-1234-4abc-9def-0123456789ab');
@@ -106,6 +106,32 @@ describe('an info key answers every press on the key and in the log (0.3.10)', (
     expect(lines()[1]).toBe('press Status key=K1 error=Error');
     expect(lines()[2]).toMatch(/^press Status key=K1 -> failed \d+ms$/);
   });
+
+  it('the read that `DeckController.refresh` does not throw for (0.3.11): Orca down, a reply that did not parse, a read that gave up, or no fresh read are the alert, never OK', async () => {
+    // `refresh` keeps the keys' last view and does not throw when Orca is down, answers something
+    // that does not parse, or hangs past its deadline; 0.3.10 said OK for all of these.
+    for (const read of ['failed', 'timeout', 'reused'] as const) {
+      log.info.mockClear();
+      const k = key('K1');
+      const refresh = vi.fn(async () => {});
+      const s = new StatusKey(async () => ({ refresh, readOutcome: () => read }) as never);
+      await s.onKeyDown({ action: k } as never);
+      expect(refresh).toHaveBeenCalledWith([], { force: true });
+      expect(k.showAlert).toHaveBeenCalledTimes(1);
+      expect(k.showOk).not.toHaveBeenCalled();
+      expect(lines()[1]).toMatch(/^press Status key=K1 -> failed \d+ms$/);
+    }
+  });
+
+  it('a fresh listing: the OK mark', async () => {
+    const k = key('K1');
+    const s = new StatusKey(
+      async () => ({ refresh: async () => {}, readOutcome: () => 'ok' }) as never,
+    );
+    await s.onKeyDown({ action: k } as never);
+    expect(k.showOk).toHaveBeenCalledTimes(1);
+    expect(k.showAlert).not.toHaveBeenCalled();
+  });
 });
 
 describe('the Attention key with nothing waiting', () => {
@@ -114,12 +140,17 @@ describe('the Attention key with nothing waiting', () => {
     log.info.mockClear();
   });
 
-  const attention = (r: 'focused' | 'failed' | 'unmapped') =>
+  /** An Attention key whose Orca reads `read` (how the last refresh ended) and whose press answers `r`. */
+  const attention = (
+    r: 'focused' | 'failed' | 'unmapped',
+    read: 'ok' | 'failed' | 'reused' | 'timeout' = 'ok',
+  ) =>
     new AttentionKey(
       async () =>
         ({
           pressAttention: async () => r,
           refresh: async () => {},
+          readOutcome: () => read,
           overview: () => ({ mode: 'live' }),
         }) as never,
     );
@@ -154,6 +185,125 @@ describe('the Attention key with nothing waiting', () => {
     await attention('failed').onKeyDown({ action: k } as never);
     expect(k.showAlert).toHaveBeenCalledTimes(1);
     expect(lines()[1]).toMatch(/-> failed/);
+  });
+
+  it('Orca did not answer (0.3.11: not「待ちなし」): the alert, no OK over 待ちなし, logged failed', async () => {
+    // 0.3.10 mapped `unmapped` to `nothing` whether or not Orca had been read: an unreadable Orca
+    // lists no urgent panes, so「待ちなし」was shown for a failure.
+    for (const read of ['failed', 'timeout', 'reused'] as const) {
+      log.info.mockClear();
+      const k = key('K1');
+      await attention('unmapped', read).onKeyDown({ action: k } as never);
+      expect(k.showAlert).toHaveBeenCalledTimes(1);
+      expect(k.showOk).not.toHaveBeenCalled();
+      expect(k.setImage).not.toHaveBeenCalled();
+      expect(lines()[0]).toBe('press Attention key=K1');
+      expect(lines()[1]).toMatch(/^press Attention key=K1 -> failed \d+ms$/);
+    }
+  });
+
+  it('Orca answered but nothing is urgent: 待ちなし, read from a listing that is fresh (refresh is forced)', async () => {
+    const refresh = vi.fn(async () => {});
+    const k = key('K1');
+    const a = new AttentionKey(
+      async () =>
+        ({
+          pressAttention: async () => 'unmapped',
+          refresh,
+          readOutcome: () => 'ok',
+          overview: () => ({ mode: 'live' }),
+        }) as never,
+    );
+    await a.onKeyDown({ action: k } as never);
+    expect(refresh).toHaveBeenCalledWith([], { force: true });
+    expect(k.showAlert).not.toHaveBeenCalled();
+    expect(lines()[1]).toMatch(/-> nothing/);
+  });
+});
+
+describe('a release whose press never reached the plugin is a tap, on every info key (0.3.11)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    log.info.mockClear();
+  });
+
+  it('Status: keyUp with no keyDown before it reads again, is answered and logged as such', async () => {
+    const k = key('K1');
+    const refresh = vi.fn(async () => {});
+    const s = new StatusKey(async () => ({ refresh, readOutcome: () => 'ok' }) as never);
+    await s.onKeyUp({ action: k } as never);
+    expect(lines()[0]).toBe('keyUp without keyDown Status key=K1: taken as a tap');
+    expect(lines()[1]).toBe('press Status key=K1');
+    expect(lines()[2]).toMatch(/^press Status key=K1 -> ok \d+ms$/);
+    expect(k.showOk).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith([], { force: true });
+  });
+
+  it('Attention: a dropped keyDown is a tap too, and its result is the key mark the press would give', async () => {
+    const k = key('K1');
+    const a = new AttentionKey(
+      async () =>
+        ({
+          pressAttention: async () => 'unmapped',
+          refresh: async () => {},
+          readOutcome: () => 'ok',
+          overview: () => ({ mode: 'live' }),
+        }) as never,
+    );
+    // The key is on the deck (a mark is only sent to a key that is); its image was drawn once.
+    await a.onWillAppear({ action: k, payload: {} } as never);
+    k.setImage.mockClear();
+    log.info.mockClear();
+    await a.onKeyUp({ action: k } as never);
+    expect(lines()[0]).toBe('keyUp without keyDown Attention key=K1: taken as a tap');
+    expect(lines()[2]).toMatch(/^press Attention key=K1 -> nothing \d+ms$/);
+    expect(k.setImage).toHaveBeenCalledTimes(1); // OK over 待ちなし
+  });
+
+  it('Quota: a dropped keyDown is a tap too (a read is asked for, within the shared interval)', async () => {
+    const { QuotaKey } = await import('./quota.ts');
+    const k = key('K9');
+    const q = new QuotaKey(
+      async () => ({}) as never,
+      async () => null,
+    );
+    await q.onKeyUp({ action: k } as never);
+    expect(lines()[0]).toBe('keyUp without keyDown Quota key=K9: taken as a tap');
+    expect(lines()[1]).toBe('press Quota key=K9');
+    // No read possible (the source answers null): the alert, not an OK.
+    expect(lines()[2]).toMatch(/^press Quota key=K9 -> failed \d+ms$/);
+    expect(k.showAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('Bot: a dropped keyDown is a tap too', async () => {
+    const { BotKey } = await import('./bot.ts');
+    const k = key('K1');
+    const b = new BotKey(async () => ({}) as never);
+    await b.onKeyUp({ action: k } as never);
+    expect(lines()[0]).toBe('keyUp without keyDown Bot key=K1: taken as a tap');
+    expect(lines().some((l) => /^press Bot key=K1 -> (ok|nothing) \d+ms$/.test(l))).toBe(true);
+  });
+
+  it('the release after a press that was seen is not a second press (no double run)', async () => {
+    const k = key('K1');
+    const refresh = vi.fn(async () => {});
+    const s = new StatusKey(async () => ({ refresh, readOutcome: () => 'ok' }) as never);
+    await s.onKeyDown({ action: k } as never);
+    await s.onKeyUp({ action: k } as never);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(k.showOk).toHaveBeenCalledTimes(1);
+    expect(lines().filter((l) => l.startsWith('keyUp without'))).toHaveLength(0);
+  });
+
+  it('a key that left the deck forgets its press: its release (if any) cannot be told from a dropped one', async () => {
+    const k = key('K1');
+    const s = new StatusKey(
+      async () => ({ refresh: async () => {}, readOutcome: () => 'ok' }) as never,
+    );
+    await s.onKeyDown({ action: k } as never);
+    s.onWillDisappear({ action: k } as never);
+    await s.onKeyUp({ action: k } as never);
+    expect(lines().filter((l) => l.startsWith('keyUp without'))).toHaveLength(1);
   });
 });
 

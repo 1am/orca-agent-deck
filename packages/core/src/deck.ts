@@ -45,6 +45,14 @@ const REFRESH_DEADLINE_MS = 10_000;
 
 export type HealthMode = 'live' | 'degraded' | 'down';
 
+/**
+ * How the last `DeckController.refresh` ended (0.3.11): `ok` Orca was asked and answered with a
+ * listing; `failed` it was asked and did not answer, or answered something that did not parse;
+ * `reused` it was not asked (a read just ran, or one is within the adapter's read interval);
+ * `timeout` it was asked and the refresh gave up waiting.
+ */
+export type RefreshOutcome = 'ok' | 'failed' | 'reused' | 'timeout';
+
 /** What the Status and Attention keys show. */
 export interface Overview {
   mode: HealthMode;
@@ -367,6 +375,20 @@ export class DeckController {
   diag?: (message: string) => void;
 
   /**
+   * How the last `refresh` ended, for a key that must not say OK when nothing new was read (0.3.11):
+   * `ok` Orca was asked and answered with a listing; `failed` it was asked and did not answer, or
+   * answered something that did not parse (the keys keep their last view); `reused` it was not asked
+   * (a read just ran, or one is within the adapter's read interval); `timeout` it was asked and the
+   * refresh gave up waiting.
+   */
+  private lastRead: RefreshOutcome = 'reused';
+
+  /** How the last `refresh` ended (see `lastRead`). */
+  readOutcome(): RefreshOutcome {
+    return this.lastRead;
+  }
+
+  /**
    * Pane keys and the Status/Attention keys refresh on their own timers. Overlapping refreshes
    * each paid the full Orca round trip and raced on the snapshot, so they are queued, and an info
    * refresh (no slots) rides on one that is running or just ran.
@@ -378,7 +400,10 @@ export class DeckController {
         await this.queue;
         return new Map();
       }
-      if (Date.now() - this.refreshedAt < 1500) return new Map();
+      if (Date.now() - this.refreshedAt < 1500) {
+        this.lastRead = 'reused';
+        return new Map();
+      }
     }
     this.pending++;
     const run = this.queue.then(() => this.refreshNow(slots));
@@ -393,6 +418,7 @@ export class DeckController {
       if (done) return done;
       this.epoch++;
       this.queue = Promise.resolve();
+      this.lastRead = 'timeout';
       this.diag?.(`refresh gave up after ${this.refreshDeadlineMs}ms: keys keep their last view`);
       return new Map(slots.map((s) => [s, this.view(s)]));
     } finally {
@@ -433,6 +459,8 @@ export class DeckController {
           this.snapshot = snapshot;
         }
         this.readFailure = null;
+        // Orca down is a read that did not fail but has nothing: the key must not say OK for it.
+        this.lastRead = this.orcaRunning ? 'ok' : 'failed';
         phase.snapshot = Date.now() - started - phase.health;
       } catch (e) {
         given();
@@ -443,7 +471,10 @@ export class DeckController {
           if (bad !== null) this.diag?.(`orca answered, but the response did not parse: ${bad}`);
           this.readFailure = bad;
         }
+        this.lastRead = 'failed';
       }
+    } else {
+      this.lastRead = 'reused';
     }
     if (this.orcaRunning) this.applyShellActivity();
     const snap = this.snapshot;

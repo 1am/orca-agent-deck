@@ -237,9 +237,16 @@ export class QuotaKey extends InfoKey<QuotaView> {
     });
   }
 
-  /** Press: read again now (bounded by the shared interval, so a tap cannot hammer Orca). */
+  /**
+   * Press: read again now, bounded by the shared interval (a tap cannot hammer Orca). The key says
+   * what came of it (0.3.10 said OK whatever happened): a read that got new numbers is OK; a read that
+   * failed (the key keeps its last good values) is the alert; within the interval nothing is read, so
+   * nothing new can be vouched for: no mark (`kept`), and the key's image already says「前の値」when
+   * the last read failed.
+   */
   protected async press(): Promise<PressResult> {
     await quotaCache().refresh();
-    return 'ok';
+    const o = quotaCache().outcome;
+    return o === 'ok' ? 'ok' : o === 'failed' ? 'failed' : 'kept';
   }
 }

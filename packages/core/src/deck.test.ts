@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from './adapter.ts';
 import { DeckController } from './deck.ts';
 import { MappingStore, MemoryStorage } from './mapping.ts';
@@ -1238,6 +1238,107 @@ describe('an Orca reply that does not parse', () => {
     breakIt();
     await d.refresh(['s1']);
     expect(d.overview()).toMatchObject({ mode: 'down', badResponse: false });
+  });
+});
+
+describe('how the last refresh ended (readOutcome, 0.3.11: a key never says OK for a read that did not happen)', () => {
+  const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
+
+  it('a read that got a listing is ok', async () => {
+    const d = new DeckController(fake(snap).a, new MappingStore());
+    expect(d.readOutcome()).toBe('reused'); // nothing was read yet
+    await d.refresh([]);
+    expect(d.readOutcome()).toBe('ok');
+  });
+
+  it('Orca not running is failed (it was asked, and there is no listing to show)', async () => {
+    const d = new DeckController(fake(snap, false).a, new MappingStore());
+    await d.refresh([]);
+    expect(d.readOutcome()).toBe('failed');
+  });
+
+  it('a reply that did not parse is failed; a later good read is ok again', async () => {
+    let fail = false;
+    const a: OrcaAdapter = {
+      ...fake(snap).a,
+      snapshot: async () => {
+        if (fail) throw new SyntaxError('Unexpected token');
+        return snap;
+      },
+    };
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    expect(d.readOutcome()).toBe('ok');
+    fail = true;
+    await d.refresh([], { force: true });
+    expect(d.readOutcome()).toBe('failed');
+    expect(d.overview().badResponse).toBe(true); // the keys keep the last good view
+    fail = false;
+    await d.refresh([], { force: true });
+    expect(d.readOutcome()).toBe('ok');
+  });
+
+  it('a snapshot that throws is failed', async () => {
+    let fail = false;
+    const a: OrcaAdapter = {
+      ...fake(snap).a,
+      snapshot: async () => {
+        if (fail) throw new Error('timeout');
+        return snap;
+      },
+    };
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    fail = true;
+    await d.refresh([], { force: true });
+    expect(d.readOutcome()).toBe('failed');
+  });
+
+  it('a second read within 1.5 s asks nothing: reused (not a failure, and not a fresh read either)', async () => {
+    const health = vi.fn(async () => ({ orcaRunning: true, version: '1.4.0' }));
+    const a: OrcaAdapter = { ...fake(snap).a, health };
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    await d.refresh([]);
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(d.readOutcome()).toBe('reused');
+  });
+
+  it('force asks again even within 1.5 s (what a Status or Attention press does)', async () => {
+    const health = vi.fn(async () => ({ orcaRunning: true, version: '1.4.0' }));
+    const a: OrcaAdapter = { ...fake(snap).a, health };
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    await d.refresh([], { force: true });
+    expect(health).toHaveBeenCalledTimes(2);
+    expect(d.readOutcome()).toBe('ok');
+  });
+
+  it('an adapter with a read interval: a pane refresh inside it reuses the last snapshot (reused); a forced one reads', async () => {
+    const health = vi.fn(async () => ({ orcaRunning: true, version: '1.4.0', fast: false }));
+    const a: OrcaAdapter = { ...fake(snap).a, health, minReadIntervalMs: 60_000 };
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    expect(d.readOutcome()).toBe('ok');
+    // Pane keys (slots) are not under the 1.5 s shortcut: inside the adapter's interval the last
+    // snapshot is reused, so this is neither a fresh read nor a failure.
+    await d.refresh(['s1']);
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(d.readOutcome()).toBe('reused');
+    await d.refresh([], { force: true });
+    expect(health).toHaveBeenCalledTimes(2);
+    expect(d.readOutcome()).toBe('ok');
+  });
+
+  it('a refresh that misses its deadline is timeout', async () => {
+    const a: OrcaAdapter = {
+      ...fake(snap).a,
+      health: () => new Promise(() => {}), // never answers
+    };
+    const d = new DeckController(a, new MappingStore());
+    d.refreshDeadlineMs = 20;
+    await d.refresh([]);
+    expect(d.readOutcome()).toBe('timeout');
   });
 });
 

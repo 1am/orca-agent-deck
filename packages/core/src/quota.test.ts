@@ -563,6 +563,37 @@ describe('QuotaCache', () => {
     expect(QUOTA_INTERVAL_MS).toBeGreaterThanOrEqual(120_000);
   });
 
+  it('outcome (0.3.11): ok for a read that got numbers, failed for one that got none, reused when none was due', async () => {
+    const h = harness();
+    expect(h.cache.outcome).toBe('reused'); // nothing was read yet
+    await h.cache.refresh();
+    expect(h.cache.outcome).toBe('ok');
+    // Within the interval no read is due: the key cannot be told OK for numbers it already shows.
+    await h.cache.refresh();
+    expect(h.cache.outcome).toBe('reused');
+    h.advance(QUOTA_INTERVAL_MS);
+    h.fail();
+    await h.cache.refresh();
+    expect(h.cache.outcome).toBe('failed');
+    expect(h.cache.degraded).toBe(true);
+    // A failed read does not retry before the interval: that refresh is `reused` too (nothing new, still stale).
+    await h.cache.refresh();
+    expect(h.cache.outcome).toBe('reused');
+    h.advance(QUOTA_INTERVAL_MS);
+    h.ok();
+    await h.cache.refresh();
+    expect(h.cache.outcome).toBe('ok');
+    // A key that asked while the read was in flight gets that read's outcome.
+    let release!: () => void;
+    h.advance(QUOTA_INTERVAL_MS);
+    h.gate(new Promise<void>((r) => (release = r)));
+    const a = h.cache.refresh();
+    const b = h.cache.refresh();
+    release();
+    await Promise.all([a, b]);
+    expect(h.cache.outcome).toBe('ok');
+  });
+
   it('keys that ask while a read is in flight wait for that read, not a second one', async () => {
     const h = harness();
     let release!: () => void;
