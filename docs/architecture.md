@@ -255,7 +255,7 @@ Plugin A lives in `orca-plugin/src/` and is bundled with Rollup into the committ
 | `recorder.mjs` | records bridge traffic for replay scenarios (only on demand) |
 | `version.mjs` | A's version, checked against the manifest |
 
-`pnpm orca:build` writes the bundle, `pnpm orca:watch` rebuilds it on change, and `pnpm orca:check` fails when the committed bundle is not what the sources build (`make package` and the release checks run it). Never edit `orca-plugin/main.mjs` by hand.
+`pnpm orca:build` writes the bundle, `pnpm orca:watch` rebuilds it on change, and `pnpm orca:check` fails when the committed bundle is not what the sources build (`make package` and the release checks run it; the unit tests, which CI runs, check the same). Never edit `orca-plugin/main.mjs` by hand.
 
 ## Timings
 
