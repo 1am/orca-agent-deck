@@ -7,9 +7,12 @@ import {
   renderKey,
   renderQuotaKey,
   spinnerAdvances,
+  MIN_AUX_PX,
   textWidth,
+  TEXT_INK_SCALE,
   type KeyModel,
 } from './render.ts';
+import type { QuotaView } from './quota.ts';
 import type { DeckState } from './status.ts';
 
 const STATES: DeckState[] = [
@@ -216,7 +219,9 @@ it('renders Codex usage with readable window names and Grok sign-in expiry as Ja
   expect(codex).toContain('data-provider="codex"');
   expect(codex).toContain('>Codex</text>');
   expect(codex).toContain('>週</text>');
-  expect(codex).toContain('>週あと3日</text>');
+  expect(codex).toContain(
+    'x="35" y="134" font-size="22" font-weight="600" fill="#f6f7f4">あと3日</text>',
+  );
   expect(codex).not.toContain('>Fable</text>');
   const grok = renderQuotaKey({
     ...base,
@@ -317,21 +322,144 @@ it('statusInfo says the Orca response was unexpected, not that Orca is down', as
   ).toEqual({ tone: 'error', value: '!', caption: 'Orca 応答エラー' });
 });
 
-it('quota footer exact drawn strings stay inside 4 px margins at 22 px', async () => {
-  const { quotaFooterText, textWidth } = await import('./render.ts');
-  const base = { kind: 'reset' as const, letter: '週' };
-  const cases = [
-    ...Array.from({ length: 59 }, (_, i) => `あと${i + 1}分`),
-    ...Array.from({ length: 23 }, (_, i) => `あと${i + 1}時間`),
-    ...Array.from({ length: 7 }, (_, i) => `あと${i + 1}日`),
-  ].map((text) => ({ ...base, text }));
-  for (const footer of cases) {
-    const drawn = quotaFooterText({ footer } as never);
-    expect(textWidth(drawn, 22) * 0.92, drawn).toBeLessThanOrEqual(128);
+type DrawnFooter = { x: number; size: number; text: string };
+/** What renderQuotaKey draws on the footer line, read back from the SVG. */
+const drawnFooter = (q: QuotaView, svg = renderQuotaKey(q)): DrawnFooter | null => {
+  const m = svg.match(/<text x="([\d.]+)" y="134" font-size="(\d+)"[^>]*>([^<]*)<\/text>/);
+  return m ? { x: Number(m[1]), size: Number(m[2]), text: m[3] ?? '' } : null;
+};
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const FOOTER_TIMES = [
+  ...Array.from({ length: 24 }, (_, h) => `${pad2(h)}:00`),
+  ...Array.from({ length: 24 }, (_, h) => `${pad2(h)}:59`),
+  ...Array.from({ length: 60 }, (_, m) => `08:${pad2(m)}`),
+];
+const FOOTER_DATES = [
+  ...Array.from({ length: 12 }, (_, i) => `${i + 1}/28`),
+  ...Array.from({ length: 31 }, (_, i) => `1/${i + 1}`),
+  '12/31',
+];
+/** Every footer the views can hand the renderer, for Claude, Codex and Grok keys. */
+function quotaFooterCases(): { label: string; q: QuotaView }[] {
+  const base = {
+    index: 1,
+    name: 'A1',
+    active: false,
+    level: 'normal',
+    session: null,
+    weekly: { remaining: 60, resetsAt: 0 },
+    fable: null,
+    stale: false,
+    waiting: false,
+    expression: 'neutral',
+  } satisfies Omit<QuotaView, 'provider' | 'footer'>;
+  const cases: { label: string; q: QuotaView }[] = [];
+  for (const provider of ['claude', 'codex', 'grok'] as const) {
+    const view = (footer: QuotaView['footer'], stale = false, waiting = false): QuotaView => ({
+      ...base,
+      provider,
+      footer,
+      stale,
+      waiting,
+    });
+    const resets = [
+      ...Array.from({ length: 60 }, (_, i) => `あと${i}分`), // あと0分: the reset just passed
+      ...Array.from({ length: 23 }, (_, i) => `あと${i + 1}時間`),
+      ...Array.from({ length: 365 }, (_, i) => `あと${i + 1}日`), // three-digit days too
+    ];
+    for (const text of resets) {
+      cases.push({
+        label: `${provider} 週${text}`,
+        q: view({ kind: 'reset', text, letter: '週' }),
+      });
+      cases.push({ label: `${provider} ${text}`, q: view({ kind: 'reset', text }) });
+    }
+    for (const kind of ['last', 'retry'] as const)
+      for (const t of [...FOOTER_TIMES, ...FOOTER_DATES]) {
+        const stale = kind === 'last';
+        const waiting = kind === 'retry';
+        cases.push({
+          label: `${provider} ${kind} ${t}`,
+          q: view({ kind, text: t }, stale, waiting),
+        });
+        for (const word of ['待機', '失敗', '旧値'])
+          cases.push({
+            label: `${provider} ${kind} ${word} ${t}`,
+            q: view({ kind, text: `${word} ${t}` }, stale, waiting),
+          });
+      }
+    for (const text of ['待機', '失敗', ''])
+      cases.push({
+        label: `${provider} retry ${text}`,
+        q: view({ kind: 'retry', text }, false, true),
+      });
+    cases.push({ label: `${provider} none 未取得`, q: view({ kind: 'none', text: '' }) });
   }
-  for (const text of ['待機 08:37', '失敗 08:37', '旧値 08:37']) {
-    const drawn = quotaFooterText({ footer: { kind: 'retry', text } } as never);
-    expect(drawn).toBe(text);
-    expect(textWidth(drawn, 22) * 0.92, drawn).toBeLessThanOrEqual(128);
-  }
+  return cases;
+}
+
+describe('quota footer width', () => {
+  it('every footer stays inside the 4 px margins, measured as drawn (x + textWidth * TEXT_INK_SCALE)', () => {
+    const cases = quotaFooterCases();
+    expect(cases.length).toBeGreaterThan(5000);
+    const failures: string[] = [];
+    for (const { label, q } of cases) {
+      const svg = renderQuotaKey(q);
+      const d = drawnFooter(q, svg);
+      if (!d) {
+        // An empty footer text is the one footer that is (rightly) not drawn.
+        if (q.footer.text !== '') failures.push(`${label}: no footer text`);
+        continue;
+      }
+      // Measured with the renderer's own function and constant, on the x it drew.
+      const right = d.x + textWidth(d.text, d.size) * TEXT_INK_SCALE;
+      const glyph = svg.includes('translate(12 115)');
+      if (d.x < 4 || right > 140 || d.size < MIN_AUX_PX || glyph !== (d.x === 35))
+        failures.push(`${label}: x=${d.x} size=${d.size} right=${right.toFixed(1)} glyph=${glyph}`);
+    }
+    expect(failures, `${failures.length} of ${cases.length} footers fail`).toEqual([]);
+  });
+
+  it('short reset footers take the reset arrow instead of the letter; long ones drop the letter', () => {
+    const first = quotaFooterCases().filter((c) => c.label.endsWith(' 週あと0分'));
+    expect(first.map((c) => c.label)).toEqual([
+      'claude 週あと0分',
+      'codex 週あと0分',
+      'grok 週あと0分',
+    ]);
+    for (const { label, q: base } of first) {
+      const reset = (text: string): QuotaView => ({
+        ...base,
+        footer: { kind: 'reset', text, letter: '週' },
+      });
+      const drawn = [
+        'あと0分',
+        'あと59分',
+        'あと9時間',
+        'あと7日',
+        'あと99日',
+        'あと10時間',
+        'あと23時間',
+        'あと100日',
+        'あと365日',
+      ].map((text) => ({ text, ...drawnFooter(reset(text)) }));
+      const arrows = drawn.map((d) => renderQuotaKey(reset(d.text)).includes('translate(12 115)'));
+      // After the arrow (x 35): minutes, one-digit hours and two-digit days.
+      expect(drawn.slice(0, 5), label).toEqual([
+        { text: 'あと0分', x: 35, size: 22 },
+        { text: 'あと59分', x: 35, size: 22 },
+        { text: 'あと9時間', x: 35, size: 22 },
+        { text: 'あと7日', x: 35, size: 22 },
+        { text: 'あと99日', x: 35, size: 22 },
+      ]);
+      // Two-digit hours and three-digit days: no arrow, no letter, from the margin.
+      expect(drawn.slice(5), label).toEqual([
+        { text: 'あと10時間', x: 12, size: 22 },
+        { text: 'あと23時間', x: 12, size: 22 },
+        { text: 'あと100日', x: 12, size: 22 },
+        { text: 'あと365日', x: 12, size: 22 },
+      ]);
+      expect(arrows, label).toEqual([true, true, true, true, true, false, false, false, false]);
+    }
+  });
 });

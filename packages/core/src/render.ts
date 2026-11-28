@@ -676,7 +676,12 @@ export function fitQuotaName(name: string, width: number): { text: string; size:
 
 const PERCENT_GAP = 0;
 const NUMBER_RIGHT_INK = 140;
-const TEXT_INK_SCALE = 1.045;
+/** Drawn ink is this much wider than the `textWidth` advance model; right-edge rules multiply by it. */
+export const TEXT_INK_SCALE = 1.045;
+/** The footer line ends this short of the key's right edge (4 px), whatever its text. */
+export const QUOTA_FOOTER_RIGHT_INK = 140;
+/** The footer text starts here when the whole text fits after a glyph drawn at the margin. */
+const FOOTER_GLYPH_X = MX + 23;
 
 /** Raster-ink width of digits plus percent sign at the given sizes. */
 function pctWidth(value: number, digitSize: number, percentSize: number): number {
@@ -799,6 +804,38 @@ export function quotaFooterText(q: QuotaView): string {
       : '';
 }
 
+/**
+ * The footer line, decided with the same numbers it is drawn with: x + textWidth(text, MIN_AUX_PX) *
+ * TEXT_INK_SCALE <= QUOTA_FOOTER_RIGHT_INK. The reset arrow comes first when the text without
+ * its window letter fits after it (the key shows the weekly window by itself, so the letter is
+ * redundant); then the whole text at the margin, dropping the letter when that is still too wide
+ * (two-digit hours, three-digit days), so `あと23時間` loses nothing the key has not said.
+ * Only an absurd text (five-digit days) is shifted left, never nearer than 4 px to the edge.
+ */
+export function quotaFooterLayout(q: QuotaView): {
+  text: string;
+  x: number;
+  glyph: 'reset' | 'clock' | null;
+} {
+  const glyph =
+    q.footer.kind === 'reset'
+      ? 'reset'
+      : q.footer.kind === 'last' || q.footer.kind === 'retry'
+        ? 'clock'
+        : null;
+  const full = quotaFooterText(q);
+  if (!full) return { text: '', x: MX, glyph: null };
+  const width = (s: string) => textWidth(s, MIN_AUX_PX) * TEXT_INK_SCALE;
+  const withoutLetter = full.slice(q.footer.letter?.length ?? 0);
+  const fits = (x: number, s: string) => x + width(s) <= QUOTA_FOOTER_RIGHT_INK;
+  if (glyph && fits(FOOTER_GLYPH_X, withoutLetter))
+    return { text: withoutLetter, x: FOOTER_GLYPH_X, glyph };
+  if (fits(MX, full)) return { text: full, x: MX, glyph: null };
+  if (withoutLetter !== full && fits(MX, withoutLetter))
+    return { text: withoutLetter, x: MX, glyph: null };
+  return { text: full, x: Math.max(4, QUOTA_FOOTER_RIGHT_INK - width(full)), glyph: null };
+}
+
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
   const highContrast = o.highContrast === true;
@@ -868,25 +905,19 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       : rows
           .map((row, i) => quotaBarRow(q, row.key, row.label, ys[i] ?? 109, 'weekly', color))
           .join('');
-  const footerText = signin || missing ? '' : quotaFooterText(q);
   const staleFooter = q.footer.kind === 'last' || q.footer.kind === 'retry';
   const footerInk = staleFooter ? DIM : INK;
+  const layout = signin || missing ? { text: '', x: MX, glyph: null } : quotaFooterLayout(q);
   const glyph =
-    q.footer.kind === 'reset'
+    layout.glyph === 'reset'
       ? resetGlyph(footerInk, 18)
-      : staleFooter
+      : layout.glyph === 'clock'
         ? clockGlyph(footerInk, 18)
         : '';
-  const footerInkWidth = footerText ? textWidth(footerText, MIN_AUX_PX) * TEXT_INK_SCALE : 0;
-  // Long reason+time footers use the whole key width instead of the clock glyph's indent.
-  const footerHasGlyph = glyph !== '' && 35 + footerInkWidth <= 136;
   const footer =
-    (footerHasGlyph ? `<g transform="translate(${MX} 115)">${glyph}</g>` : '') +
-    (footerText
-      ? text(footerHasGlyph ? 35 : MX, 134, MIN_AUX_PX, footerText, {
-          ink: footerInk,
-          weight: 600,
-        })
+    (glyph ? `<g transform="translate(${MX} 115)">${glyph}</g>` : '') +
+    (layout.text
+      ? text(layout.x, 134, MIN_AUX_PX, layout.text, { ink: footerInk, weight: 600 })
       : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +

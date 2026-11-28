@@ -33,9 +33,7 @@
       "Tooltip": "Shows an Orca pane and focuses it when pressed.",
       "Icon": "imgs/action-pane",
       "PropertyInspectorPath": "ui/pane.html",
-      "Controllers": [
-        "Keypad"
-      ],
+      "Controllers": ["Keypad"],
       "States": [
         {
           "Image": "imgs/key-pane",
@@ -50,9 +48,7 @@
       "Tooltip": "Shows whether Orca is reachable. Press to refresh.",
       "Icon": "imgs/action-status",
       "PropertyInspectorPath": "ui/status.html",
-      "Controllers": [
-        "Keypad"
-      ],
+      "Controllers": ["Keypad"],
       "States": [
         {
           "Image": "imgs/key-status",
@@ -66,9 +62,7 @@
       "Name": "Attention",
       "Tooltip": "Number of panes that need you. Press to focus the most urgent.",
       "Icon": "imgs/action-attention",
-      "Controllers": [
-        "Keypad"
-      ],
+      "Controllers": ["Keypad"],
       "States": [
         {
           "Image": "imgs/key-attention",
@@ -83,9 +77,7 @@
       "Tooltip": "Shows the remaining Claude, Codex or Grok usage. Press to refresh.",
       "Icon": "imgs/action-quota",
       "PropertyInspectorPath": "ui/quota.html",
-      "Controllers": [
-        "Keypad"
-      ],
+      "Controllers": ["Keypad"],
       "States": [
         {
           "Image": "imgs/key-quota",

@@ -181,7 +181,10 @@ describe('quota key', () => {
     expect(svg).toContain('>5時間</text>');
     expect(svg).toContain('>週</text>');
     expect(svg).toContain('>Fable</text>');
-    expect(svg).toContain('>週あと1時間</text>');
+    // The footer follows the reset arrow, 4 px short of the edge; the letter is the bar's name.
+    expect(svg).toContain(
+      'x="35" y="134" font-size="22" font-weight="600" fill="#f6f7f4">あと1時間</text>',
+    );
     // Account names are 26 px or less, the big digits up to 34 px, never below the minimums.
     expect(fontSizes(svg)).toEqual(expect.arrayContaining([26, 34]));
     expect(svg).toContain('data-active="true"');
@@ -207,7 +210,19 @@ describe('quota key', () => {
   });
 
   it('footer kinds: relative reset, retry and last-read times', () => {
-    expect(renderQuotaKey(base)).toContain('>週あと1時間</text>');
+    expect(renderQuotaKey(base)).toContain(
+      'x="35" y="134" font-size="22" font-weight="600" fill="#f6f7f4">あと1時間</text>',
+    );
+    expect(renderQuotaKey(base)).toContain('translate(12 115)');
+    // Two-digit hours cannot follow the arrow: the text starts at the margin, without the letter.
+    const hours = renderQuotaKey({
+      ...base,
+      footer: { kind: 'reset', text: 'あと23時間', letter: '週' },
+    });
+    expect(hours).toContain(
+      'x="12" y="134" font-size="22" font-weight="600" fill="#f6f7f4">あと23時間</text>',
+    );
+    expect(hours).not.toContain('translate(12 115)');
     const retry = renderQuotaKey({
       ...base,
       waiting: true,
