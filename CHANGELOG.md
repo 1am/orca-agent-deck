@@ -2,7 +2,20 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
-## [0.3.12] - unreleased
+## [0.3.13] - unreleased
+
+The non-author review of 0.3.12 (`verify-bm`) found one place where the Property Inspector's console still printed an id-shaped value whole, and that the new kept mark's band covered the top of the key's footer. Both (中 1・低 1) are fixed here; nothing else changed.
+
+### Fixed
+
+- **Property Inspector console: an id-shaped `event` or `type` is cut to its first 6 characters like every other id (中-1).** 0.3.12 stopped the console from printing a dropped frame's context, payload or parser quote, but `event` and `payload.type` were printed whole when they looked like a plain word, and a Stream Deck action context (a UUID, 36 characters) fits that shape: `pi: dropped frame (event AB6415F0-1234-4abc-9def-0123456789ab, 48 chars)`. The rule is now the same for every string that comes from outside: a name of plain word characters is cut to its first 6 characters (`event didRec`, `type AB6415`), anything else is said by its type. A host never sends such a frame (the event and type names are fixed), so this closes the last log path, not a reachable leak.
+- **AI の残り kept mark: the band no longer covers the footer (低-1).** The band drawn by 0.3.12 ran from y 38 to 118 and was added after the key's own image, so it hid the top of the footer's reset / clock glyph (drawn from y 115) and flattened the top of the footer text (`あと1時間`, `21:00`) for the mark's 1.3 s. The band now ends at y 110 (height 72) and its two lines moved up by 3 px (`前の値` at y 67, the wait at y 94), still inside the band at the minimum size. The sample `samples/keys-quota-kept.png` was rendered again and the footer checked by eye in the four states (reset, stale clock, waiting clock, unknown wait).
+
+### Not checked on the device
+
+As for 0.3.12: nothing was tried on a Stream Deck, and no Orca was called. The band's look with the device's font is from a headless render (Arial).
+
+## [0.3.12] - 2026-11-29
 
 The non-author review of 0.3.11 (`verify-bk`) found that one press still had no visible answer, two log paths could carry a whole id, and the Pane list label was still cut in the real list. All four findings (高 1・中 1・低 2) are fixed here; nothing else changed.
 
