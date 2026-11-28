@@ -20,7 +20,11 @@ import {
 import { InfoKey } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 
-/** Settings of one key: the AI (`provider`, Claude by default), Claude's `account` (1..4) and an optional short `name`. */
+/**
+ * Settings of one key: the AI (`provider`, Claude by default); for Claude its `accountId` (0.3.5), the
+ * 0.3.4 number `account` (1..4) and an optional short `name`. A Codex or Grok key stores `provider` only:
+ * Claude's account, id and name are not read and never rewritten in an existing profile.
+ */
 export type QuotaSettings = {
   provider?: QuotaProvider;
   account?: number;
@@ -42,7 +46,10 @@ export const accountListSource =
 /** The accounts a key can show. */
 export const QUOTA_ACCOUNTS = [1, 2, 3, 4] as const;
 
-/** Reads `provider` (missing or unknown = Claude), `account` (1..4, else 1) and `name`. */
+/**
+ * Reads `provider` (missing or unknown = Claude), `account` (1..4, else 1) and `name`. A Codex or Grok
+ * key ignores every Claude field: an existing profile may still hold them (0.3.5 kept the number).
+ */
 export function quotaSettings(raw: unknown): {
   provider: QuotaProvider;
   account: number;
@@ -57,22 +64,29 @@ export function quotaSettings(raw: unknown): {
   const accountId =
     typeof o['accountId'] === 'string' && o['accountId'].trim() ? o['accountId'].trim() : null;
   const name = typeof o['name'] === 'string' && o['name'].trim() ? o['name'].trim() : null;
+  if (provider !== 'claude') return { provider, account: 1, accountId: null, name: null };
   return { provider, account, accountId, name };
 }
 
 /**
- * What a Codex or Grok key keeps in the profile: the AI and the account number only. Claude's
- * `accountId` and `name` are not that key's to hold (the PI copies them from a Claude key when a
- * new key is switched over), so they are dropped the moment the key is configured as another AI.
- * Existing profiles are read as they are; nothing is rewritten until the PI configures the key.
+ * What a Codex or Grok key keeps in the profile: the AI only. Claude's `account`, `accountId` and
+ * `name` are not that key's to hold (the PI copies them from a Claude key when a new key is switched
+ * over), so they are dropped the moment the key is configured as another AI. Existing profiles are
+ * read as they are (`quotaSettings` ignores the number); nothing is rewritten until the PI configures
+ * the key. A Claude key keeps everything.
  */
 export function quotaSettingsToStore(settings: QuotaSettings): QuotaSettings {
-  if (quotaSettings(settings).provider === 'claude') return { ...settings };
-  const rest: QuotaSettings = {};
-  for (const [key, value] of Object.entries(settings))
-    if (key !== 'accountId' && key !== 'name') rest[key] = value;
-  return rest;
+  const { provider } = quotaSettings(settings);
+  if (provider === 'claude') return { ...settings };
+  return { provider };
 }
+
+/** Whether a Codex or Grok profile still carries Claude fields the PI's next configure would drop. */
+export const quotaSettingsNeedRewrite = (raw: unknown): boolean => {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  if (quotaSettings(o).provider === 'claude') return false;
+  return 'account' in o || 'accountId' in o || 'name' in o;
+};
 
 /** The one cache every quota key of the plugin reads; built once with the source the first key got. */
 let shared: QuotaCache | undefined;
@@ -161,8 +175,8 @@ export class QuotaKey extends InfoKey<QuotaView> {
     if (m.type === 'configure' && m.settings) {
       const parsed = quotaSettings(m.settings);
       this.settings.set(id, parsed);
-      if (parsed.provider !== 'claude' && (parsed.accountId || parsed.name)) {
-        // The app keeps the settings with the profile: take Claude's account and name out of it.
+      if (quotaSettingsNeedRewrite(m.settings)) {
+        // The app keeps the settings with the profile: take Claude's account, id and name out of it.
         await (
           ev.action as unknown as { setSettings?: (settings: QuotaSettings) => Promise<void> }
         ).setSettings?.(quotaSettingsToStore(m.settings));
@@ -176,7 +190,10 @@ export class QuotaKey extends InfoKey<QuotaView> {
     await this.replyState(ev.action.id);
   }
 
-  /** Bind a 0.3.4 number-only key to the stable account id once, then save that id in the profile. */
+  /**
+   * The one write on willAppear: binds a 0.3.4 number-only *Claude* key to the stable account id once,
+   * then saves that id in the profile. A Codex or Grok profile (whatever it holds) is never written here.
+   */
   private async migrateLegacySetting(
     id: string,
     rawSettings: unknown,

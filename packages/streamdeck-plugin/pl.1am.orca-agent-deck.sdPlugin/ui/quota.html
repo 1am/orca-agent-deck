@@ -191,11 +191,8 @@
         render(m);
       });
       const save = () => {
-        // Codex and Grok keys do not keep Claude's account or name (the plugin drops them too).
-        const toSave =
-          settings.provider === 'claude'
-            ? settings
-            : { provider: settings.provider, account: settings.account };
+        // Codex and Grok keys keep the AI only: no Claude account number, id or name (the plugin drops them too).
+        const toSave = settings.provider === 'claude' ? settings : { provider: settings.provider };
         // The app keeps the settings with the profile; the plugin reads them back as `didReceiveSettings`.
         send.setSettings(toSave);
         send({ type: 'configure', settings: toSave });
