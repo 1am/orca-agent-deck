@@ -1,8 +1,8 @@
 import type { OrcaAdapter, PaneInfo, PaneStatusEvent, Snapshot } from './adapter.ts';
 import { isLocalHost, LOCAL_HOST, parseHostId, readableHostId } from './host-id.ts';
-import { splitPaneKey } from './pane-key.ts';
 import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts';
 import { PaneRegistry } from './registry.ts';
+import { Reconciler, bindingOf } from './reconciler.ts';
 import { panelRows, paneRows, paneSuffix, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
@@ -77,25 +77,6 @@ function isStaleHandle(r: { error?: string; code?: string }): boolean {
   return r.code !== undefined ? known.includes(r.code) : known.some((c) => r.error?.includes(c));
 }
 
-function bindingOf(p: PaneInfo): PaneBinding {
-  const { tabId, leafId } = splitPaneKey(p.paneKey);
-  const lastKnown: PaneBinding['lastKnown'] = {};
-  if (p.repo) lastKnown.repo = p.repo;
-  if (p.branch) lastKnown.branch = p.branch;
-  if (p.worktreePath) lastKnown.worktreePath = p.worktreePath;
-  if (p.title) lastKnown.paneTitle = p.title;
-  if (p.agentType) lastKnown.agent = p.agentType;
-  if (p.hostName) lastKnown.host = p.hostName;
-  return {
-    paneKey: p.paneKey,
-    worktreeId: p.worktreeId,
-    tabId,
-    leafId,
-    executionHostId: p.hostId,
-    lastKnown,
-  };
-}
-
 /** Remote panes show their host name; "Remote" when Orca did not tell us one. */
 function hostLabel(hostId: string | undefined, name?: string | null): string | null {
   return !hostId || isLocalHost(hostId) ? null : name || 'Remote';
@@ -118,6 +99,7 @@ const TMUX_TITLE = /^tmux\b/;
  */
 export class DeckController {
   private readonly registry = new PaneRegistry();
+  private readonly reconciler: Reconciler;
   private readonly acks = new AckTracker();
   private readonly shell = new ShellActivity();
   /** Pane focused in Orca at the last refresh (null when unknown, undefined before the first read). */
@@ -150,10 +132,6 @@ export class DeckController {
   /** When the adapter was last read (see `OrcaAdapter.minReadIntervalMs`). */
   private polledAt = 0;
   private lastKnown = new Map<string, DeckState>();
-  /** Last seen panes per remote host, so the picker keeps listing a host that drops out for a poll. */
-  private remotePanes = new Map<string, PaneInfo[]>();
-  /** Hosts that showed something (worktree, terminal, agent) the last time they answered: only these count as down. */
-  private busyHosts = new Set<string>();
   /** Refreshes run one at a time; `pending` counts the queued and running ones. */
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
@@ -173,6 +151,7 @@ export class DeckController {
     this.adapter = adapter;
     this.store = store;
     this.raise = raise;
+    this.reconciler = new Reconciler(store, this.registry);
   }
 
   /**
@@ -253,8 +232,11 @@ export class DeckController {
   private readonly seenDevices = new Set<string>();
 
   private downHostName(hostId: string): string {
-    const seen = this.remotePanes.get(hostId)?.find((p) => p.hostName)?.hostName;
-    return this.hostAliases[hostId]?.trim() || seen || readableHostId(hostId);
+    return (
+      this.hostAliases[hostId]?.trim() ||
+      this.reconciler.seenHostName(hostId) ||
+      readableHostId(hostId)
+    );
   }
 
   /** Optional trace of mapping changes and slow refreshes, for the plugin log. Ids only, never content. */
@@ -342,26 +324,7 @@ export class DeckController {
     if (this.orcaRunning) this.applyShellActivity();
     this.indexStatuses();
     const snap = this.snapshot;
-    this.registry.update(snap.panes);
-    const byHost = new Map<string, PaneInfo[]>();
-    for (const p of snap.panes)
-      if (!isLocalHost(p.hostId)) byHost.set(p.hostId, [...(byHost.get(p.hostId) ?? []), p]);
-    for (const [h, list] of byHost) this.remotePanes.set(h, list);
-    for (const h of [...this.remotePanes.keys()])
-      if (!byHost.has(h) && !snap.omittedHostIds.includes(h)) this.remotePanes.delete(h);
-    if (this.orcaRunning && snap.busyHostIds) this.trackBusyHosts(snap);
-    // A pane that is only temporarily missing (host down) must keep its mapping.
-    const keep = new Set(snap.panes.map((p) => p.paneKey));
-    for (const s of slots) {
-      const b = this.store.get(s)?.pane;
-      if (b && snap.omittedHostIds.includes(b.executionHostId ?? LOCAL_HOST)) keep.add(b.paneKey);
-    }
-    if (this.orcaRunning) {
-      const before = new Map(slots.map((x) => [x, this.store.get(x)?.pane?.paneKey]));
-      const cleared = this.store.reconcile(keep);
-      for (const c of cleared) this.diag?.(`slot ${short(c)} freed: pane ${before.get(c)} gone`);
-    }
-    if (this.orcaRunning) this.refreshBindings(slots);
+    this.reconciler.update(snap, slots, this.orcaRunning, this.diag);
     if (this.orcaRunning) {
       const t0 = Date.now();
       await this.trackAcks();
@@ -523,7 +486,7 @@ export class DeckController {
   listPanes(keyOf?: (slot: string) => number | null): PaneRow[] {
     const down = new Set(this.snapshot.omittedHostIds);
     const live = new Set(this.snapshot.panes.map((p) => p.paneKey));
-    const missing = [...this.remotePanes.values()].flat().filter((p) => !live.has(p.paneKey));
+    const missing = this.reconciler.missingRemotePanes(live);
     return paneRows([...this.snapshot.panes, ...missing], {
       stateOf: (p) => deriveDeckState(this.observe(p.paneKey, p, down.has(p.hostId))).state,
       hostName: (p) => this.hostName(p.hostId, p.hostName),
@@ -667,34 +630,13 @@ export class DeckController {
     return this.store.mappedCount();
   }
 
-  /** A host that answered keeps its mark only while it shows something; one that is down keeps the last one. */
-  private trackBusyHosts(snap: Snapshot): void {
-    const busy = new Set(snap.busyHostIds);
-    const quiet = new Set([...snap.omittedHostIds, ...(snap.downHostIds ?? [])]);
-    for (const h of busy) this.busyHosts.add(h);
-    for (const h of [...this.busyHosts])
-      if (!busy.has(h) && !quiet.has(h)) this.busyHosts.delete(h);
-  }
-
-  /**
-   * Down hosts that matter: ones that showed something when they last answered, or that a key is
-   * mapped to (that survives a restart while the host is down). A configured host the user does
-   * not use is not "down".
-   */
-  private downHostsInUse(): string[] {
-    const down = this.snapshot.downHostIds ?? this.snapshot.omittedHostIds;
-    if (!this.snapshot.busyHostIds) return down;
-    const mapped = new Set(this.store.bindings().map((b) => b.executionHostId ?? LOCAL_HOST));
-    return down.filter((h) => this.busyHosts.has(h) || mapped.has(h));
-  }
-
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
   overview(): Overview {
     return overviewOf({
       orcaRunning: this.orcaRunning,
       health: this.health,
       readFailure: this.readFailure,
-      downHosts: this.downHostsInUse().map((id) => this.downHostName(id)),
+      downHosts: this.reconciler.downHostsInUse(this.snapshot).map((id) => this.downHostName(id)),
       urgent: this.urgentPanes(),
       onKeys: this.store.mappedPaneKeys(),
     });
@@ -752,19 +694,6 @@ export class DeckController {
       this.pressedHost = before.host;
     }
     return r.ok ? 'focused' : 'failed';
-  }
-
-  /** Keeps the remembered label data of mapped panes current (titles change while mapped). */
-  private refreshBindings(slots: string[]): void {
-    for (const s of slots) {
-      const cur = this.store.get(s);
-      const pane = cur?.pane && this.registry.get(cur.pane.paneKey, cur.pane.executionHostId);
-      if (!cur?.pane || !pane) continue;
-      const fresh = bindingOf(pane);
-      if (JSON.stringify(fresh.lastKnown) !== JSON.stringify(cur.pane.lastKnown)) {
-        this.store.set(s, { ...cur, pane: { ...cur.pane, lastKnown: fresh.lastKnown } });
-      }
-    }
   }
 
   private view(slot: string): SlotView {
