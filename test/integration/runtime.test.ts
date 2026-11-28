@@ -24,6 +24,7 @@ import {
   worktreePs,
   type SimState,
 } from '../../packages/fake-orca/src/index.ts';
+import { refreshPinned } from './pin-agents.ts';
 
 let dir: string;
 let s: SimState;
@@ -226,7 +227,7 @@ describe('awaiting reply end to end (fake Orca -> socket -> deck)', () => {
     setAgent(s, 'a', 'done', null, { lastMessage: 'All done, nothing to decide.' });
     advance(s, 100);
     setAgent(s, 'b', 'done', null, { lastMessage: QUESTION });
-    const views = await d.refresh(['k1', 'k2']);
+    const views = await refreshPinned(d, ['k1', 'k2']);
     const states = [...views.values()].map((v) => v.state).sort();
     expect(states).toEqual(['awaiting_reply', 'completed']);
     expect(d.overview()).toMatchObject({ urgent: 1, topState: 'awaiting_reply' });
@@ -252,7 +253,7 @@ describe('awaiting reply end to end (fake Orca -> socket -> deck)', () => {
     setAgent(s, 'a', 'waiting', 'AskUserQuestion', {
       interactivePrompt: JSON.stringify({ questions: [{ question: 'Which one?' }] }),
     });
-    const views = await d.refresh(['k1']);
+    const views = await refreshPinned(d, ['k1']);
     expect([...views.values()][0]?.state).toBe('awaiting_reply');
   });
 
@@ -263,7 +264,7 @@ describe('awaiting reply end to end (fake Orca -> socket -> deck)', () => {
     setAgent(s, 'a', 'done', null, { lastMessage: QUESTION });
     sim.sendStatus(s, 'a');
     await until(() => feed.status('tab-1:leaf-a')?.state === 'done');
-    const views = await d.refresh(['k1']);
+    const views = await refreshPinned(d, ['k1']);
     expect([...views.values()][0]?.state).toBe('awaiting_reply');
   });
 
@@ -271,7 +272,7 @@ describe('awaiting reply end to end (fake Orca -> socket -> deck)', () => {
     const d = new DeckController(adapter(), new MappingStore());
     advance(s, 100);
     setAgent(s, 'a', 'done', null, { lastMessage: QUESTION });
-    expect([...(await d.refresh(['k1'])).values()][0]?.state).toBe('awaiting_reply');
+    expect([...(await refreshPinned(d, ['k1'])).values()][0]?.state).toBe('awaiting_reply');
     advance(s, 100);
     setAgent(s, 'a', 'working');
     await untilAsync(async () => [...(await d.refresh(['k1'])).values()][0]?.state === 'working');
@@ -302,7 +303,7 @@ describe('acknowledgement through the runtime socket', () => {
     );
     advance(s, 100);
     setAgent(s, 'a', 'done', null, { lastMessage: 'All finished.' });
-    expect([...(await d.refresh(['k1'])).values()][0]?.state).toBe('completed');
+    expect([...(await refreshPinned(d, ['k1'])).values()][0]?.state).toBe('completed');
     // the user clicks the pane in Orca
     const { focus } = await import('../../packages/fake-orca/src/index.ts');
     focus(s, s.panes[0]!.handle);
@@ -325,7 +326,7 @@ describe('acknowledgement through the runtime socket', () => {
     advance(s, 100);
     setAgent(s, 'a', 'done', null, { lastMessage: 'Done.' });
     setAgent(s, 'b', 'done', null, { lastMessage: 'Done.' });
-    await d.refresh(['k1', 'k2']);
+    await refreshPinned(d, ['k1', 'k2']);
     await d.press('k1');
     await d.press('k2');
     await until(() => rt.requests.some((r) => r.method === 'worktree.set'));
@@ -373,7 +374,6 @@ describe('a paired Orca server that glitches', () => {
     };
     const store = new MappingStore();
     store.set('k1', {
-      mode: 'pinned',
       pane: {
         paneKey: 'tab-9:leaf-r',
         worktreeId: 'fake-repo::/fake/agent-deck',
@@ -383,7 +383,7 @@ describe('a paired Orca server that glitches', () => {
         lastKnown: {},
       },
     });
-    const d = new DeckController(adapter, store, undefined, { autofill: false });
+    const d = new DeckController(adapter, store);
     const key = async () => (await d.refresh(['k1'])).get('k1')?.state;
     expect(await key()).not.toBe('unreachable');
     // A failed host list alone: the server of the last list is still read, nothing goes grey.

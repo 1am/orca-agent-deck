@@ -140,15 +140,7 @@ export const PANEL_PANES_MAX = 200;
 
 /** What the Property Inspector shows for one slot. */
 export interface SlotConfig {
-  mode: 'pinned' | 'auto';
   paneKey: string | null;
-  /** Whether free slots fill with agent panes; off, a key shows only the pane pinned to it. */
-  autofill: boolean;
-}
-
-export interface DeckOptions {
-  /** Fill slots without a pane with free agent panes (default true). */
-  autofill?: boolean;
 }
 
 export type PressResult = 'focused' | 'failed' | 'unmapped';
@@ -228,9 +220,7 @@ const TMUX_TITLE = /^tmux\b/;
 
 /**
  * Glue between the adapter and the slots: one `refresh` per poll yields the view of every
- * slot, `press` focuses the pane behind a slot. Slots without a pane are auto-filled with
- * free agent panes (stable order), so the deck works without any configuration, unless
- * `autofill` is off.
+ * slot, `press` focuses the pane behind a slot. A key shows the pane pinned to it, or nothing.
  */
 export class DeckController {
   private readonly registry = new PaneRegistry();
@@ -268,12 +258,6 @@ export class DeckController {
   private remotePanes = new Map<string, PaneInfo[]>();
   /** Hosts that showed something (worktree, terminal, agent) the last time they answered: only these count as down. */
   private busyHosts = new Set<string>();
-  /**
-   * Panes the user took off a key (hold release, picker clear) -> their host and that key.
-   * Auto-fill skips them until they are pinned again, their key goes back to auto, or they are
-   * gone; else another auto key grabs them at once.
-   */
-  private released = new Map<string, { host: string; slot: string }>();
   /** Refreshes run one at a time; `pending` counts the queued and running ones. */
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
@@ -288,13 +272,11 @@ export class DeckController {
   private readonly adapter: OrcaAdapter;
   private readonly store: MappingStore;
   private readonly raise: Raise | undefined;
-  private readonly autofillOn: boolean;
 
-  constructor(adapter: OrcaAdapter, store: MappingStore, raise?: Raise, options: DeckOptions = {}) {
+  constructor(adapter: OrcaAdapter, store: MappingStore, raise?: Raise) {
     this.adapter = adapter;
     this.store = store;
     this.raise = raise;
-    this.autofillOn = options.autofill ?? true;
   }
 
   /**
@@ -350,18 +332,16 @@ export class DeckController {
     if (!deckConnected) return { ok: false, reason: 'deckOffline' };
     if (!target) return { ok: false, reason: 'noFocusedPane' };
     const action = this.store.assign(slot, target);
-    // The pane may have been released before; it is wanted on a key again.
-    this.released.delete(target.paneKey);
     return { ok: true, slot, action };
   }
 
-  /** The Orca panel's Unmap on a key: the pane leaves it (and stays off auto-fill). */
+  /** The Orca panel's Unmap on a key: the pane leaves it. */
   unmapSlot(slot: string | null): AssignResult {
     if (!slot) {
       this.diag?.('unmap: noSuchKey');
       return { ok: false, reason: 'noSuchKey' };
     }
-    this.release(slot);
+    this.empty(slot);
     this.diag?.(`unmap: slot ${short(slot)}`);
     return { ok: true, slot, action: 'unmapped' };
   }
@@ -480,17 +460,9 @@ export class DeckController {
       if (b && snap.omittedHostIds.includes(b.executionHostId ?? LOCAL_HOST)) keep.add(b.paneKey);
     }
     if (this.orcaRunning) {
-      for (const [k, r] of this.released)
-        if (!keep.has(k) && !snap.omittedHostIds.includes(r.host)) this.released.delete(k);
       const before = new Map(slots.map((x) => [x, this.store.get(x)?.pane?.paneKey]));
       const cleared = this.store.reconcile(keep);
       for (const c of cleared) this.diag?.(`slot ${short(c)} freed: pane ${before.get(c)} gone`);
-      this.autofill(slots);
-      for (const x of slots) {
-        const now = this.store.get(x)?.pane?.paneKey;
-        if (now && now !== before.get(x))
-          this.diag?.(`slot ${short(x)} auto-filled with ${now} (was ${before.get(x) ?? 'empty'})`);
-      }
     }
     if (this.orcaRunning) this.refreshBindings(slots);
     if (this.orcaRunning) {
@@ -780,25 +752,18 @@ export class DeckController {
   }
 
   slotConfig(slot: string): SlotConfig {
-    const s = this.store.get(slot);
-    return {
-      mode: s?.mode ?? 'auto',
-      paneKey: s?.pane?.paneKey ?? null,
-      autofill: this.autofillOn,
-    };
+    return { paneKey: this.store.get(slot)?.pane?.paneKey ?? null };
   }
 
-  /** Empties a slot and keeps it empty: auto-fill never touches a pinned slot without a pane. */
+  /** The picker's Unassign: the key is emptied (the same as `configure` with no pane). */
   clear(slot: string): void {
     this.diag?.(`slot ${short(slot)} emptied by the picker`);
-    this.release(slot);
+    this.empty(slot);
   }
 
-  /** Empties a slot for good and keeps its pane off auto-fill. */
-  private release(slot: string): void {
-    const b = this.store.get(slot)?.pane;
-    if (b) this.released.set(b.paneKey, { host: b.executionHostId ?? LOCAL_HOST, slot });
-    this.store.set(slot, { mode: 'pinned' });
+  /** Empties a slot: the pane goes, the key keeps its position, and nothing refills it. */
+  private empty(slot: string): void {
+    this.store.clearPane(slot);
   }
 
   /** Execution host of the pane on a slot ('local', 'ssh:..', 'env:..'), for the press log. */
@@ -807,19 +772,12 @@ export class DeckController {
     return b ? (b.executionHostId ?? LOCAL_HOST) : null;
   }
 
-  /** Pins a pane to a slot (null = back to auto-fill); a pane lives on one slot at a time. */
+  /** Pins a pane to a slot (null empties it); a pane lives on one slot at a time. */
   configure(slot: string, c: { paneKey: string | null; hostId?: string | null }): void {
-    if (c.paneKey === null) {
-      this.diag?.(`slot ${short(slot)} unmapped by the picker`);
-      // Unmap: an empty auto slot would be refilled at once, which is the wanted "reset".
-      for (const [k, r] of this.released) if (r.slot === slot) this.released.delete(k);
-      this.store.remove(slot);
-      return;
-    }
+    if (c.paneKey === null) return this.clear(slot);
     const pane = this.registry.get(c.paneKey, c.hostId);
     if (!pane) return;
     const action = this.store.assign(slot, bindingOf(pane));
-    this.released.delete(c.paneKey);
     this.diag?.(`slot ${short(slot)} pinned to ${c.paneKey} (${action})`);
   }
 
@@ -985,33 +943,6 @@ export class DeckController {
       if (JSON.stringify(fresh.lastKnown) !== JSON.stringify(cur.pane.lastKnown)) {
         this.store.set(s, { ...cur, pane: { ...cur.pane, lastKnown: fresh.lastKnown } });
       }
-    }
-  }
-
-  private autofill(slots: string[]): void {
-    if (!this.autofillOn) {
-      // Off: a pane an earlier version auto-filled must not linger on its key.
-      for (const s of slots) {
-        const cur = this.store.get(s);
-        if (cur?.pane && cur.mode !== 'pinned') {
-          this.diag?.(`slot ${short(s)} emptied: auto-fill is off (was ${cur.pane.paneKey})`);
-          this.store.remove(s);
-        }
-      }
-      return;
-    }
-    const taken = this.store.mappedPaneKeys();
-    const free = this.snapshot.panes
-      .filter(
-        (p) => p.agentType && !p.orphaned && !taken.has(p.paneKey) && !this.released.has(p.paneKey),
-      )
-      .sort((a, b) => a.paneKey.localeCompare(b.paneKey));
-    for (const s of slots) {
-      const cur = this.store.get(s);
-      if (cur?.pane || cur?.mode === 'pinned') continue;
-      const p = free.shift();
-      if (!p) break;
-      this.store.set(s, { ...cur, mode: 'auto', pane: bindingOf(p) });
     }
   }
 

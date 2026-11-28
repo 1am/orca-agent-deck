@@ -138,7 +138,7 @@ sequenceDiagram
     X->>CLI: terminal list / worktree ps (served from a cache, refreshed in the background every 5 s, a failed read on the next poll)
   end
   BA-->>C: panes + statuses merged with pushes
-  C->>C: shell activity, reconcile, auto-fill, refresh labels
+  C->>C: shell activity, reconcile, refresh labels
   C->>BA: focusedPaneKey(300 ms)
   Note over BA,C: answered from the snapshot's own worktree ps + layouts, no extra calls
   C->>C: focus-in-Orca acknowledges the pane
@@ -149,7 +149,7 @@ Steady state for local and SSH panes is 4 socket calls per refresh and zero proc
 
 ## Key press
 
-A tap (released before the 1 s hold) runs `DeckController.press`. The key is redrawn as focused at once, then the pane switch and the window raise run in parallel.
+A tap (let go before the 1 s hold) runs `DeckController.press`. The key is redrawn as focused at once, then the pane switch and the window raise run in parallel.
 
 ```mermaid
 sequenceDiagram

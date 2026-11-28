@@ -17,4 +17,3 @@ export * from './doctor.ts';
 export * from './host.ts';
 export * from './awaiting.ts';
 export * from './shell-activity.ts';
-export * from './autofill.ts';

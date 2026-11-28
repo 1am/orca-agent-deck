@@ -71,13 +71,7 @@ async function createController(): Promise<DeckController> {
   // Windows does not let the plugin raise Orca; Orca's reveal raises its own window.
   orca.revealLocal = process.platform === 'win32';
   orca.diag = (m) => streamDeck.logger.info(m);
-  const deck = new DeckController(
-    new BridgedAdapter(orca, statusFeed),
-    store,
-    raise,
-    // Off for 0.1.0: it did not fill keys on a second machine. Keys show pinned panes only.
-    { autofill: false },
-  );
+  const deck = new DeckController(new BridgedAdapter(orca, statusFeed), store, raise);
   deck.diag = (m) => streamDeck.logger.info(m);
   // Short host names for the badge: global setting `hostAliases` = { "ssh:build-1": "build" }.
   deck.hostAliases = globals.hostAliases ?? {};

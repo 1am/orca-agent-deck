@@ -18,6 +18,6 @@ it('removes tokens, home paths and e-mail addresses', () => {
   expect(out).toContain('~/src/app by <email>');
   // Ordinary log lines stay readable.
   const paneKey = '9d92e7bd-9405-48cc-9101-07d85f3b7221:3ee47c9c-41a6-46c5-910b-4b5c6fa05d79';
-  expect(redact(`slot 4cc369 auto-filled with ${paneKey}`)).toContain(paneKey);
+  expect(redact(`slot 4cc369 pinned to ${paneKey} (mapped)`)).toContain(paneKey);
   expect(redact('press slot=a1b2c3 -> ok 42ms')).toBe('press slot=a1b2c3 -> ok 42ms');
 });

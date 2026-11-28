@@ -314,11 +314,8 @@ process.exit(r.status ?? 1);`,
       const pinned = () =>
         JSON.stringify(host.globalSettings).includes(`"paneKey":"${pk}"`) &&
         Object.values(
-          (host.globalSettings['slots'] ?? {}) as Record<
-            string,
-            { mode?: string; pane?: { paneKey: string } }
-          >,
-        ).some((sl) => sl.mode === 'pinned' && sl.pane?.paneKey === pk);
+          (host.globalSettings['slots'] ?? {}) as Record<string, { pane?: { paneKey: string } }>,
+        ).some((sl) => sl.pane?.paneKey === pk);
       const end = Date.now() + TIMEOUT_MS;
       while (!pinned()) {
         failIfBroken();

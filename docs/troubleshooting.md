@@ -80,7 +80,7 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 
 ### Keys are shuffled or empty after a reinstall
 
-- **Cause.** Mappings are stored by the plugin per key. A reinstall can give keys new internal ids, so the plugin carries a mapping over to the new key at the same device position when exactly one old key sat there (not verified on a real reinstall; keys on several pages at the same position cannot be told apart). Keys that get no mapping stay empty: pin them again. A mapping is released when its pane has been gone for 24 h.
+- **Cause.** Mappings are stored by the plugin per key. A reinstall can give keys new internal ids, so the plugin carries a mapping over to the new key at the same device position when exactly one old key sat there (not verified on a real reinstall; keys on several pages at the same position cannot be told apart). Keys that get no mapping stay empty: pin them again. A mapping is cleared when its pane has been gone for 24 h.
 - **Fix.** Pin the panes you care about: focus the pane in Orca and hold a Pane key, or use the picker in the key settings.
 
 ### Nothing happens when I press a key

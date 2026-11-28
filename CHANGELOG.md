@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+
+- **The Auto-fill button in the key settings.** A key shows the pane you pinned to it, or nothing; Unassign empties it. Auto-fill had been off since 0.1.0, so no key changes.
+
 ## [0.3.2] - 2026-11-22
 
 Three fixes for the Agent Deck panel and for keys of paired servers.

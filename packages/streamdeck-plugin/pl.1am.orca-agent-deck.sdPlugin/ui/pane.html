@@ -58,12 +58,11 @@
     <label for="pane">Pane</label>
     <select id="pane" size="10"></select>
     <button id="clear">Unassign</button>
-    <button id="unmap">Auto-fill</button>
     <div id="hint"></div>
     <script src="pi.js"></script>
     <script>
       let panes = [],
-        config = { mode: 'auto', paneKey: null, autofill: true };
+        config = { paneKey: null };
       const $ = (id) => document.getElementById(id);
       const ICON = {
         needs_input: '!',
@@ -103,20 +102,13 @@
           }
           sel.appendChild(g);
         }
-        $('unmap').hidden = !config.autofill;
         $('hint').textContent = !panes.length
           ? 'No panes found. Is Orca running?'
           : !sel.children.length
             ? 'No pane matches the search.'
-            : !config.autofill
-              ? config.paneKey
-                ? 'Pinned: this key stays on the chosen pane. Unassign empties it.'
-                : 'Empty: pick a pane to pin it here, or hold the key while the pane is focused in Orca.'
-              : config.mode === 'pinned' && !config.paneKey
-                ? 'Empty: this key stays empty. Pick a pane to pin it, or Auto-fill to let it follow free agent panes.'
-                : config.mode === 'pinned'
-                  ? 'Pinned: this key stays on the chosen pane. Unassign empties it; Auto-fill lets it follow free agent panes.'
-                  : 'Automatic: this key shows the next agent pane not on another key. Pick a pane to pin it here, or Unassign to empty it.';
+            : config.paneKey
+              ? 'Pinned: this key stays on the chosen pane. Unassign empties it.'
+              : 'Empty: pick a pane, or hold the key to open the Agent Deck panel in Orca.';
       }
 
       function apply(paneKey) {
@@ -128,12 +120,8 @@
 
       $('search').oninput = render;
       $('clear').onclick = () => {
-        config = { mode: 'pinned', paneKey: null };
+        config = { paneKey: null };
         send({ type: 'clear' });
-      };
-      $('unmap').onclick = () => {
-        config.paneKey = null;
-        apply(null);
       };
       $('pane').onchange = () => {
         apply($('pane').value);

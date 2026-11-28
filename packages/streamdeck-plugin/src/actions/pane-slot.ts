@@ -211,14 +211,12 @@ export class PaneSlot extends SingletonAction {
   override async onSendToPlugin(ev: PluginEvent): Promise<void> {
     const c = await this.controller();
     const m = ev.payload as PiMessage;
-    if (m.type === 'clear') {
+    if (m.type === 'clear' || (m.type === 'configure' && !m.paneKey)) {
+      // Unassign, or a pick of no pane (the second button of a 0.3.x inspector): the key is emptied.
       c.clear(ev.action.id);
       await this.refresh();
     } else if (m.type === 'configure') {
-      // Picking a pane pins it; no pane means back to auto-fill (or just empty while it is off).
-      c.configure(ev.action.id, {
-        paneKey: m.paneKey ?? null,
-      });
+      c.configure(ev.action.id, { paneKey: m.paneKey ?? null });
       await this.refresh();
     } else {
       // A `load` can arrive before the first snapshot is in (the app opens the inspector as the plugin starts).
