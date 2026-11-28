@@ -49,7 +49,6 @@ function setup() {
   const base: OrcaAdapter = {
     health: async () => ({ orcaRunning: true, version: '1.4.0' }),
     snapshot: async () => structuredClone(snap),
-    listHosts: async () => [],
     focus: async () => ({ ok: true }),
   };
   const adapter = new BridgedAdapter(base, feed, () => now);
@@ -193,7 +192,6 @@ describe('nothing A sends drives Orca', () => {
       const base: OrcaAdapter = {
         health: async () => ({ orcaRunning: true, version: '1.4.0' }),
         snapshot: async () => ({ panes: [pane('p:1')], statuses: [], omittedHostIds: [] }),
-        listHosts: async () => [],
         focus: spy('focus'),
         markWorktreeRead: spy('markWorktreeRead'),
       };
@@ -202,7 +200,6 @@ describe('nothing A sends drives Orca', () => {
       emit('disconnect');
       await adapter.health();
       await adapter.snapshot();
-      await adapter.listHosts();
       expect(writes).toEqual([]);
     },
   );

@@ -101,7 +101,6 @@ export interface OrcaAdapter {
   readonly minReadIntervalMs?: number;
   health(): Promise<AdapterHealth>;
   snapshot(): Promise<Snapshot>;
-  listHosts(): Promise<HostInfo[]>;
   focus(
     pane: PaneRef & { handle: string; environment?: string | null; worktreeId?: string },
   ): Promise<FocusResult>;

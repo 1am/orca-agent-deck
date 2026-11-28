@@ -19,7 +19,6 @@ function fake(snap: Snapshot, running = true) {
   const a: OrcaAdapter = {
     health: async () => ({ orcaRunning: running, version: '1.4.0' }),
     snapshot: async () => snap,
-    listHosts: async () => [],
     focus: async (p) => {
       focused.push(p.handle);
       return { ok: p.handle !== 'bad' };
@@ -500,7 +499,6 @@ describe('acknowledgement', () => {
     const a: OrcaAdapter = {
       health: async () => ({ orcaRunning: true, version: '1.4.0', fast: opts.fast ?? true }),
       snapshot: async () => snap,
-      listHosts: async () => [],
       focus: async (p) => (focused.push(p.paneKey), { ok: true }),
       focusedPaneKey: async () => opts.focused?.() ?? null,
       markWorktreeRead: async (w) => void read.push(w),
@@ -717,7 +715,6 @@ describe('press after Orca rotated the terminal handles', () => {
         snapshots++,
         { panes: [pane('a:1', { handle: `g${gen}` })], statuses: [], omittedHostIds: [] }
       ),
-      listHosts: async () => [],
       focus: async (p) => {
         calls.push(p.handle);
         return p.handle === 'g2' ? { ok: true } : { ok: false, ...failure };
@@ -770,7 +767,6 @@ describe('the pane a panel click means, from the settings view', () => {
     const a: OrcaAdapter = {
       health: async () => ({ orcaRunning: true, version: '1.4.0', live: true, fast: true }),
       snapshot: async () => snap,
-      listHosts: async () => [],
       focus: async () => ({ ok: true }),
       focusedPaneKey: async () => focus(),
     };
