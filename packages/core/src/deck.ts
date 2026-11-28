@@ -3,6 +3,7 @@ import { isLocalHost, LOCAL_HOST, parseHostId, readableHostId } from './host-id.
 import { splitPaneKey } from './pane-key.ts';
 import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts';
 import { PaneRegistry } from './registry.ts';
+import { panelRows, paneRows, paneSuffix, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
 import { endedBadly, overviewOf, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
@@ -62,37 +63,6 @@ const FOCUS_FROM_SNAPSHOT_MS = 300;
 /** The longest a refresh may take; CLI calls time out after 5 s, so only a hung one gets here. */
 const REFRESH_DEADLINE_MS = 10_000;
 
-/** One pane the key settings and the Orca panel offer (the `deckState.panes` entry). */
-export interface PaneRow {
-  paneKey: string;
-  /** Execution host id (tab and leaf ids repeat across hosts, so a choice names both). */
-  hostId: string;
-  /** Host name ("This machine" for a local pane). */
-  host: string;
-  /** The address behind a connection label, for searching; absent when `host` is already the address. */
-  hostAddress?: string;
-  remote: boolean;
-  repo: string;
-  branch: string;
-  tab: string;
-  /** The pane's name, the same everywhere and unique inside its tab: see `paneName`. */
-  name: string;
-  agent: string | null;
-  state: DeckState;
-  /** The key of this deck the pane is on, when the caller can tell. */
-  onKey?: number;
-  /** The pane Orca has focused (set by `panelPanes`). */
-  focused?: boolean;
-  /**
-   * Orca shows a paired server, which reports no focus, and this is the pane last opened from the deck there:
-   * the panel's best guess for a pane to offer first (set by `panelPanes`).
-   */
-  lastPressed?: boolean;
-}
-
-/** The panel lists at most this many panes: the frame stays far under the bridge's 256 KiB. */
-export const PANEL_PANES_MAX = 200;
-
 /** What the Property Inspector shows for one slot. */
 export interface SlotConfig {
   paneKey: string | null;
@@ -134,34 +104,6 @@ function hostLabel(hostId: string | undefined, name?: string | null): string | n
 function labelOf(b: PaneBinding, suffix = ''): string {
   const k = b.lastKnown;
   return (k.paneTitle || k.branch || k.repo || b.paneKey) + suffix;
-}
-
-/**
- * A pane's name: its title, else its tab's title. Panes of one tab that end up with the same name get their
- * position in the tab (counted in the order Orca lists the leaves) so no two share one: "Terminal · pane 2".
- * A pane alone in its tab, or with a name of its own, gets no suffix. `panes` is every pane Orca lists.
- */
-export function paneName(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>[],
-): string {
-  const base = pane.title || pane.tabTitle || '';
-  const suffix = paneSuffix(pane, panes);
-  return suffix ? (base ? `${base} · ${suffix}` : suffix) : base;
-}
-
-/** "pane N" when another pane of the same tab has the same name, else ''. */
-export function paneSuffix(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>[],
-): string {
-  const tab = splitPaneKey(pane.paneKey).tabId;
-  const nameOf = (p: Pick<PaneInfo, 'title' | 'tabTitle'>) => p.title || p.tabTitle || '';
-  const siblings = panes.filter(
-    (p) => p.hostId === pane.hostId && splitPaneKey(p.paneKey).tabId === tab,
-  );
-  if (siblings.filter((p) => nameOf(p) === nameOf(pane)).length < 2) return '';
-  return `pane ${siblings.findIndex((p) => p.paneKey === pane.paneKey) + 1}`;
 }
 
 /** Brings the Orca window to the front; must not throw. */
@@ -582,24 +524,10 @@ export class DeckController {
     const down = new Set(this.snapshot.omittedHostIds);
     const live = new Set(this.snapshot.panes.map((p) => p.paneKey));
     const missing = [...this.remotePanes.values()].flat().filter((p) => !live.has(p.paneKey));
-    const all = [...this.snapshot.panes, ...missing].filter((p) => !p.orphaned);
-    return all.map((p) => {
-      const { state } = deriveDeckState(this.observe(p.paneKey, p, down.has(p.hostId)));
-      const onKey = keyOf ? this.keyOnDeck(p, keyOf) : undefined;
-      return {
-        paneKey: p.paneKey,
-        hostId: p.hostId,
-        host: this.hostName(p.hostId, p.hostName) ?? 'This machine',
-        ...(p.hostAddress ? { hostAddress: p.hostAddress } : {}),
-        remote: !isLocalHost(p.hostId),
-        repo: p.repo ?? '',
-        branch: p.branch ?? '',
-        tab: p.tabTitle ?? '',
-        name: paneName(p, all),
-        agent: p.agentType,
-        state,
-        ...(onKey !== undefined ? { onKey } : {}),
-      };
+    return paneRows([...this.snapshot.panes, ...missing], {
+      stateOf: (p) => deriveDeckState(this.observe(p.paneKey, p, down.has(p.hostId))).state,
+      hostName: (p) => this.hostName(p.hostId, p.hostName),
+      onKey: keyOf && ((p) => this.keyOnDeck(p, keyOf)),
     });
   }
 
@@ -608,14 +536,10 @@ export class DeckController {
    * `keyOf` turns a slot into the key number it has on the deck the panel draws.
    */
   panelPanes(keyOf: (slot: string) => number | null): Array<PaneRow & { focused: boolean }> {
-    return this.listPanes(keyOf)
-      .map((p) => ({
-        ...p,
-        focused: this.isFocused(p),
-        ...(this.isLastPressedRemote(p) ? { lastPressed: true } : {}),
-      }))
-      .sort((a, b) => Number(b.focused || !!b.lastPressed) - Number(a.focused || !!a.lastPressed))
-      .slice(0, PANEL_PANES_MAX);
+    return panelRows(this.listPanes(keyOf), {
+      focused: (p) => this.isFocused(p),
+      lastPressed: (p) => this.isLastPressedRemote(p),
+    });
   }
 
   /** The pane key focused in Orca at the last poll, else the last one that was. */

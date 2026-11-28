@@ -9,6 +9,7 @@ export * from './registry.ts';
 export * from './mapping.ts';
 export * from './deck.ts';
 export * from './overview.ts';
+export * from './picker.ts';
 export * from './render.ts';
 export * from './gesture.ts';
 export * from './keynumber.ts';
