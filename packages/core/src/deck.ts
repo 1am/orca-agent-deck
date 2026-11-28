@@ -6,7 +6,7 @@ import { PaneRegistry } from './registry.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
 import { rank } from './priority.ts';
-import { deriveDeckState, lineTwo, type DeckState } from './status.ts';
+import { deriveDeckState, lineTwo, type DeckState, type PaneObservation } from './status.ts';
 
 export type AssignReason =
   | 'noFocusedPane'
@@ -219,6 +219,8 @@ export class DeckController {
   private pressedKey: string | null = null;
   private pressedHost: string | null = null;
   private snapshot: Snapshot = { panes: [], statuses: [], omittedHostIds: [] };
+  /** The snapshot's status per pane (the first one, as Orca lists them), rebuilt whenever its statuses change. */
+  private statusByKey = new Map<string, PaneStatusEvent>();
   private orcaRunning = false;
   /** Why the last snapshot could not be read while Orca was up (paths and codes only), else null. */
   private readFailure: string | null = null;
@@ -423,6 +425,7 @@ export class DeckController {
       }
     }
     if (this.orcaRunning) this.applyShellActivity();
+    this.indexStatuses();
     const snap = this.snapshot;
     this.registry.update(snap.panes);
     const byHost = new Map<string, PaneInfo[]>();
@@ -512,9 +515,7 @@ export class DeckController {
   private async trackAcks(): Promise<void> {
     const now = Date.now();
     for (const pane of this.snapshot.panes) {
-      const synthetic = this.snapshot.statuses.some(
-        (e) => e.synthetic && e.paneKey === pane.paneKey,
-      );
+      const synthetic = !!this.statusByKey.get(pane.paneKey)?.synthetic;
       if ((!pane.agentType && !synthetic && !endedBadly(pane)) || pane.orphaned) continue;
       const state = this.paneState(pane);
       if (state) this.acks.update(pane.paneKey, state, now);
@@ -542,14 +543,30 @@ export class DeckController {
   /** Derived deck state of a live pane, ignoring acknowledgement. Null when its host is down. */
   private paneState(pane: PaneInfo): DeckState | null {
     if (this.snapshot.omittedHostIds.includes(pane.hostId)) return null;
-    const status = this.snapshot.statuses.find((e) => e.paneKey === pane.paneKey);
-    return deriveDeckState({
+    return deriveDeckState(this.observe(pane.paneKey, pane, false)).state;
+  }
+
+  private indexStatuses(): void {
+    this.statusByKey = new Map();
+    for (const e of this.snapshot.statuses)
+      if (!this.statusByKey.has(e.paneKey)) this.statusByKey.set(e.paneKey, e);
+  }
+
+  /** What the deck knows of a pane (`pane` undefined: Orca does not list it now) for `deriveDeckState`. */
+  private observe(
+    paneKey: string,
+    pane: PaneInfo | undefined,
+    hostDown: boolean,
+    agentType = pane?.agentType ?? null,
+  ): PaneObservation {
+    const status = this.statusByKey.get(paneKey);
+    return {
       mapped: true,
       orcaRunning: this.orcaRunning,
-      found: true,
-      connected: pane.connected,
-      hostDown: false,
-      agentType: pane.agentType,
+      found: !!pane,
+      connected: pane?.connected ?? false,
+      hostDown,
+      agentType,
       agent: status
         ? {
             state: status.state,
@@ -557,8 +574,8 @@ export class DeckController {
             awaiting: status.awaiting ?? null,
           }
         : null,
-      exitCause: pane.exitCause ?? null,
-    }).state;
+      exitCause: pane?.exitCause ?? null,
+    };
   }
 
   /** Acknowledges a pane and, once nothing in its worktree is unread any more, clears Orca's dot. */
@@ -595,23 +612,7 @@ export class DeckController {
     const missing = [...this.remotePanes.values()].flat().filter((p) => !live.has(p.paneKey));
     const all = [...this.snapshot.panes, ...missing].filter((p) => !p.orphaned);
     return all.map((p) => {
-      const status = this.snapshot.statuses.find((e) => e.paneKey === p.paneKey);
-      const { state } = deriveDeckState({
-        mapped: true,
-        orcaRunning: this.orcaRunning,
-        found: true,
-        connected: p.connected,
-        hostDown: down.has(p.hostId),
-        agentType: p.agentType,
-        agent: status
-          ? {
-              state: status.state,
-              outcome: status.outcome ?? null,
-              awaiting: status.awaiting ?? null,
-            }
-          : null,
-        exitCause: p.exitCause ?? null,
-      });
+      const { state } = deriveDeckState(this.observe(p.paneKey, p, down.has(p.hostId)));
       const onKey = keyOf ? this.keyOnDeck(p, keyOf) : undefined;
       return {
         paneKey: p.paneKey,
@@ -753,6 +754,7 @@ export class DeckController {
       // The pane may be newer than the last poll.
       this.snapshot = await this.adapter.snapshot().catch(() => this.snapshot);
       this.registry.update(this.snapshot.panes);
+      this.indexStatuses();
       pane = find();
     }
     return pane && !pane.orphaned ? pane : null;
@@ -828,26 +830,11 @@ export class DeckController {
     return (
       this.snapshot.panes
         .filter((p) => (p.agentType || endedBadly(p)) && !p.orphaned)
-        .map((pane) => {
-          const status = this.snapshot.statuses.find((e) => e.paneKey === pane.paneKey);
-          const { state } = deriveDeckState({
-            mapped: true,
-            orcaRunning: true,
-            found: true,
-            connected: pane.connected,
-            hostDown: down.has(pane.hostId),
-            agentType: pane.agentType,
-            agent: status
-              ? {
-                  state: status.state,
-                  outcome: status.outcome ?? null,
-                  awaiting: status.awaiting ?? null,
-                }
-              : null,
-            exitCause: pane.exitCause ?? null,
-          });
-          return { pane, state, lastActivityAt: status?.stateStartedAt ?? 0 };
-        })
+        .map((pane) => ({
+          pane,
+          state: deriveDeckState(this.observe(pane.paneKey, pane, down.has(pane.hostId))).state,
+          lastActivityAt: this.statusByKey.get(pane.paneKey)?.stateStartedAt ?? 0,
+        }))
         // Permission prompts and questions wait for an answer; an error drops out once acknowledged.
         .filter(
           (e) =>
@@ -915,29 +902,14 @@ export class DeckController {
       const s = paneSuffix(p, this.snapshot.panes);
       return s ? ` · ${s}` : '';
     };
-    const status = this.snapshot.statuses.find((e) => e.paneKey === b.paneKey);
+    const status = this.statusByKey.get(b.paneKey);
     const hostDown = this.snapshot.omittedHostIds.includes(b.executionHostId ?? LOCAL_HOST);
     // Trust the live agentType while the pane exists (agent exited -> plain shell); lastKnown only when offline.
     const liveAgent = pane ? (pane.agentType ?? null) : (b.lastKnown.agent ?? null);
     // tmux hides its agents from Orca (stablyai/orca#7797): without hook state the pane is "tmux", not a stale harness.
     const kind = liveAgent ?? (pane && TMUX_TITLE.test(pane.title) ? 'tmux' : null);
     const d = deriveDeckState(
-      {
-        mapped: true,
-        orcaRunning: this.orcaRunning,
-        found: !!pane,
-        connected: pane?.connected ?? false,
-        hostDown,
-        agentType: liveAgent,
-        agent: status
-          ? {
-              state: status.state,
-              outcome: status.outcome ?? null,
-              awaiting: status.awaiting ?? null,
-            }
-          : null,
-        exitCause: pane?.exitCause ?? null,
-      },
+      this.observe(b.paneKey, pane, hostDown, liveAgent),
       this.lastKnown.get(slot),
     );
     if (!d.stale) this.lastKnown.set(slot, d.state);
