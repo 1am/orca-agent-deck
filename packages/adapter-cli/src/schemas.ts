@@ -22,7 +22,8 @@ export function takeSchemaIssues(): string[] {
 /**
  * An array whose bad items are dropped, not fatal: one terminal Orca describes oddly must not hide
  * the rest. Each drop is recorded as `<list>[i] (<id>): <zod path> <code>`. Only the path and the
- * code are kept, never a value: items carry message text.
+ * code are kept, never a value: items carry message text. The id is its first 6 characters (0.3.12;
+ * the plugin log never carries a whole id, and these lines reach it through `diag`).
  */
 const lenientArray = <T extends z.ZodTypeAny>(list: string, item: T, idKey: string) =>
   z.array(z.unknown()).transform((raw): z.output<T>[] => {
@@ -31,7 +32,8 @@ const lenientArray = <T extends z.ZodTypeAny>(list: string, item: T, idKey: stri
       const parsed = item.safeParse(r);
       if (parsed.success) return out.push(parsed.data);
       const id = (r as Record<string, unknown> | null)?.[idKey];
-      const where = typeof id === 'string' ? ` (${id})` : '';
+      const where =
+        typeof id === 'string' || typeof id === 'number' ? ` (${String(id).slice(0, 6)})` : '';
       const why = parsed.error.issues.map((x) => `${x.path.join('.') || '<item>'} ${x.code}`);
       schemaIssues.push(`${list}[${i}]${where}: ${why.join('; ')}`);
     });

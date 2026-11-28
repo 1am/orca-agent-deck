@@ -470,6 +470,29 @@ it('snapshots around a terminal with a null title and logs a skipped one once', 
   expect(logs).toEqual(['orca terminal list: skipped terminals[1] (term_b): leafId invalid_type']);
 });
 
+it('a skipped item with a long id is logged by the first 6 characters of it (the plugin log never carries a whole id)', async () => {
+  const handle = 'term_01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ';
+  const terminals = [
+    {
+      handle,
+      worktreeId: 'wt_01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ',
+      tabId: 't2',
+      leafId: 7,
+      connected: true,
+    },
+  ];
+  const exec: Exec = async (args) =>
+    args[0] === 'terminal'
+      ? JSON.stringify({ ok: true, result: { terminals } })
+      : JSON.stringify({ ok: true, result: { worktrees: [] } });
+  const a = new CliAdapter(exec);
+  const logs: string[] = [];
+  a.diag = (m) => logs.push(m);
+  await a.snapshot();
+  expect(logs).toEqual(['orca terminal list: skipped terminals[0] (term_0): leafId invalid_type']);
+  expect(logs.join('\n')).not.toContain('01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ');
+});
+
 it('logs skipped items under the call that produced them even when its parse then throws', async () => {
   const terminals = [
     { handle: 'term_b', worktreeId: 'w', tabId: 't2', leafId: 7, connected: true },

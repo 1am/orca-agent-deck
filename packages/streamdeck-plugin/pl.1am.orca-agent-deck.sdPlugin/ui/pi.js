@@ -30,21 +30,35 @@ window.connectPi = (replyType, onReply, isDone = () => true) => {
     };
     ws.onmessage = (e) => {
       // Never fail silently: a dropped frame is logged with its reason, a failure shows in the hint line.
-      const drop = (why) =>
-        console.log('pi: dropped frame (' + why + '): ' + String(e.data).slice(0, 200));
+      // The log says what kind of frame and why it was dropped, and how long it was, never what it
+      // carries (0.3.12): a frame holds whole action contexts, and a payload may hold titles and text.
+      // A name is logged only when it is a plain word (an event or type name), else its type.
+      const word = (v) =>
+        typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(v) ? v : typeof v;
+      const size = () => String(e.data).length + ' chars';
+      const drop = (why) => console.log('pi: dropped frame (' + why + ', ' + size() + ')');
       try {
         const m = JSON.parse(e.data);
-        if (m.event !== 'sendToPropertyInspector') return drop('event ' + m.event);
+        if (m.event !== 'sendToPropertyInspector') return drop('event ' + word(m.event));
         if (m.payload?.type !== replyType)
-          return drop('type ' + m.payload?.type + ', want ' + replyType);
+          return drop('type ' + word(m.payload?.type) + ', want ' + replyType);
         if (!mine.has(m.payload.context))
-          return drop('context ' + m.payload.context + ', mine ' + [...mine].join(' | '));
+          return drop('context for another action (' + mine.size + ' known here)');
         if (isDone(m.payload)) clearInterval(timer);
         onReply(m.payload);
       } catch (err) {
-        console.log('pi: reply failed: ' + (err?.stack ?? err));
+        // A frame that is not JSON is said by its length only (a parser's message quotes its content).
+        const parse = err instanceof SyntaxError;
+        console.log(
+          parse
+            ? 'pi: reply failed: frame is not JSON, ' + size()
+            : 'pi: reply failed: ' + (err?.name ?? 'Error'),
+        );
         const hint = document.getElementById('hint');
-        if (hint) hint.textContent = 'Inspector error: ' + (err?.message ?? err);
+        if (hint)
+          hint.textContent = parse
+            ? 'Inspector error: a reply was not valid JSON'
+            : 'Inspector error: ' + (err?.message ?? err);
       }
     };
   };

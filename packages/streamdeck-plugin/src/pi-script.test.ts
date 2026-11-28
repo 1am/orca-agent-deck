@@ -86,7 +86,9 @@ describe('Property Inspector script', () => {
     expect(logged).toHaveLength(3);
     expect(logged[0]).toContain('event didReceiveSettings');
     expect(logged[1]).toContain('type checks, want state');
-    expect(logged[2]).toContain('context ctx-2, mine pi-uuid | ctx-1');
+    expect(logged[2]).toMatch(
+      /^pi: dropped frame \(context for another action \(2 known here\), \d+ chars\)$/,
+    );
   });
 
   it('shows a reply that fails to render in the hint line instead of dropping it silently', () => {
@@ -96,5 +98,67 @@ describe('Property Inspector script', () => {
     reply('ctx-1');
     expect(hint.textContent).toBe('Inspector error: boom');
     expect(logged[0]).toContain('reply failed');
+    expect(logged[0]).toBe('pi: reply failed: Error'); // the name, not the stack (it may quote data)
+  });
+
+  it('a log line never carries what a frame holds: no context, no payload, no parser quote (0.3.12)', () => {
+    const long = 'AB6415F0-1234-4abc-9def-0123456789ab';
+    const { got, raw, reply, logged, hint } = inspector(
+      long,
+      JSON.stringify({ context: long + '-action' }),
+    );
+    const other = long + '-other';
+    // A frame for another action: the contexts are not logged (neither the frame's nor this PI's).
+    reply(other);
+    expect(got).not.toHaveBeenCalled();
+    expect(logged.at(-1)).toBe(
+      'pi: dropped frame (context for another action (2 known here), ' +
+        String(
+          JSON.stringify({
+            event: 'sendToPropertyInspector',
+            payload: { type: 'state', context: other, panes: [] },
+          }),
+        ).length +
+        ' chars)',
+    );
+    // An event the PI does not want: its name only, and the settings a didReceiveSettings carries are not logged.
+    raw(
+      JSON.stringify({
+        event: 'didReceiveSettings',
+        payload: { settings: { name: 'secret@example.test' } },
+      }),
+    );
+    expect(logged.at(-1)).toMatch(/^pi: dropped frame \(event didReceiveSettings, \d+ chars\)$/);
+    // A reply of another type: its type name, not the list it carries.
+    raw(
+      JSON.stringify({
+        event: 'sendToPropertyInspector',
+        payload: { type: 'checks', context: long + '-action', checks: [{ reason: 'token=abc' }] },
+      }),
+    );
+    expect(logged.at(-1)).toMatch(/^pi: dropped frame \(type checks, want state, \d+ chars\)$/);
+    // An event or type that is not a plain word: its type only (a host would not send this, a test may).
+    raw(JSON.stringify({ event: { context: other }, payload: { type: 'x y ' + other } }));
+    expect(logged.at(-1)).toBe(
+      'pi: dropped frame (event object, ' +
+        String(JSON.stringify({ event: { context: other }, payload: { type: 'x y ' + other } }))
+          .length +
+        ' chars)',
+    );
+    // A frame that is not JSON: its length only (a parser's message quotes the text around the error).
+    raw(
+      '{"event":"sendToPropertyInspector","payload":{"context":"' +
+        other +
+        '","name":"secret@example.test"',
+    );
+    expect(logged.at(-1)).toMatch(/^pi: reply failed: frame is not JSON, \d+ chars$/);
+    expect(hint.textContent).toBe('Inspector error: a reply was not valid JSON');
+    expect(got).not.toHaveBeenCalled();
+    for (const line of logged) {
+      expect(line).not.toContain('AB6415F0');
+      expect(line).not.toContain('example');
+      expect(line).not.toContain('token');
+      expect(line).not.toContain('secret');
+    }
   });
 });

@@ -163,6 +163,52 @@ it('skips a malformed terminal and keeps the good ones, naming the issue without
   expect(takeSchemaIssues()).toEqual([]);
 });
 
+it('a skipped item is named by the first 6 characters of its id, never the whole id (0.3.12)', () => {
+  // A real handle / worktreeId / paneKey is long; the issue line goes to the plugin log through `diag`.
+  const handle = 'term_01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ';
+  const paneKey = 'tab_01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ:leaf_01JF8Z3K4M5P6Q7R8S9T0UV1WX';
+  takeSchemaIssues();
+  const r = worktreePsResponse.parse({
+    ok: true,
+    result: {
+      worktrees: [
+        {
+          worktreeId: 'wt_01JF8Z3K4M5P6Q7R8S9T0UV1WXYZ',
+          agents: [
+            { paneKey, state: 'done', stateStartedAt: 1 },
+            { paneKey: 'a:1', state: 'done' },
+          ],
+        },
+        { worktreeId: 5, agents: [] },
+      ],
+      hostScope: { hostIds: null, omittedHostIds: null },
+    },
+  });
+  const issues = takeSchemaIssues();
+  expect(issues).toEqual([
+    'agents[1] (a:1): stateStartedAt invalid_type',
+    'worktrees[1] (5): worktreeId invalid_type',
+  ]);
+  expect(JSON.stringify(r)).toContain(paneKey); // the good item keeps its whole id, as before
+  terminalListResponse.parse(
+    listOf([
+      terminalEntry({ handle, tabId: 5, preview: 'secret text' }),
+      terminalEntry({ handle: { nested: 'object' }, leafId: 5 }),
+    ]),
+  );
+  const terms = takeSchemaIssues();
+  expect(terms).toEqual([
+    `terminals[0] (${handle.slice(0, 6)}): tabId invalid_type`,
+    // An id that is not a string or a number names nothing (zod's path and code only, as ever).
+    'terminals[1]: handle invalid_type; leafId invalid_type',
+  ]);
+  for (const line of [...issues, ...terms]) {
+    expect(line).not.toContain('8Z3K4M5P6Q7R8S9T0UV1WXYZ');
+    expect(line).not.toContain('secret');
+    expect(line).not.toContain('nested');
+  }
+});
+
 it('skips a malformed agent entry without dropping its worktree or the other agents', () => {
   takeSchemaIssues();
   const r = worktreePsResponse.parse({
