@@ -803,7 +803,9 @@ export class DeckController {
     for (const other of this.store.slotsFor(c.paneKey, pane.hostId)) {
       if (other === slot) continue;
       this.diag?.(`slot ${short(other)} loses ${c.paneKey}: pinned to slot ${short(slot)}`);
-      this.store.remove(other);
+      // Keep the slot as an empty auto entry: removing it would also drop its saved position,
+      // and a key that is refilled and pinned afterwards could no longer inherit (0.3.6).
+      this.store.set(other, { mode: 'auto' });
     }
     this.released.delete(c.paneKey);
     this.diag?.(`slot ${short(slot)} pinned to ${c.paneKey}`);

@@ -1,4 +1,4 @@
-{"v":2,"name":"b-hold-open-panel","description":"Holding a Pane key opens the Agent Deck panel at that key (plugins.open, then keyPicked) whatever pane Orca has focused, and maps nothing; with no plugin to open the key says Map in Orca. Revert check: make PaneSlot.onHold do nothing.","sides":["b"],"keys":{}}
+{"v":2,"name":"b-hold-open-panel","description":"Holding a Pane key opens the Agent Deck panel at that key (plugins.open, then keyPicked) whatever pane Orca has focused, and maps nothing by itself (the key shows the pane auto-fill gave it, since 0.3.6); with no plugin to open the key says Map in Orca. Revert check: make PaneSlot.onHold do nothing.","sides":["b"],"keys":{}}
 {"at":0,"do":"orca.pane.add","pane":"a"}
 {"at":0,"do":"orca.pane.add","pane":"b","title":"Build"}
 {"at":0,"do":"orca.focus","pane":"b"}
@@ -8,7 +8,7 @@
 {"at":1300,"do":"deck.up","key":1}
 {"at":1300,"do":"expect.runtime","method":"plugins.open","params":{"pluginKey":"1am.agent-deck","panelId":"deck"}}
 {"at":1300,"do":"bridge.frame","from":"b","frame":{"type":"keyPicked","key":1}}
-{"at":1300,"do":"expect.key","key":1,"state":"unmapped"}
+{"at":1300,"do":"expect.key","key":1,"state":"completed","label":"Claude Code"}
 {"at":1400,"do":"orca.plugin","key":"1am.agent-deck","status":"absent"}
 {"at":1500,"do":"deck.down","key":1}
 {"at":2700,"do":"deck.up","key":1}

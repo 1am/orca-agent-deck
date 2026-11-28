@@ -59,6 +59,121 @@ it('with autofill off, keys show pinned panes only and lose earlier auto-filled 
   expect(d.slotConfig('s1')).toEqual({ mode: 'auto', paneKey: null, autofill: false });
 });
 
+describe('auto-fill (back on in 0.3.6, the plugin ships `{ autofill: true }`)', () => {
+  // Why it is safe: it only ever writes a slot that has no pane and is not pinned-empty. A pinned
+  // key (with or without a pane) and a pane the user took off a key are never touched.
+  it('fills only empty, not fixed slots; a pinned-empty key and a released pane stay as they are', async () => {
+    const snap: Snapshot = {
+      panes: [pane('a:1'), pane('b:1'), pane('c:1'), pane('d:1')],
+      statuses: [],
+      omittedHostIds: [],
+    };
+    const { a } = fake(snap);
+    const store = new MappingStore();
+    // s1 pinned-empty ("空にする"), s2 auto and empty, s3 never seen, s4 shows a pinned pane.
+    store.set('s1', { mode: 'pinned' });
+    store.set('s2', { mode: 'auto' });
+    store.set('s4', {
+      mode: 'pinned',
+      pane: { paneKey: 'd:1', worktreeId: 'w', tabId: 'd', leafId: '1', lastKnown: {} },
+    });
+    const d = new DeckController(a, store); // the controller defaults to autofill on
+    const v = await d.refresh(['s1', 's2', 's3', 's4']);
+    expect(store.get('s1')).toEqual({ mode: 'pinned' });
+    expect(v.get('s1')?.state).toBe('unmapped');
+    expect(store.get('s2')).toMatchObject({ mode: 'auto', pane: { paneKey: 'a:1' } });
+    expect(store.get('s3')).toMatchObject({ mode: 'auto', pane: { paneKey: 'b:1' } });
+    // d:1 was already on s4: not a candidate; c:1 left over for a fifth key.
+    expect(store.get('s4')?.pane?.paneKey).toBe('d:1');
+    expect((await d.refresh(['s5'])).get('s5')?.label).toBe('t-c:1');
+  });
+
+  it('a key the user emptied ("空にする") does not refill, and its pane is left out of the next fill', async () => {
+    const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
+    const { a } = fake(snap);
+    const store = new MappingStore();
+    const d = new DeckController(a, store);
+    await d.refresh(['s1', 's2']);
+    expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
+    expect(store.get('s2')?.pane?.paneKey).toBe('b:1');
+    d.clear('s1');
+    expect(store.get('s1')).toEqual({ mode: 'pinned' });
+    await d.refresh(['s1', 's2', 's3']);
+    // a:1 was taken off s1 on purpose: s3 stays empty rather than showing it again.
+    expect(store.get('s3')).toBeUndefined();
+    // 「自動に戻す」 (configure paneKey null) makes the key automatic again; it then fills.
+    d.configure('s1', { paneKey: null });
+    await d.refresh(['s1', 's3']);
+    expect(store.get('s1')).toMatchObject({ mode: 'auto', pane: { paneKey: 'a:1' } });
+    expect(d.slotConfig('s1')).toEqual({ mode: 'auto', paneKey: 'a:1', autofill: true });
+  });
+
+  it('a new key that inherited nothing (locate found no single same-position key) still fills', async () => {
+    // The locate page overlap (page2-v report §3): three pages have a key at (1,0), so a reinstalled
+    // key at that position finds several vanished candidates and inherits none: `mode: auto`, no pane.
+    const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
+    const store = new MappingStore();
+    const pos = { device: 'D1', column: 1, row: 0 };
+    for (const k of ['p1', 'p2', 'p3']) store.locate(k, pos, new Set());
+    const inherited = store.locate('new', pos, new Set(['new']));
+    expect(inherited).toBe(false);
+    expect(store.get('new')).toEqual({ mode: 'auto', pos });
+    const d = new DeckController(fake(snap).a, store);
+    expect((await d.refresh(['new'])).get('new')?.label).toBe('t-a:1');
+  });
+
+  it('fills nothing when every agent pane is already on a key (the "second machine" case)', async () => {
+    // The 0.1.0 note: "it did not fill keys on a second machine". A key shows nothing when no
+    // agent pane is free: here one pane, two keys. That is a shortage of candidates, not a fault.
+    const snap: Snapshot = {
+      panes: [pane('a:1'), pane('shell:1', { agentType: null })],
+      statuses: [],
+      omittedHostIds: [],
+    };
+    const { a } = fake(snap);
+    const store = new MappingStore();
+    const v = await new DeckController(a, store).refresh(['s1', 's2', 's3']);
+    expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
+    expect(store.get('s2')).toBeUndefined();
+    expect(v.get('s2')?.state).toBe('unmapped');
+    expect(v.get('s3')?.state).toBe('unmapped');
+  });
+
+  it('with autofill off (0.1.0 to 0.3.5) the same keys stayed empty, and only lost an earlier auto fill', async () => {
+    const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
+    const store = new MappingStore();
+    await new DeckController(fake(snap).a, store).refresh(['s1']);
+    const d = new DeckController(fake(snap).a, store, undefined, { autofill: false });
+    const v = await d.refresh(['s1', 's2']);
+    expect(store.get('s1')).toBeUndefined();
+    expect(v.get('s2')?.state).toBe('unmapped');
+  });
+
+  // Found by the replay-b host switch: a key that loses its pane to a pin, is refilled and pinned
+  // afterwards, used to lose its saved position (the losing key was removed outright), so after a
+  // restart a new key at that position inherited nothing and was filled with a different pane.
+  it('a key that lost its pane to a pin keeps its position, so it still inherits after a restart', async () => {
+    const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
+    const store = new MappingStore();
+    const pos = (column: number) => ({ device: 'sd-1', column, row: 0 });
+    const d = new DeckController(fake(snap).a, store);
+    d.locateSlot('k1', pos(0), new Set(['k1', 'k2']));
+    d.locateSlot('k2', pos(1), new Set(['k1', 'k2']));
+    await d.refresh(['k1', 'k2']); // auto-filled: k1 = a, k2 = b
+    d.configure('k1', { paneKey: 'b:1' }); // k2 loses b
+    await d.refresh(['k1', 'k2']); // k2 is refilled with a
+    d.configure('k2', { paneKey: 'a:1' });
+    expect(store.get('k2')?.pos).toEqual(pos(1));
+    // A restart: new action contexts at the same positions.
+    const again = new DeckController(fake(snap).a, store);
+    expect(again.locateSlot('n1', pos(0), new Set(['n1', 'n2']))).toBe(true);
+    expect(again.locateSlot('n2', pos(1), new Set(['n1', 'n2']))).toBe(true);
+    await again.refresh(['n1', 'n2']);
+    expect(store.get('n1')?.pane?.paneKey).toBe('b:1');
+    expect(store.get('n2')?.pane?.paneKey).toBe('a:1');
+  });
+});
+
 it('keeps a mapping when its host is down and shows unreachable', async () => {
   const store = new MappingStore();
   const snap: Snapshot = {
@@ -821,7 +936,7 @@ describe('clicks in the Orca panel', () => {
     const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
     const { a } = fake(snap);
     a.focusedPaneKey = async () => 'b:1';
-    // Auto-fill is off in the shipped plugin: keys hold pinned panes only.
+    // Auto-fill off keeps these pairing tests deterministic (the shipped plugin has it on since 0.3.6).
     const d = new DeckController(a, new MappingStore(), undefined, { autofill: false });
     const results: unknown[] = [];
     d.onPairingResult = (r) => results.push(r);
