@@ -263,7 +263,7 @@ describe('the kept mark (0.3.12): a press on AI の残り inside the shared inte
     expect(svg).toContain('data-line2="60%"');
     // Both lines are centred and at least the auxiliary size; each fits the band with its drawn ink.
     const lines = [
-      ...svg.matchAll(/<text x="72" y="(70|98)" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
+      ...svg.matchAll(/<text x="72" y="(67|94)" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
     ];
     expect(lines.map((m) => m[3])).toEqual(['前の値', 'あと2分']);
     for (const [, , size, t] of lines) {
@@ -290,9 +290,26 @@ describe('the kept mark (0.3.12): a press on AI の残り inside the shared inte
   it('a line that is too long is shrunk, never let out of the band', () => {
     const svg = withKeptMark(renderQuotaKey(base), '前の値', 'とても長い待ち時間の説明です');
     const [, size, t] = [
-      ...svg.matchAll(/<text x="72" y="98" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
+      ...svg.matchAll(/<text x="72" y="94" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
     ][0]!;
     expect(textWidth(t!, Number(size)) * TEXT_INK_SCALE).toBeLessThanOrEqual(124);
     expect(Number(size)).toBeGreaterThanOrEqual(18);
+  });
+
+  it('the band ends above the footer: it never covers the reset / clock glyph or the footer text (0.3.13)', () => {
+    for (const footer of [
+      { kind: 'reset', text: 'あと3日', letter: '週' },
+      { kind: 'last', text: '21:00' },
+      { kind: 'retry', text: '22:30' },
+    ] as QuotaView['footer'][]) {
+      const svg = renderQuotaKeptMark({ ...base, footer }, 45_000);
+      const [, y, h] = [...svg.matchAll(/<rect x="4" y="(\d+)" width="136" height="(\d+)"[^>]*data-kept="band"/g)][0]!;
+      // The footer glyph is drawn from y=115 (18 px high) and the footer text has its baseline at 134.
+      expect(Number(y) + Number(h)).toBeLessThanOrEqual(110);
+      // The band is drawn after the key's own image, so the footer would be hidden if they met.
+      const footerAt = svg.lastIndexOf('data-footer');
+      const bandAt = svg.lastIndexOf('data-kept="band"');
+      if (footerAt >= 0) expect(bandAt).toBeGreaterThan(footerAt);
+    }
   });
 });

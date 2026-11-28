@@ -84,7 +84,7 @@ describe('Property Inspector script', () => {
     reply('ctx-2');
     expect(got).not.toHaveBeenCalled();
     expect(logged).toHaveLength(3);
-    expect(logged[0]).toContain('event didReceiveSettings');
+    expect(logged[0]).toContain('event didRec'); // an outside string is cut to 6 characters (0.3.13)
     expect(logged[1]).toContain('type checks, want state');
     expect(logged[2]).toMatch(
       /^pi: dropped frame \(context for another action \(2 known here\), \d+ chars\)$/,
@@ -121,14 +121,14 @@ describe('Property Inspector script', () => {
         ).length +
         ' chars)',
     );
-    // An event the PI does not want: its name only, and the settings a didReceiveSettings carries are not logged.
+    // An event the PI does not want: its name cut to 6 characters, and the settings a didReceiveSettings carries are not logged.
     raw(
       JSON.stringify({
         event: 'didReceiveSettings',
         payload: { settings: { name: 'secret@example.test' } },
       }),
     );
-    expect(logged.at(-1)).toMatch(/^pi: dropped frame \(event didReceiveSettings, \d+ chars\)$/);
+    expect(logged.at(-1)).toMatch(/^pi: dropped frame \(event didRec, \d+ chars\)$/);
     // A reply of another type: its type name, not the list it carries.
     raw(
       JSON.stringify({
@@ -159,6 +159,24 @@ describe('Property Inspector script', () => {
       expect(line).not.toContain('example');
       expect(line).not.toContain('token');
       expect(line).not.toContain('secret');
+    }
+  });
+
+  it('an id-shaped event or type is cut to its first 6 characters, never the whole value (0.3.13)', () => {
+    const uuid = 'AB6415F0-1234-4abc-9def-0123456789ab';
+    const { got, raw, logged } = inspector('pi-uuid', JSON.stringify({ context: 'ctx-1' }));
+    raw(JSON.stringify({ event: uuid }));
+    raw(JSON.stringify({ event: 'sendToPropertyInspector', payload: { type: uuid, context: 'ctx-1' } }));
+    // A long token that is not a UUID is cut the same way.
+    raw(JSON.stringify({ event: 'evt_' + 'x'.repeat(40) }));
+    expect(logged).toHaveLength(3);
+    expect(logged[0]).toMatch(/^pi: dropped frame \(event AB6415, \d+ chars\)$/);
+    expect(logged[1]).toMatch(/^pi: dropped frame \(type AB6415, want state, \d+ chars\)$/);
+    expect(logged[2]).toMatch(/^pi: dropped frame \(event evt_xx, \d+ chars\)$/);
+    expect(got).not.toHaveBeenCalled();
+    for (const line of logged) {
+      expect(line).not.toContain(uuid.slice(6));
+      expect(line).not.toContain('xxxxxxxx');
     }
   });
 });

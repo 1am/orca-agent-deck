@@ -32,9 +32,13 @@ window.connectPi = (replyType, onReply, isDone = () => true) => {
       // Never fail silently: a dropped frame is logged with its reason, a failure shows in the hint line.
       // The log says what kind of frame and why it was dropped, and how long it was, never what it
       // carries (0.3.12): a frame holds whole action contexts, and a payload may hold titles and text.
-      // A name is logged only when it is a plain word (an event or type name), else its type.
-      const word = (v) =>
-        typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(v) ? v : typeof v;
+      // A name is logged only when it is a short plain word (an event or type name): anything that
+      // looks like an id (a UUID, a long token) is cut to its first 6 characters, else its type
+      // (0.3.13).
+      const word = (v) => {
+        if (typeof v !== 'string') return typeof v;
+        return /^[A-Za-z][A-Za-z0-9_-]*$/.test(v) ? v.slice(0, 6) : typeof v;
+      };
       const size = () => String(e.data).length + ' chars';
       const drop = (why) => console.log('pi: dropped frame (' + why + ', ' + size() + ')');
       try {

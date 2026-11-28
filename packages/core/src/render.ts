@@ -854,7 +854,8 @@ export function keptWaitText(ms: number | null | undefined): string {
  * the OK mark nor the alert: nothing was read, so nothing can be vouched for, but the press is
  * seen. Shown for a moment by the key; the log says `kept` as before. The band is opaque and covers
  * the rows between the name and number on top and the date line below (nothing shows through); its
- * lines are kept inside it (136 px) whatever they are.
+ * lines are kept inside it (136 px) whatever they are. Its lower edge is 110 (0.3.13: it was 118),
+ * above the footer's glyph and text (which start at 115), so the footer is never covered.
  */
 export function withKeptMark(svg: string, what: string, wait: string): string {
   const fit = (s: string): { text: string; size: number } => {
@@ -866,9 +867,9 @@ export function withKeptMark(svg: string, what: string, wait: string): string {
   const b = fit(wait);
   return svg.replace(
     '</svg>',
-    `<rect x="4" y="38" width="136" height="80" rx="8" fill="${KEY_BG}" stroke="${TRACK}" stroke-width="1" data-kept="band"/>` +
-      `<text x="72" y="70" font-size="${a.size}" font-weight="700" text-anchor="middle" fill="${INK}">${esc(a.text)}</text>` +
-      `<text x="72" y="98" font-size="${b.size}" font-weight="600" text-anchor="middle" fill="${DIM}">${esc(b.text)}</text>` +
+    `<rect x="4" y="38" width="136" height="72" rx="8" fill="${KEY_BG}" stroke="${TRACK}" stroke-width="1" data-kept="band"/>` +
+      `<text x="72" y="67" font-size="${a.size}" font-weight="700" text-anchor="middle" fill="${INK}">${esc(a.text)}</text>` +
+      `<text x="72" y="94" font-size="${b.size}" font-weight="600" text-anchor="middle" fill="${DIM}">${esc(b.text)}</text>` +
       `</svg>`,
   );
 }
