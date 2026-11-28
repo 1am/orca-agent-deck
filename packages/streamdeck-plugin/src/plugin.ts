@@ -79,9 +79,10 @@ async function createController(): Promise<DeckController> {
     new BridgedAdapter(orca, statusFeed),
     store,
     raise,
-    // Back on in 0.3.6 (off since 0.1.0: "it did not fill keys on a second machine"). It only fills a
-    // key that has no pane and is not fixed empty; see deck.test.ts "auto-fill". The 0.1.0 machine
-    // saw empty keys because no agent pane was free (all were on keys of the profile already).
+    // Back on in 0.3.6 (off since 0.1.0: "it did not fill keys on a second machine"; nothing more
+    // was recorded). It only fills a key that has no pane and is not fixed empty; see deck.test.ts
+    // "auto-fill". A key also stays empty when no agent pane is free (all are on keys already), which
+    // is what a profile with every agent pane pinned looks like.
     { autofill: true },
   );
   deck.diag = (m) => streamDeck.logger.info(m);

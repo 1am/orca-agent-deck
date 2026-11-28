@@ -11,7 +11,7 @@
       }
       body {
         margin: 0;
-        padding: 8px;
+        padding: 4px 8px 6px;
         font:
           11px system-ui,
           sans-serif;
@@ -20,7 +20,7 @@
       }
       label {
         display: block;
-        margin: 6px 0 2px;
+        margin: 3px 0 1px;
         color: #9a9a9a;
       }
       input,
@@ -33,17 +33,19 @@
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
-        padding: 4px 6px;
+        padding: 2px 6px;
       }
-      /* Five rows (~5 x 18 px), so the whole inspector fits a Stream Deck + settings pane that is
-         about 200 px tall (see impl-preview-036/pi-pane*.png): search, buttons, list, hint. */
+      /* Five rows (5 x 16 px + border), so the whole inspector fits a Stream Deck + settings
+         pane that is about 200 px tall (see impl-preview-036/pi-pane*.png): search, buttons, list,
+         hint. Measured in a 260 px wide pane: at most 200 px with a two-line hint. */
       select {
-        height: 96px;
+        height: 84px;
+        padding: 1px 4px;
       }
       .row {
         display: flex;
         gap: 6px;
-        margin-top: 6px;
+        margin-top: 4px;
       }
       .row > * {
         flex: 1;
@@ -58,14 +60,20 @@
         border-color: #444;
       }
       #hint {
-        margin-top: 6px;
+        margin-top: 3px;
         color: #9a9a9a;
       }
     </style>
   </head>
   <body>
-    <label for="search">Search</label>
-    <input id="search" placeholder="repo, branch, tab or pane" autocomplete="off" />
+    <!-- No caption above the search: its placeholder says what it looks for, and the inspector must
+         fit a settings pane of about 200 px. -->
+    <input
+      id="search"
+      placeholder="Search: repo, branch, tab or pane"
+      autocomplete="off"
+      aria-label="Search"
+    />
     <div class="row">
       <button id="clear">空にする (固定)</button>
       <button id="unmap">自動に戻す</button>
@@ -124,12 +132,12 @@
           : !sel.children.length
             ? 'No pane matches the search.'
             : !config.autofill
-              ? 'Auto-fill is off, so an empty key does not fill by itself. Pick a pane to pin it here.'
+              ? 'Auto-fill is off: an empty key does not fill by itself.'
               : config.mode === 'pinned' && !config.paneKey
-                ? 'Empty and fixed. 「自動に戻す」 lets the next free agent pane in.'
+                ? 'Empty and fixed. 「自動に戻す」 lets the next free pane in.'
                 : config.mode === 'pinned'
-                  ? 'Pinned to the chosen pane. 「空にする」 empties it; 「自動に戻す」 makes it automatic.'
-                  : 'Automatic: shows the next agent pane not on another key. Pick a pane to pin it here.';
+                  ? 'Pinned. 「空にする」 empties it; 「自動に戻す」 makes it automatic.'
+                  : 'Automatic: the next free agent pane.';
       }
 
       function apply(paneKey) {

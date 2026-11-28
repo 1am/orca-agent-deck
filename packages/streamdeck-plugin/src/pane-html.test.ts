@@ -52,15 +52,23 @@ function inspector() {
     return ids.get(id);
   };
   const body: FakeElement[] = [];
-  for (const m of html.matchAll(/<(\w+) id="([^"]+)"([^>]*)>/g)) {
-    const e = byId(m[2]!)!;
-    e['tag'] = m[1] ?? '';
-    const attrs: Record<string, string> = e['attrs'];
-    for (const a of m[3]!.matchAll(/(\w+)="([^"]*)"/g)) attrs[a[1]!] = a[2]!;
+  // Elements with an id, in document order (a tag may be wrapped over several lines).
+  const tagged = [...html.matchAll(/<(\w+)\b([^>]*)>/g)].map((m) => ({
+    tag: m[1] ?? '',
+    attrs: Object.fromEntries(
+      [...m[2]!.matchAll(/(\w+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!]),
+    ) as Record<string, string>,
+  }));
+  for (const t of tagged) {
+    const id = t.attrs['id'];
+    if (!id) continue;
+    const e = byId(id)!;
+    e['tag'] = t.tag;
+    Object.assign(e['attrs'], t.attrs);
     body.push(e);
   }
   // Where each id sits in the document, so the layout can be asserted.
-  const order = [...html.matchAll(/<(\w+) id="([^"]+)"/g)].map((m) => m[2]);
+  const order = tagged.map((t) => t.attrs['id']).filter(Boolean);
   const sent: { type?: string; paneKey?: string | null }[] = [];
   let reply: ((m: unknown) => void) | undefined;
   const send = (m: { type?: string; paneKey?: string | null }) => void sent.push(m);

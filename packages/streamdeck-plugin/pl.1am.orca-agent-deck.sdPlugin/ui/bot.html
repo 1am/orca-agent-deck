@@ -4,22 +4,20 @@
     <meta charset="utf-8" />
     <title>Orca Bot</title>
     <style>
+      /* Compact: the whole inspector fits a Stream Deck + settings pane of about 200 px
+         (see impl-preview-036/pi-bot*.png). */
       body {
         margin: 0;
-        padding: 8px;
+        padding: 4px 8px 6px;
         font:
           11px system-ui,
           sans-serif;
         color: #d8d8d8;
         background: #2d2d2d;
       }
-      h1 {
-        margin: 0 0 8px;
-        font-size: 12px;
-      }
       label {
         display: block;
-        margin: 8px 0 2px;
+        margin: 4px 0 1px;
         color: #9a9a9a;
       }
       select {
@@ -29,17 +27,16 @@
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
-        padding: 4px;
+        padding: 2px 4px;
       }
       #stamp,
       #hint {
-        margin-top: 8px;
+        margin-top: 6px;
         color: #9a9a9a;
       }
     </style>
   </head>
   <body>
-    <h1>Orca Bot</h1>
     <label for="bot">Bot</label>
     <select id="bot">
       <option value="orca">Orca Bots</option>
@@ -48,10 +45,9 @@
     </select>
     <div id="stamp" role="status"></div>
     <div id="hint">
-      キーを押すと Orca を前に出すだけです (Bot の chat は開きません。Orca の chat
-      を開く命令は、Home の chat を作り直したり最初のあいさつを送り直したりすることがあるため、
-      キーからは呼びません)。Needs you の件数は runtime から読めたときだけ出します。Bot
-      の名前が変わったときは「見つからない」と出ます。
+      キーを押すと Orca を前に出すだけです (Bot の chat は開きません。Orca の chat を開く命令は Home
+      の chat を作り直したり、最初のあいさつを送り直したりすることがあるため)。 Needs you の件数は
+      runtime から読めたときだけ。名前が変わった Bot は「見つからない」。
     </div>
     <script src="pi.js"></script>
     <script>
