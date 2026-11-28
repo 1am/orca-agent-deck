@@ -7,7 +7,6 @@ export * from './host-scope.ts';
 export * from './pane-key.ts';
 export * from './registry.ts';
 export * from './mapping.ts';
-export * from './shortid.ts';
 export * from './deck.ts';
 export * from './render.ts';
 export * from './gesture.ts';
