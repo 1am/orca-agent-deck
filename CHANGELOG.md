@@ -2,7 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
-## [0.3.8] - 2026-11-28
+## [0.3.9] - 2026-11-28
+
+### Fixed
+
+- **Bot keys: the 0.3.8 note said more than Orca does.** A press selects the tab of the Bot's open Home Chat, and Orca's window switches to it only while it already shows that Bot's workspace. From another workspace (a coding session, another Bot) Orca keeps what it shows and only comes forward, because Orca's window drops a tab selection for a workspace it is not showing (`terminal-ui-routing-ipc-bridge.ts`), no runtime method switches a folder workspace into view (`worktree.activate` never matches one) and none reports which workspace is in view. So the key cannot tell「switched」from「not switched」and claims neither: its outcome is now `activated` (Orca accepted the selection), the inspector's hint says when the window switches, and the key still says nothing in that case. What it does is unchanged: it opens no chat, sends nothing and marks nothing seen (`bots.chat.open`, `agentSession.reveal` and the `orca://bot` link are never called), and a chat that is not open gets「開いていません」for a moment. Checked on Orca's public source (`main` e7f001a3), not on a running Orca.
+- **Bot inspector:「選ぶ…」now takes the path the way Stream Deck's property inspector passes it.** The file input's value is `C:\fakepath\` followed by the absolute path, URL-encoded (how sdpi-components reads it); the key strips the prefix, decodes it and saves it only when it is an absolute path. `File.path` and `webkitRelativePath` are kept for older hosts; a bare file name is still not a path and the inspector says to type it. Not yet seen on the device.
+- **Bot inspector: the page fits a short settings pane in every state.** With「Needs you 12 · 前の値 · 絵を読めない」all on the state line the page was 213 px at 260 px wide; the hint is 10 px now and the four states measure 181, 181, 181 and 198 px (headless Chrome). The hint also no longer says a press only brings Orca forward.
+- **Bot key marks:** pressing again inside the 1.5 s「開いていません」no longer lets the first press's timer end the second mark early, and a key that takes no image (gone from the deck, the app asleep) is caught instead of throwing.
+- **Bot key picture:** a path that could not be read is read again when the key's settings come again (the inspector opened, the path sent again), so a file that appeared or was fixed is found without restarting the plugin; a picture that was read is kept as before. Two quick path changes can no longer leave the older picture on the key.
+
 
 ### Added
 
