@@ -36,3 +36,32 @@ it('the repository-root manifest carries the same contributions, with panel file
     })),
   });
 });
+
+it('the version the Orca plugin reports in its bridge hello is the release version', async () => {
+  // `A connected: Orca <api>, plugin <version>` in the Stream Deck log prints what plugin A sent in
+  // its hello: PLUGIN_VERSION, read from the orca-plugin.json that ships beside main.mjs. Every
+  // manifest of the release must carry the same number, so an installed A of this release logs it.
+  const main = '../orca-plugin/main.mjs'; // plain JS, no types
+  const { PLUGIN_VERSION } = (await import(/* @vite-ignore */ main)) as { PLUGIN_VERSION: string };
+  const version = (
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }
+  ).version;
+  expect(PLUGIN_VERSION).toBe(version);
+  for (const file of [
+    'orca-plugin.json',
+    'orca-plugin/orca-plugin.json',
+    'packages/streamdeck-plugin/package.json',
+  ])
+    expect(
+      (JSON.parse(readFileSync(join(root, file), 'utf8')) as { version: string }).version,
+      file,
+    ).toBe(version);
+  const sd = JSON.parse(
+    readFileSync(
+      join(root, 'packages/streamdeck-plugin/pl.1am.orca-agent-deck.sdPlugin/manifest.json'),
+      'utf8',
+    ),
+  ) as { Version: string };
+  expect(sd.Version).toBe(`${version}.0`);
+  expect(PLUGIN_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+});
