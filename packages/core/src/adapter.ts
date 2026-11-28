@@ -27,8 +27,6 @@ export interface PaneInfo extends PaneRef {
   hostAddress?: string | null;
   /** Orca marks terminals whose pane is gone. */
   orphaned?: boolean;
-  /** paneKey this terminal was recorded under before a restart, when Orca reports it. */
-  recordedPaneKey?: string | null;
   /** ms epoch of the pane's last output, when Orca reports it. */
   lastOutputAt?: number | null;
 }

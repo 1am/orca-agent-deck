@@ -57,7 +57,6 @@ export const terminal = z.object({
   worktreePath: z.string().nullish(),
   branch: z.string().nullish(),
   orphaned: z.boolean().nullish(),
-  recordedPaneKey: z.string().nullish(),
   lastOutputAt: z.number().nullish(),
 });
 

@@ -253,7 +253,6 @@ export class CliAdapter implements OrcaAdapter {
         null,
       tabTitle: titles.get(t.tabId) ?? null,
       orphaned: t.orphaned ?? false,
-      recordedPaneKey: t.recordedPaneKey ?? null,
       lastOutputAt: t.lastOutputAt ?? null,
     }));
     const statuses: PaneStatusEvent[] = [];
