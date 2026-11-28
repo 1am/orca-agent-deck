@@ -20,7 +20,7 @@
 | Other Stream Deck hardware | Untested |
 | OpenDeck | Tested on Ubuntu 22.04 with Stream Deck MK.2; the plugin behaves the same as in the Elgato app. Each release is meant to pass the dual-host smoke checklist in both hosts; results go in the table below. |
 | Other hosts | Untested |
-| Elgato Stream Deck app 7.1 or newer | Required |
+| Elgato Stream Deck app 7.1 or newer | Required. Tested with 7.4.2 (Windows 11) and 7.6.1 (macOS 15.1.1, Windows 10) |
 
 ## Orca
 
@@ -28,7 +28,9 @@
 |---|---|
 | 1.4.248 | Minimum, set by the Orca plugin (status bar button): older Orca refuses to install it. Before 1.4.245 the deck also shows "Orca x.y.z too old". |
 | 1.4.245 to 1.4.251 | Tested |
-| Newer than 1.4.251 | Untested. Newer Orca versions are expected to work, and the Status key shows the version it sees. |
+| 1.4.252 to 1.4.279 | 1.4.257 and 1.4.265 used on macOS for the checks in [known-issues.md](known-issues.md); the versions in between are untested |
+| 1.4.280 | Tested on macOS (2026-11-28): the contract tests against the running Orca and the Orca plugin's scenarios on Orca's own test kit pass |
+| Newer than 1.4.280 | Untested. Newer Orca versions are expected to work, and the Status key shows the version it sees. |
 
 ## Harnesses
 

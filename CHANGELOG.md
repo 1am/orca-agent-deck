@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-11-28
+
+The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
 
 ### Added
 
@@ -17,6 +19,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 - **With the Agent Deck panel open, the first press of a deck key now selects that key**, even before any key was chosen in the panel.
 - **Cmd+Option+K (Ctrl+Alt+K) opens the Agent Deck panel when the Stream Deck connected after Orca.** It used to say "Stream Deck not connected" until the Orca plugin reconnected. Each press now also leaves one line in the plugin log saying how it ended.
+- **Panes in a folder workspace (Orca 1.4.280) get their tab found correctly** when the deck switches to them and in the pane list. Their ids contain a colon, which the deck used to cut in the wrong place.
 
 ### Removed
 
