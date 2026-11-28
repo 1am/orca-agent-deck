@@ -153,11 +153,11 @@ describe('doctorInfo', () => {
     expect(doctorInfo(runChecks(good), ok)).toMatchObject({
       tone: 'completed',
       value: 'OK',
-      caption: '即時更新 1.4.2',
+      caption: '即時更新',
     });
     expect(doctorInfo(runChecks(good), { ...ok, mode: 'degraded' })).toMatchObject({
       tone: 'idle',
-      caption: '更新おそめ 1.4.2',
+      caption: '更新おそめ',
     });
   });
 
@@ -165,10 +165,10 @@ describe('doctorInfo', () => {
     const degraded = { ...ok, mode: 'degraded' as const };
     expect(doctorInfo(runChecks(good), { ...degraded, orcaPlugin: 'asleep' })).toMatchObject({
       tone: 'completed',
-      caption: '即時更新 1.4.2',
+      caption: '即時更新',
     });
     expect(doctorInfo(runChecks(good), { ...degraded, orcaPlugin: null })).toMatchObject({
-      caption: '更新おそめ 1.4.2',
+      caption: '更新おそめ',
     });
   });
 

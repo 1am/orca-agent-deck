@@ -168,7 +168,7 @@ it('status and attention info keys', async () => {
   ).toBe('Orca 停止中');
   expect(
     statusInfo({ mode: 'degraded', version: '1.4.0', unsupported: false, hostsDown: 0 }).caption,
-  ).toBe('更新おそめ 1.4.0');
+  ).toBe('更新おそめ');
   expect(attentionInfo(3, 'error')).toMatchObject({ tone: 'error', value: '3', caption: 'エラー' });
   expect(attentionInfo(3, 'needs_input', 2).caption).toBe('手待ち +2');
   expect(renderInfoKey(attentionInfo(0, null))).toContain('待ちなし');
@@ -254,8 +254,8 @@ describe('decodeKey', () => {
       'needs_input',
     );
     expect(
-      decodeKey(renderInfoKey({ tone: 'completed', value: 'OK', caption: '即時更新 1.4' })),
-    ).toEqual({ state: 'completed', label: '即時更新 1.4', line2: 'OK' });
+      decodeKey(renderInfoKey({ tone: 'completed', value: 'OK', caption: '即時更新' })),
+    ).toEqual({ state: 'completed', label: '即時更新', line2: 'OK' });
     expect(decodeKey('<svg xmlns="x"></svg>')).toBeNull();
   });
 });

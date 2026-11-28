@@ -186,7 +186,7 @@ describe('quota key: the refine-3 account header', () => {
   });
 });
 
-describe('Status key: a long caption breaks before its last word', () => {
+describe('Status key: health captions omit the Orca app version', () => {
   const degraded = {
     mode: 'degraded',
     version: '0.3.3',
@@ -194,44 +194,22 @@ describe('Status key: a long caption breaks before its last word', () => {
     hostsDown: 0,
   } as const;
 
-  it('the caption is unchanged, with the version', async () => {
+  it('keeps the caption short instead of showing an ambiguous bare version', async () => {
     const { statusInfo } = await import('./render.ts');
-    expect(statusInfo(degraded).caption).toBe('更新おそめ 0.3.3');
-    expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('即時更新 0.3.3');
+    expect(statusInfo(degraded).caption).toBe('更新おそめ');
+    expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('即時更新');
   });
 
-  it('wraps as「slow updates」then the version, both lines whole and at least 22 px', async () => {
-    const { layoutInfoCaption, statusInfo } = await import('./render.ts');
-    for (const version of ['1.4.245', '0.3.3', '1.4.2', '1.10.123']) {
-      const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
-      expect(lines[0], version).toBe('更新おそめ');
-      expect(lines[1], version).toBe(version);
-      expect(size).toBeGreaterThanOrEqual(22);
-    }
-  });
-
-  it('the caption break keeps even the drawn ink at least 4 px from the edge', async () => {
+  it('the captions keep even the drawn ink at least 4 px from the edge', async () => {
     const { layoutInfoCaption, statusInfo, textWidth } = await import('./render.ts');
-    const lines = layoutInfoCaption(statusInfo({ ...degraded, version: '1.4.245' }).caption).lines;
-    const size = MIN_AUX_PX;
-    // The drawn ink (rsvg-convert, Helvetica and DejaVu alike) is up to 4.5 % wider than textWidth.
-    for (const line of lines) {
-      const ink = textWidth(line!, size) * 1.045;
-      expect(72 - ink / 2, line!).toBeGreaterThanOrEqual(4);
-      expect(72 + ink / 2, line!).toBeLessThanOrEqual(140);
+    for (const mode of ['degraded', 'live'] as const) {
+      const lines = layoutInfoCaption(statusInfo({ ...degraded, mode }).caption).lines;
+      for (const line of lines) {
+        const ink = textWidth(line!, MIN_AUX_PX) * 1.045;
+        expect(72 - ink / 2, line!).toBeGreaterThanOrEqual(4);
+        expect(72 + ink / 2, line!).toBeLessThanOrEqual(140);
+      }
     }
-  });
-
-  it('only a version too long for the key ends in an ellipsis, inside the edge', async () => {
-    const { layoutInfoCaption, statusInfo, textWidth } = await import('./render.ts');
-    const version = `1.4.245-preview-${'1234567890'.repeat(3)}`;
-    const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe('更新おそめ');
-    expect(lines[1]!.startsWith(version.slice(0, 8))).toBe(true);
-    expect(lines[1]!.endsWith('…')).toBe(true);
-    expect(lines[1]!.length).toBeLessThan(version.length);
-    expect(textWidth(lines[1]!, size)).toBeLessThanOrEqual(124);
   });
 
   it('a caption that fits by wrapping alone is left alone', async () => {

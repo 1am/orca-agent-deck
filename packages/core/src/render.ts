@@ -927,8 +927,8 @@ export function statusInfo(o: {
     };
   }
   return o.mode === 'live'
-    ? { tone: 'completed', value: 'OK', caption: `即時更新 ${o.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `更新おそめ ${o.version ?? ''}`.trim() };
+    ? { tone: 'completed', value: 'OK', caption: '即時更新' }
+    : { tone: 'idle', value: 'OK', caption: '更新おそめ' };
 }
 
 /**

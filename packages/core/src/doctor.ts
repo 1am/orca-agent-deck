@@ -425,6 +425,6 @@ export function doctorInfo(
   // An installed plugin A that has not connected yet is not a degraded link: Orca starts it on the
   // next agent event and the runtime socket already serves the data.
   return ok.mode === 'live' || ok.orcaPlugin === 'asleep'
-    ? { tone: 'completed', value: 'OK', caption: `即時更新 ${ok.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `更新おそめ ${ok.version ?? ''}`.trim() };
+    ? { tone: 'completed', value: 'OK', caption: '即時更新' }
+    : { tone: 'idle', value: 'OK', caption: '更新おそめ' };
 }

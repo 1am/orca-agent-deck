@@ -13,6 +13,7 @@ Codex and Grok usage keys, and Japanese zero-state copy on the Status and Attent
 - **Grok sign-in expiry:** a current Grok sign-in error replaces the digits with「要サインイン」and one warning-coloured rail instead of pretending the quota is zero or unknown.
 - **Quota key legibility:** the weekly window is identified in the weekly reset line instead of a separate caption crowded into the bar rows; the Grok sign-in notice fits inside the key edge margins.
 - **Claude usage errors:** error records keep Orca's last usage windows dimmed when available, and the key explains the failure with a short Japanese reason and time (`待機` for rate limiting, `失敗` otherwise); successful reads older than 15 minutes are marked `旧値`.
+- **Footer/version legibility:** quota footer labels are tightened so the longest reset/error text stays inside the key, and Status no longer shows Orca's bare application version beside the health caption.
 
 ### Changed
 
