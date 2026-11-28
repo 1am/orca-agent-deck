@@ -60,6 +60,20 @@ export function quotaSettings(raw: unknown): {
   return { provider, account, accountId, name };
 }
 
+/**
+ * What a Codex or Grok key keeps in the profile: the AI and the account number only. Claude's
+ * `accountId` and `name` are not that key's to hold (the PI copies them from a Claude key when a
+ * new key is switched over), so they are dropped the moment the key is configured as another AI.
+ * Existing profiles are read as they are; nothing is rewritten until the PI configures the key.
+ */
+export function quotaSettingsToStore(settings: QuotaSettings): QuotaSettings {
+  if (quotaSettings(settings).provider === 'claude') return { ...settings };
+  const rest: QuotaSettings = {};
+  for (const [key, value] of Object.entries(settings))
+    if (key !== 'accountId' && key !== 'name') rest[key] = value;
+  return rest;
+}
+
 /** The one cache every quota key of the plugin reads; built once with the source the first key got. */
 let shared: QuotaCache | undefined;
 export function quotaCache(source?: QuotaSource): QuotaCache {
@@ -145,7 +159,14 @@ export class QuotaKey extends InfoKey<QuotaView> {
     const id = ev.action.id;
     const m = ev.payload as { type?: string; settings?: QuotaSettings };
     if (m.type === 'configure' && m.settings) {
-      this.settings.set(id, quotaSettings(m.settings));
+      const parsed = quotaSettings(m.settings);
+      this.settings.set(id, parsed);
+      if (parsed.provider !== 'claude' && (parsed.accountId || parsed.name)) {
+        // The app keeps the settings with the profile: take Claude's account and name out of it.
+        await (
+          ev.action as unknown as { setSettings?: (settings: QuotaSettings) => Promise<void> }
+        ).setSettings?.(quotaSettingsToStore(m.settings));
+      }
       await this.repaint();
     }
     await this.replyState(id);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const ui = vi.hoisted(() => ({
   action: undefined as { id: string } | undefined,
@@ -70,11 +70,20 @@ const ev = (id: string, payload: unknown = {}, settings: unknown = {}) => {
   return {
     setImage,
     event: {
-      action: { id, isKey: () => true, setImage, setTitle: vi.fn(async () => {}) },
+      action: {
+        id,
+        isKey: () => true,
+        setImage,
+        setTitle: vi.fn(async () => {}),
+        setSettings: vi.fn(async () => {}),
+      },
       payload: { settings, ...(payload as object) },
     } as never,
   };
 };
+/** The profile write of an event's action. */
+const saved = (e: ReturnType<typeof ev>) =>
+  (e.event as { action: { setSettings: Mock } }).action.setSettings;
 /** The SVG of the last image sent for an event. */
 const lastSvg = (e: ReturnType<typeof ev>) => decodeURIComponent(e.setImage.mock.calls.at(-1)![0]);
 
@@ -244,6 +253,57 @@ describe('quota key', () => {
     });
     expect(key.view('K2').name).toBe('仕事');
     expect(key.view('K2').index).toBe(3);
+  });
+
+  it('a key switched to Codex or Grok does not keep a Claude account or name', async () => {
+    const { QuotaKey, accountListSource, quotaSettingsToStore } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    await key.onWillAppear(
+      ev('K3', {}, { provider: 'claude', account: 2, accountId: 'id-2', name: 'masa' }).event,
+    );
+    // What the PI sends when the AI select changes: the Claude fields are still in its form.
+    const switched = ev('K3', {
+      type: 'configure',
+      settings: { provider: 'grok', accountId: 'id-2', name: 'masa' },
+    });
+    await key.onSendToPlugin(switched.event);
+    expect(key.setting('K3')).toMatchObject({ provider: 'grok' });
+    expect(key.view('K3')).toMatchObject({ provider: 'grok', name: 'Grok' });
+    expect(saved(switched)).toHaveBeenCalledWith({ provider: 'grok' });
+    // A Codex or Grok key without those fields is left alone: nothing is written to the profile.
+    const clean = ev('K4');
+    await key.onSendToPlugin(
+      ev('K4', { type: 'configure', settings: { provider: 'codex', account: 3 } }).event,
+    );
+    expect(saved(clean)).not.toHaveBeenCalled();
+    // A Claude key keeps its account and name.
+    const claude = ev('K5');
+    await key.onSendToPlugin(
+      ev('K5', {
+        type: 'configure',
+        settings: { provider: 'claude', accountId: 'id-2', name: 'masa' },
+      }).event,
+    );
+    expect(saved(claude)).not.toHaveBeenCalled();
+    expect(key.setting('K5')).toMatchObject({ accountId: 'id-2', name: 'masa' });
+    // Existing profiles are read as they are: the stored Claude fields do not reach a Grok key's
+    // view, and nothing is rewritten on willAppear / didReceiveSettings.
+    const old = ev('K6', {}, { provider: 'codex', accountId: 'id-2', name: 'masa' });
+    await key.onWillAppear(old.event);
+    await key.onDidReceiveSettings(
+      ev('K6', {}, { provider: 'grok', accountId: 'id-2', name: 'masa' }).event,
+    );
+    expect(saved(old)).not.toHaveBeenCalled();
+    expect(key.view('K6')).toMatchObject({ provider: 'grok', name: 'Grok' });
+    expect(
+      quotaSettingsToStore({ provider: 'codex', account: 2, accountId: 'id-2', name: 'x' }),
+    ).toEqual({ provider: 'codex', account: 2 });
+    expect(
+      quotaSettingsToStore({ provider: 'claude', account: 2, accountId: 'id-2', name: 'x' }),
+    ).toEqual({ provider: 'claude', account: 2, accountId: 'id-2', name: 'x' });
   });
 
   it('migrates number-only keys by their unique short names and keeps the id stable', async () => {

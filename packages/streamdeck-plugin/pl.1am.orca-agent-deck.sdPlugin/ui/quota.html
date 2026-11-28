@@ -191,9 +191,14 @@
         render(m);
       });
       const save = () => {
+        // Codex and Grok keys do not keep Claude's account or name (the plugin drops them too).
+        const toSave =
+          settings.provider === 'claude'
+            ? settings
+            : { provider: settings.provider, account: settings.account };
         // The app keeps the settings with the profile; the plugin reads them back as `didReceiveSettings`.
-        send.setSettings(settings);
-        send({ type: 'configure', settings });
+        send.setSettings(toSave);
+        send({ type: 'configure', settings: toSave });
       };
       $('provider').onchange = () => {
         settings.provider = $('provider').value;
