@@ -18,6 +18,7 @@ The two plugins now talk over a private socket instead of a network port, Orca's
 ### Fixed
 
 - **With the Agent Deck panel open, the first press of a deck key now selects that key**, even before any key was chosen in the panel.
+- **In OpenDeck, a key you just dropped an Agent Deck action on shows its picture** instead of the default image with "1:" on it, within about 3 seconds.
 - **Cmd+Option+K (Ctrl+Alt+K) opens the Agent Deck panel when the Stream Deck connected after Orca.** It used to say "Stream Deck not connected" until the Orca plugin reconnected. Each press now also leaves one line in the plugin log saying how it ended.
 - **Panes in a folder workspace (Orca 1.4.280) get their tab found correctly** when the deck switches to them and in the pane list. Their ids contain a colon, which the deck used to cut in the wrong place.
 
