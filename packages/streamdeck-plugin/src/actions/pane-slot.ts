@@ -19,6 +19,7 @@ import {
   type LayoutCell,
   type SlotView,
 } from '@orca-agent-deck/core';
+import { log, shortId } from '../log.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 
 const image = (svg: string) => `data:image/svg+xml;charset=utf8,${encodeURIComponent(svg)}`;
@@ -161,6 +162,13 @@ export class PaneSlot extends SingletonAction {
 
   /** A tap focuses; a hold already acted while the key was down. */
   override async onKeyUp(ev: KeyUpEvent): Promise<void> {
+    // A release with no press before it (the host dropped the keyDown, or the key appeared under a
+    // held key) is not a press; it is logged so a silent key can be told from an unpressed one.
+    if (!this.gestures.held(ev.action.id)) {
+      log(`keyUp without keyDown slot=${shortId(ev.action.id)}`);
+      return;
+    }
+    // A hold that already fired ends here (not also a tap).
     if (!this.gestures.keyUp(ev.action.id)) return;
     const id = ev.action.id;
     const c = await this.controller();
@@ -169,9 +177,7 @@ export class PaneSlot extends SingletonAction {
     if (key !== null && this.panel.pick(key)) {
       // The panel's details change in Orca: bring it forward, no pane focus change.
       void this.raise().catch(() => {});
-      streamDeck.logger.info(
-        `press slot=${id.slice(0, 6)} -> key ${key} opened in the Orca panel, Orca raised`,
-      );
+      log(`press slot=${shortId(id)} -> key ${key} opened in the Orca panel, Orca raised`);
       return;
     }
     // A paired-server pane takes over a second to switch: mark the key focused at once so the
@@ -182,12 +188,14 @@ export class PaneSlot extends SingletonAction {
       void this.repaint();
     }
     const t0 = Date.now();
+    log(`press slot=${shortId(id)}`);
     const r = await c.press(id);
     const host = c.slotHost(id);
-    streamDeck.logger.info(
-      `press slot=${id.slice(0, 6)} -> ${r} ${Date.now() - t0}ms${host ? ` (${host === 'local' ? 'local' : host.split(':')[0]})` : ''}`,
+    log(
+      `press slot=${shortId(id)} -> ${r} ${Date.now() - t0}ms${host ? ` (${host === 'local' ? 'local' : host.split(':')[0]})` : ''}`,
     );
-    if (r === 'failed') await ev.action.showAlert();
+    // A key with no pane (empty, or Orca off) does nothing: it says so with the alert, not in silence.
+    if (r === 'failed' || r === 'unmapped') await ev.action.showAlert();
     void this.refresh();
   }
 
@@ -198,8 +206,8 @@ export class PaneSlot extends SingletonAction {
     const opened = key !== null && (await this.panel.open(key));
     // Only a panel that did open brings Orca forward; a hide leaves Orca where it is.
     if (opened === true) await this.raise().catch(() => {});
-    streamDeck.logger.info(
-      `hold slot=${slot.slice(0, 6)} -> ${opened === 'hidden' ? 'sidebar hidden' : opened ? 'panel opened, Orca raised' : 'panel not opened'} ${Date.now() - t0}ms`,
+    log(
+      `hold slot=${shortId(slot)} -> ${opened === 'hidden' ? 'sidebar hidden' : opened ? 'panel opened, Orca raised' : 'panel not opened'} ${Date.now() - t0}ms`,
     );
     if (opened) return;
     // Orca closed, the Orca plugin missing or an old Orca: say where else a key is mapped, long enough to read.
@@ -226,7 +234,7 @@ export class PaneSlot extends SingletonAction {
     }
     const current = isCurrentPi(ev.action.id);
     if (current) this.piOpen = ev.action.id;
-    streamDeck.logger.info(
+    log(
       `pi ${m.type ?? 'load'} slot=${ev.action.id.slice(0, 6)} -> ${current ? `reply ${c.listPanes().length} panes` : 'not the open inspector, no reply'}`,
     );
     await this.replyState(c, ev.action.id);

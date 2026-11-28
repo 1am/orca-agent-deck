@@ -32,9 +32,17 @@
         border-radius: 3px;
         padding: 2px 4px;
       }
+      #press,
       #hint {
         font-size: 10px;
         line-height: 1.4;
+      }
+      #press {
+        color: #d8d8d8;
+      }
+      #hint {
+        margin-top: 2px;
+        color: #9a9a9a;
       }
       #row {
         display: flex;
@@ -63,11 +71,11 @@
       <button id="pick" type="button" title="Stream Deck の file 選び">選ぶ…</button>
     </div>
     <div id="stamp" role="status"></div>
-    <div id="hint">
+    <div id="press">
       押すと Orca を前に出し、開いている Home Chat を選びます (Orca がその Bot
-      の作業場所を表示しているときだけ。ほかでは前に出るだけ)。chat は開きません。Needs you は
-      runtime から読めたときだけ。改名した Bot は「見つからない」。
+      の作業場所を表示しているときだけ。ほかでは前に出るだけ)。chat は開きません。
     </div>
+    <div id="hint">Needs you は runtime から読めたときだけ。改名した Bot は「見つからない」。</div>
     <script src="pi.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);

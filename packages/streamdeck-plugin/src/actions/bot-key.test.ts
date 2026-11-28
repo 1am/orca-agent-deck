@@ -22,6 +22,7 @@ const act = () => {
     isKey: () => true,
     setImage,
     setTitle: vi.fn(async () => {}),
+    showOk: vi.fn(async () => {}),
     showAlert: vi.fn(async () => {}),
   };
 };
@@ -322,22 +323,55 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     expect(lastSvg(k)).toContain('開いていません');
   });
 
-  it.each(['failed', 'throws'] as const)(
-    'unreadable runtime or a failed activation (%s): only Orca is raised, no mark',
+  it.each(['activated', 'not-open', 'no-chat', 'none'] as const)(
+    'a press that raised Orca (%s) ends with showOk, never the alert, and one log line before and after',
     async (outcome) => {
       const { key, k, raise } = await makeKey(outcome);
+      const { default: sd } = await import('@elgato/streamdeck');
+      const info = vi.mocked(sd.logger.info);
+      info.mockClear();
       await key.onKeyDown(down(k));
       expect(raise).toHaveBeenCalledTimes(1);
-      expect(k.setImage).not.toHaveBeenCalled();
+      expect(k.showOk).toHaveBeenCalledTimes(1);
       expect(k.showAlert).not.toHaveBeenCalled();
+      const lines = info.mock.calls.map((c) => String(c[0]));
+      expect(lines[0]).toMatch(/^press Bot key=K1$/);
+      // What the press did, by name; no Bot id, no runtime text.
+      expect(lines[1]).toMatch(
+        outcome === 'activated'
+          ? /^press Bot key=K1 bot=cursorvers -> activated$/
+          : outcome === 'none'
+            ? /^press Bot key=K1 bot=cursorvers -> raised only$/
+            : /^press Bot key=K1 bot=cursorvers -> (not-open|no-chat)$/,
+      );
     },
   );
 
-  it('without a runtime route (no show): a press only raises Orca, as before', async () => {
-    const { key, k, raise } = await makeKey('none');
+  it('a failed tab activation: Orca is raised, no mark, and the key shows the alert (0.3.10)', async () => {
+    const { key, k, raise } = await makeKey('failed');
     await key.onKeyDown(down(k));
     expect(raise).toHaveBeenCalledTimes(1);
     expect(k.setImage).not.toHaveBeenCalled();
+    expect(k.showOk).not.toHaveBeenCalled();
+    expect(k.showAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('a show that throws: Orca is raised, no mark, the alert, and only the error name is logged', async () => {
+    const { key, k, raise } = await makeKey('throws');
+    const { default: sd } = await import('@elgato/streamdeck');
+    const info = vi.mocked(sd.logger.info);
+    info.mockClear();
+    await key.onKeyDown(down(k));
+    expect(raise).toHaveBeenCalledTimes(1);
+    expect(k.setImage).not.toHaveBeenCalled();
+    expect(k.showAlert).toHaveBeenCalledTimes(1);
+    // The key's own catch turns the throw into `failed`; the runtime text never reaches the log.
+    const lines = info.mock.calls.map((c) => String(c[0]));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^press Bot key=K1$/);
+    expect(lines[1]).toMatch(/^press Bot key=K1 bot=cursorvers -> failed$/);
+    expect(lines[2]).toMatch(/^press Bot key=K1 -> failed \d+ms$/);
+    expect(lines.join('\n')).not.toContain('boom');
   });
 
   it('the mark names the Bot and leaves the ring alone', async () => {

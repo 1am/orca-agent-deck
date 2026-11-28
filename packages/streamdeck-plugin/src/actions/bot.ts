@@ -19,7 +19,8 @@ import {
   type DeckController,
 } from '@orca-agent-deck/core';
 import type { BotChatShow } from '@orca-agent-deck/adapter-runtime';
-import { InfoKey } from './info-key.ts';
+import { InfoKey, type PressResult } from './info-key.ts';
+import { log, shortId } from '../log.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 import { type KeyPicture, KeyPictures, pictureSetting } from '../key-picture.ts';
 
@@ -110,6 +111,7 @@ export function renderBotNotOpen(view: BotView, picture: KeyPicture = null): str
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.bot' })
 export class BotKey extends InfoKey<BotView> {
+  protected readonly kind = 'Bot';
   private readonly settings = new Map<string, { bot: BotKeyId; image: string }>();
   /** The picture each key shows now (a data URL, or null: no picture or the file was unusable). */
   private readonly pictures = new Map<string, KeyPicture>();
@@ -227,22 +229,24 @@ export class BotKey extends InfoKey<BotView> {
     });
   }
 
-  protected async press(_c: DeckController, id: string): Promise<'ok' | 'failed'> {
+  protected async press(_c: DeckController, id: string): Promise<PressResult> {
     const bot = this.setting(id).bot;
     // Orca comes forward first: it does not depend on the runtime reads below, however slow they are.
     const raised = this.raiseWindow?.();
     await botCache().refresh(true);
     const outcome = await this.showChat(bot);
     await raised;
+    log(`press Bot key=${shortId(id)} bot=${bot} -> ${outcome ?? 'raised only'}`);
     // Said only for what the runtime stated (no chat session, no open tab); an unreadable runtime
-    // or a failed activation says nothing and the key looks as before.
+    // says nothing and the key looks as before.
     if (outcome === 'not-open' || outcome === 'no-chat')
       await this.flash(
         id,
         renderBotNotOpen(this.view(id), this.pictures.get(id) ?? null),
         NOT_OPEN_MS,
       );
-    return 'ok';
+    // A failed tab activation is a failure (the key shows the alert); nothing to select is not.
+    return outcome === 'failed' ? 'failed' : 'ok';
   }
 
   private async showChat(bot: BotKeyId): Promise<BotChatShow | undefined> {

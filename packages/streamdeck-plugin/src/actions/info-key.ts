@@ -6,14 +6,22 @@ import {
   type WillDisappearEvent,
 } from '@elgato/streamdeck';
 import { renderInfoKey, type DeckController, type InfoModel } from '@orca-agent-deck/core';
+import { log, shortId } from '../log.ts';
 
 const image = (svg: string) => `data:image/svg+xml;charset=utf8,${encodeURIComponent(svg)}`;
 
 interface Key {
   setImage(image: string): Promise<void>;
   setTitle(title: string): Promise<void>;
+  showOk(): Promise<void>;
   showAlert(): Promise<void>;
 }
+
+/** What a press came to: it worked, it failed (the key shows the alert), or there was nothing to do. */
+export type PressResult = 'ok' | 'failed' | 'nothing';
+
+/** How long a key says that a press had nothing to do. */
+export const NOTHING_MS = 1200;
 
 /**
  * Base for the Status, Attention and Quota keys: shows `model()` on every key, redrawn every second.
@@ -35,9 +43,15 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     }, 1000);
   }
 
+  /** The key's name in the log (`press Attention key=ab6415 -> ok 12ms`). */
+  protected abstract readonly kind: string;
   protected abstract model(c: DeckController, id: string): M;
   /** `id` is the key pressed (a key may act on its own settings). */
-  protected abstract press(c: DeckController, id: string): Promise<'ok' | 'failed'>;
+  /**
+   * What the press did. `nothing` is not a failure: the key had nothing to act on (e.g. Attention with no
+   * pane waiting); the key says so for a moment instead of the alert.
+   */
+  protected abstract press(c: DeckController, id: string): Promise<PressResult>;
   /** The image of a key's model; the info key drawing unless a key has its own (`id` tells the keys apart). */
   protected draw(_id: string, model: M): string {
     return renderInfoKey(model as InfoModel);
@@ -61,9 +75,36 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     this.marks.delete(ev.action.id);
   }
 
+  /**
+   * Every press is answered on the key and in the log: ok -> showOk, failed -> showAlert, nothing ->
+   * the key's `nothing` image for a moment (the key's own image when it gives none). A press that throws is a
+   * failure too, and its error name is logged (never its message: it may carry runtime text).
+   */
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
-    const c = await this.create();
-    if ((await this.press(c, ev.action.id)) === 'failed') await ev.action.showAlert();
+    const id = ev.action.id;
+    const t0 = Date.now();
+    log(`press ${this.kind} key=${shortId(id)}`);
+    let r: PressResult;
+    try {
+      const c = await this.create();
+      r = await this.press(c, id);
+    } catch (e) {
+      r = 'failed';
+      log(`press ${this.kind} key=${shortId(id)} error=${e instanceof Error ? e.name : 'error'}`);
+    }
+    log(`press ${this.kind} key=${shortId(id)} -> ${r} ${Date.now() - t0}ms`);
+    try {
+      if (r === 'ok') await ev.action.showOk();
+      else if (r === 'failed') await ev.action.showAlert();
+      else if (this.nothing) await this.flash(id, this.nothing, NOTHING_MS);
+    } catch {
+      // The key is gone or the host is asleep: the log has the result.
+    }
+  }
+
+  /** The image of a press with nothing to do; none by default (the key keeps its image). */
+  protected get nothing(): string | undefined {
+    return undefined;
   }
 
   /**

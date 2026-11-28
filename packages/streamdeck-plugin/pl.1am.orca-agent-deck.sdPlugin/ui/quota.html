@@ -60,8 +60,16 @@
         margin-top: 8px;
         color: #9a9a9a;
       }
+      .press,
       #hint {
         margin-top: 6px;
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .press {
+        color: #d8d8d8;
+      }
+      #hint {
         color: #9a9a9a;
       }
     </style>
@@ -84,6 +92,9 @@
     </div>
     <table id="values"></table>
     <div id="stamp" role="status"></div>
+    <div class="press">
+      キーを押すと数字を読み直します (OK の印)。アカウントの切り替えはしません (表示だけ)。
+    </div>
     <div id="hint"></div>
     <script src="pi.js"></script>
     <script>
@@ -176,7 +187,7 @@
                 : '更新 ' + new Date().toLocaleTimeString());
         $('hint').textContent =
           provider === 'claude'
-            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。アカウントの切り替えはしません (表示だけ)。'
+            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。'
             : provider +
               ' の使用量を出します。キーには週の残り % と、そのリセットまでの時間を出し、読めた窓 (5時間・週・月) の棒も出します。Claude と同じ 1 回の読み取りを分け合います。アカウント番号は使いません。';
       }

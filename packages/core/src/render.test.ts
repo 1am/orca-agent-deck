@@ -106,6 +106,11 @@ it('shows agent and host badges, link-broken marker; only the working icon spins
   expect(renderKey({ ...m, agent: 'kimi' })).toContain('data:image/png;base64,');
   expect(renderKey({ ...m, agent: 'mystery-agent' })).toContain('>M</text>');
   expect(renderKey({ ...m, agent: null, state: 'unmapped' })).not.toContain('stroke-width="2.2"');
+  // A key with no pane says 「空き」 in dim ink (0.3.10: it was blank, and a press on it does nothing).
+  const empty = renderKey({ ...m, agent: null, state: 'unmapped', label: '' });
+  expect(empty).toContain('>空き</text>');
+  expect(empty).toContain('fill="#a7adb6"');
+  expect(renderKey(m)).not.toContain('空き'); // a mapped key never says it
   expect(svg).toContain('devbox');
   expect(renderKey(m, { spin: 1 })).toContain('rotate(45 20 20)');
   expect(renderKey(m, { spin: 8 })).toBe(renderKey(m, { spin: 0 }));

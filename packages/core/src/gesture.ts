@@ -38,6 +38,11 @@ export class HoldGestures {
     );
   }
 
+  /** True while a key is down (its hold may have fired already). */
+  held(slot: string): boolean {
+    return this.pending.has(slot) || this.fired.has(slot);
+  }
+
   /** True when the release ends a plain tap (the hold never fired). */
   keyUp(slot: string): boolean {
     this.cancel(slot);

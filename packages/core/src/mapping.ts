@@ -218,6 +218,13 @@ export class MappingStore {
       .map(([k]) => k);
   }
 
+  /** paneKey of every slot that holds one now (the whole store, also keys not on the deck at the moment). */
+  paneKeys(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [k, s] of Object.entries(this.slots)) if (s.pane) out.set(k, s.pane.paneKey);
+    return out;
+  }
+
   /** Number of slots currently holding a pane. */
   mappedCount(): number {
     return Object.values(this.slots).filter((s) => s.pane).length;

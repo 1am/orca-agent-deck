@@ -509,6 +509,38 @@ it('keeps the pressed key highlighted while Orca cannot report focus (paired ser
   expect([v.get('s1')?.focused, v.get('s2')?.focused]).toEqual([true, false]);
 });
 
+it('a slot that left the deck (not in the refresh list) is freed with the pane it showed, not "undefined" (0.3.10)', async () => {
+  // 0.3.9's log: `slot 5d2027 freed: pane undefined gone` for every key that disappeared with a profile
+  // switch, because the pane was looked up in the slots of this refresh only.
+  const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
+  const lines: string[] = [];
+  const store = new MappingStore(new MemoryStorage(), Date.now, undefined, 0);
+  const d = new DeckController(fake(snap).a, store);
+  d.diag = (m) => lines.push(m);
+  await d.refresh(['s1']); // auto-fills s1 with a:1
+  // s1 is gone from the deck (profile switched): the next refresh is told about other keys only.
+  snap.panes = [];
+  await d.refresh(['s2']);
+  expect(lines.some((l) => /slot s1 freed: pane a:1 gone/.test(l))).toBe(true);
+  expect(lines.some((l) => l.includes('undefined'))).toBe(false);
+});
+
+it('a pane key id in diag is cut to 6 characters', async () => {
+  const key = 'tab-0123456789abcdef:leaf-0123456789';
+  const snap: Snapshot = { panes: [pane(key)], statuses: [], omittedHostIds: [] };
+  const lines: string[] = [];
+  const d = new DeckController(
+    fake(snap).a,
+    new MappingStore(new MemoryStorage(), Date.now, undefined, 0),
+  );
+  d.diag = (m) => lines.push(m);
+  await d.refresh(['s1']);
+  d.configure('s2', { paneKey: key, hostId: null });
+  expect(lines.some((l) => l.includes('auto-filled with tab-01'))).toBe(true);
+  expect(lines.some((l) => l.includes('pinned to tab-01'))).toBe(true);
+  expect(lines.join('\n')).not.toContain('0123456789');
+});
+
 it('traces auto-fill and a freed slot through diag, without pane content', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const lines: string[] = [];

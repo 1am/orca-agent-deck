@@ -25,21 +25,29 @@ describe('the Orca Bot inspector', () => {
     expect(html).not.toMatch(/<div[^>]*id="[^"]*"[^>]*hidden/);
     // What a press does, as Orca 1.4.281 behaves (verify-ay 高-1): the open Home Chat is selected, and
     // the window switches to it only while it shows the Bot's workspace; from elsewhere Orca only comes forward.
-    const hint = /<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!.replace(/\s+/g, ' ');
-    expect(hint).toContain('Orca を前に出し');
-    expect(hint).toContain('開いている Home Chat を選びます');
-    expect(hint).toContain('作業場所を表示しているときだけ');
-    expect(hint).toContain('ほかでは前に出るだけ');
-    expect(hint).toContain('chat は開きません');
+    const flat = (id: string) =>
+      /<div id="id">([\s\S]*?)<\/div>/
+        .exec(html.replace(`id="${id}"`, 'id="id"'))![1]!
+        .replace(/\s+/g, ' ');
+    // What a press does is its own line (0.3.10: every inspector starts with 押すと …).
+    const press = flat('press');
+    expect(press).toContain('押すと Orca を前に出し');
+    expect(press).toContain('開いている Home Chat を選びます');
+    expect(press).toContain('作業場所を表示しているときだけ');
+    expect(press).toContain('ほかでは前に出るだけ');
+    expect(press).toContain('chat は開きません');
+    const hint = flat('hint');
     expect(hint).toContain('「見つからない」');
-    expect(hint).not.toContain('前に出すだけ (chat は開きません'); // the 0.3.7 text: a press did only raise Orca
-    // The list of ids in document order: select, picture row, state line, hint.
+    expect(hint).not.toContain('押すと'); // one place says it
+    expect(html).not.toContain('前に出すだけ (chat は開きません'); // the 0.3.7 text: a press did only raise Orca
+    // The list of ids in document order: select, picture row, state line, press line, hint.
     expect([...html.matchAll(/<\w+ id="([^"]+)"/g)].map((m) => m[1])).toEqual([
       'bot',
       'row',
       'image',
       'pick',
       'stamp',
+      'press',
       'hint',
     ]);
   });
@@ -70,8 +78,9 @@ describe('the Orca Bot inspector', () => {
   // Measured in headless Chrome at 260 px wide (the wrapper page of impl-preview-037/pi/page, the
   // four states idle / needs / missing / failed = needs 12 + stale + 絵を読めない): 181 / 181 / 181 /
   // 198 px. 0.3.8's page with its longer hint was 213 / 230 (its hint at 11 px took one line more);
-  // the hint is set to 10 px so that the whole page stays within 200 px in every state.
-  it('keeps the whole page within 200 px: the hint is 10 px and short', () => {
+  // the hint is set to 10 px so that the whole page stays within 200 px in every state. 0.3.10 adds
+  // the press line (same text, its own line, 10 px): 197 / 197 / 197 / 197 px (impl-preview-0310/pi).
+  it('keeps the whole page within 200 px: press line and hint are 10 px and short', () => {
     const hint = /<div id="hint">([\s\S]*?)<\/div>/.exec(html)![1]!;
     expect(/#hint\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
     expect((hint.match(/\S+/g) ?? []).length).toBeLessThan(40);

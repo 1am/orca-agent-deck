@@ -63,7 +63,7 @@ async function createController(): Promise<DeckController> {
   );
   for (const d of store.dedupedOnLoad)
     streamDeck.logger.info(
-      `mappings: pane ${d.paneKey} was on ${d.removed.length + 1} keys, kept the newest (${d.removed.length} cleared)`,
+      `mappings: pane ${d.paneKey.slice(0, 6)} was on ${d.removed.length + 1} keys, kept the newest (${d.removed.length} cleared)`,
     );
   // Steady state reads the runtime socket (no process spawns); the CLI is the degraded fallback.
   const cli = makeExec();

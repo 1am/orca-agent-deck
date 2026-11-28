@@ -49,3 +49,16 @@ it('slots are independent', () => {
   expect(held).toEqual(['a']);
   vi.useRealTimers();
 });
+
+it('held(): false before a press, true while down and after the hold fired, false after the release', () => {
+  vi.useFakeTimers();
+  const g = new HoldGestures(() => {});
+  expect(g.held('a')).toBe(false); // a keyUp here is one without a keyDown
+  g.keyDown('a');
+  expect(g.held('a')).toBe(true);
+  vi.advanceTimersByTime(1000);
+  expect(g.held('a')).toBe(true); // the hold fired, the key is still down
+  g.keyUp('a');
+  expect(g.held('a')).toBe(false);
+  vi.useRealTimers();
+});

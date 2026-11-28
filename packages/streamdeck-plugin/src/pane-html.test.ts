@@ -106,7 +106,9 @@ function inspector() {
 describe('the Pane slot inspector', () => {
   it('lists five rows, with the search and the buttons above and the hint last', () => {
     const { byId, order } = inspector();
-    // Search -> two buttons -> the five-row list -> hint: it fits a short settings pane.
+    // Search -> two buttons -> the five-row list -> what a press does -> hint: it fits a short
+    // settings pane (measured in headless Chrome at 260 px wide, impl-preview-0310/pi/pi-pane-*.png:
+    // 185 px, 199 px in the longest state; 0.3.9: 173 / 194).
     expect(order).toEqual(['search', 'clear', 'unmap', 'pane', 'hint']);
     expect(byId('pane').attrs['size']).toBe('5');
     expect(html).toContain('空にする (固定)');
@@ -115,6 +117,16 @@ describe('the Pane slot inspector', () => {
     // Neither button is hidden by the markup.
     expect(html).not.toMatch(/id="(clear|unmap)"[^>]*hidden/);
     expect(html).not.toMatch(/\$\('unmap'\)\.hidden/);
+  });
+
+  it('says what a press does, in one line below the list (0.3.10)', () => {
+    const press = /<div class="press">([^<]*)<\/div>/.exec(html)![1]!;
+    expect(press).toContain('押すと Orca を前に出し');
+    expect(press).toContain('長押しは Orca の panel');
+    expect(press).toContain('空きのキーは × だけ');
+    // One line of 10 px text: the page stays within 200 px, so no caption above the list any more.
+    expect(/\.press,\s*#hint\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
+    expect(html).not.toContain('<label for="pane">');
   });
 
   it('with auto-fill on, 「自動に戻す」 is enabled and asks for the automatic mode', () => {

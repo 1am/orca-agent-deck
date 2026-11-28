@@ -19,7 +19,7 @@
         background: #2d2d2d;
       }
       h1 {
-        margin: 0 0 8px;
+        margin: 0 0 6px;
         font-size: 12px;
       }
       .check {
@@ -68,6 +68,12 @@
         margin-top: 8px;
         color: #9a9a9a;
       }
+      .press {
+        margin-top: 4px;
+        font-size: 10px;
+        line-height: 1.4;
+        color: #9a9a9a;
+      }
       button:disabled {
         opacity: 0.6;
         cursor: default;
@@ -90,6 +96,7 @@
     <div id="checks" data-placeholder="1">Checking...</div>
     <div id="stamp" role="status"></div>
     <button id="recheck">Check again</button>
+    <div class="press">押すと今すぐ読み直します (Check again と同じ)。</div>
     <script src="pi.js"></script>
     <script>
       // Drawn, not typed: a font glyph reads as the letter "v" on some hosts.

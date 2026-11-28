@@ -76,6 +76,8 @@ const ev = (id: string, payload: unknown = {}, settings: unknown = {}) => {
         setImage,
         setTitle: vi.fn(async () => {}),
         setSettings: vi.fn(async () => {}),
+        showOk: vi.fn(async () => {}),
+        showAlert: vi.fn(async () => {}),
       },
       payload: { settings, ...(payload as object) },
     } as never,
@@ -392,17 +394,30 @@ describe('quota key', () => {
     expect(img).not.toContain('sign-in expired');
   });
 
-  it('press reads again (within the shared interval) and reports ok', async () => {
+  it('press reads again (within the shared interval), shows ok on the key, and the log has no address', async () => {
     const exec = vi.fn(async () => accountList());
     const { QuotaKey, accountListSource } = await load();
+    const { default: sd } = await import('@elgato/streamdeck');
+    vi.mocked(sd.logger.info).mockClear();
     const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
     await key.onWillAppear(ev('K1').event);
     expect(exec).toHaveBeenCalledTimes(1);
-    await key.onKeyDown(ev('K1').event);
+    const e = ev('K1');
+    const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
+    await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(1); // not before the interval
+    // 0.3.10: the press is seen to arrive (showOk) and recorded (0.3.9: nothing on the key, no log).
+    expect(marks.showOk).toHaveBeenCalledTimes(1);
+    expect(marks.showAlert).not.toHaveBeenCalled();
+    const lines = vi.mocked(sd.logger.info).mock.calls.map((c) => String(c[0]));
+    expect(lines[0]).toBe('press Quota key=K1');
+    expect(lines[1]).toMatch(/^press Quota key=K1 -> ok \d+ms$/);
+    expect(lines.join('\n')).not.toContain('example');
+    expect(lines.join('\n')).not.toContain('id-');
     vi.advanceTimersByTime(120_000);
-    await key.onKeyDown(ev('K1').event);
+    await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(2);
+    expect(marks.showOk).toHaveBeenCalledTimes(2);
   });
 
   it('settings from the app (copied key, profile restore) change the key', async () => {

@@ -465,13 +465,19 @@ export class DeckController {
       for (const [k, r] of this.released)
         if (!keep.has(k) && !snap.omittedHostIds.includes(r.host)) this.released.delete(k);
       const before = new Map(slots.map((x) => [x, this.store.get(x)?.pane?.paneKey]));
+      // Every slot's pane, read before `reconcile` frees any: a slot that just left the deck (willDisappear,
+      // a profile switch) is not in `slots`, and `reconcile` goes through the whole store.
+      const held = this.store.paneKeys();
       const cleared = this.store.reconcile(keep);
-      for (const c of cleared) this.diag?.(`slot ${short(c)} freed: pane ${before.get(c)} gone`);
+      for (const c of cleared)
+        this.diag?.(`slot ${short(c)} freed: pane ${short(held.get(c) ?? 'unknown')} gone`);
       this.autofill(slots);
       for (const x of slots) {
         const now = this.store.get(x)?.pane?.paneKey;
         if (now && now !== before.get(x))
-          this.diag?.(`slot ${short(x)} auto-filled with ${now} (was ${before.get(x) ?? 'empty'})`);
+          this.diag?.(
+            `slot ${short(x)} auto-filled with ${short(now)} (was ${before.get(x) ? short(before.get(x)!) : 'empty'})`,
+          );
       }
     }
     if (this.orcaRunning) this.refreshBindings(slots);
@@ -802,13 +808,13 @@ export class DeckController {
     if (!pane) return;
     for (const other of this.store.slotsFor(c.paneKey, pane.hostId)) {
       if (other === slot) continue;
-      this.diag?.(`slot ${short(other)} loses ${c.paneKey}: pinned to slot ${short(slot)}`);
+      this.diag?.(`slot ${short(other)} loses ${short(c.paneKey)}: pinned to slot ${short(slot)}`);
       // Keep the slot as an empty auto entry: removing it would also drop its saved position,
       // and a key that is refilled and pinned afterwards could no longer inherit (0.3.6).
       this.store.set(other, { mode: 'auto' });
     }
     this.released.delete(c.paneKey);
-    this.diag?.(`slot ${short(slot)} pinned to ${c.paneKey}`);
+    this.diag?.(`slot ${short(slot)} pinned to ${short(c.paneKey)}`);
     this.store.set(slot, { mode: 'pinned', pane: bindingOf(pane) });
   }
 
@@ -983,7 +989,9 @@ export class DeckController {
       for (const s of slots) {
         const cur = this.store.get(s);
         if (cur?.pane && cur.mode !== 'pinned') {
-          this.diag?.(`slot ${short(s)} emptied: auto-fill is off (was ${cur.pane.paneKey})`);
+          this.diag?.(
+            `slot ${short(s)} emptied: auto-fill is off (was ${short(cur.pane.paneKey)})`,
+          );
           this.store.remove(s);
         }
       }

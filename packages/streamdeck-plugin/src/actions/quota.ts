@@ -17,7 +17,7 @@ import {
   type QuotaRead,
   type QuotaView,
 } from '@orca-agent-deck/core';
-import { InfoKey } from './info-key.ts';
+import { InfoKey, type PressResult } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 
 /**
@@ -101,6 +101,7 @@ export function quotaCache(source?: QuotaSource): QuotaCache {
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.quota' })
 export class QuotaKey extends InfoKey<QuotaView> {
+  protected readonly kind = 'Quota';
   private readonly settings = new Map<
     string,
     { provider: QuotaProvider; account: number; accountId: string | null; name: string | null }
@@ -237,7 +238,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   }
 
   /** Press: read again now (bounded by the shared interval, so a tap cannot hammer Orca). */
-  protected async press(): Promise<'ok' | 'failed'> {
+  protected async press(): Promise<PressResult> {
     await quotaCache().refresh();
     return 'ok';
   }

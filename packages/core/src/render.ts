@@ -516,14 +516,19 @@ export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
   const one = lines.length === 1;
   const pitch = fs * 1.16;
   const first = one ? 101 : 58 + fs * 0.72;
-  const name = lines
-    .map((l, i) =>
-      text(MX, (first + i * pitch).toFixed(1), fs, l, {
-        weight: focused ? 700 : 650,
-        ink,
-      }),
-    )
-    .join('');
+  // A key with no pane says so (a dim 「空き」 where the pane's name would be): a blank key reads as a
+  // dead one, and a press on it does nothing but show the alert (0.3.10).
+  const empty = m.state === 'unmapped' && lines.length === 0;
+  const name = empty
+    ? text(MX, 72, 20, '空き', { ink: DIM, weight: 600 })
+    : lines
+        .map((l, i) =>
+          text(MX, (first + i * pitch).toFixed(1), fs, l, {
+            weight: focused ? 700 : 650,
+            ink,
+          }),
+        )
+        .join('');
   // A pane with no detected agent but a live mapping is a plain shell.
   const kind = (m.agent ? m.agent : m.state === 'unmapped' ? '' : 'shell').toLowerCase();
   const override = ICON_OVERRIDES[kind];

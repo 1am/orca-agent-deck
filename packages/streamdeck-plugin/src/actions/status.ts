@@ -13,7 +13,7 @@ import {
   type DoctorFacts,
 } from '@orca-agent-deck/core';
 import { resolveOrcaBinCached, type ResolvedBin } from '@orca-agent-deck/adapter-cli';
-import { InfoKey } from './info-key.ts';
+import { InfoKey, type PressResult } from './info-key.ts';
 import { currentHost } from '../host.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 import { orcaPluginState, orcaPluginVersion, refreshInstalled } from '../bridge.ts';
@@ -81,6 +81,7 @@ function doctorFacts(c: DeckController): DoctorFacts {
 /** Worst Setup doctor result, else adapter health. Press = reconnect (refresh now). */
 @action({ UUID: 'pl.1am.orca-agent-deck.status' })
 export class StatusKey extends InfoKey {
+  protected readonly kind = 'Status';
   protected model(c: DeckController) {
     const o = c.overview();
     return doctorInfo(runChecks(doctorFacts(c)), {
@@ -116,8 +117,9 @@ export class StatusKey extends InfoKey {
     });
   }
 
-  protected async press(c: DeckController) {
+  /** Reads again; a refresh that throws is a failure (the key shows the alert). */
+  protected async press(c: DeckController): Promise<PressResult> {
     await c.refresh([]);
-    return 'ok' as const;
+    return 'ok';
   }
 }
