@@ -20,11 +20,14 @@ import {
   type SlotView,
 } from '@orca-agent-deck/core';
 import { log, shortId } from '../log.ts';
+import { presence } from '../presence.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 
 const image = (svg: string) => `data:image/svg+xml;charset=utf8,${encodeURIComponent(svg)}`;
 
 const HINT_MS = 3000;
+/** What a key with no pane says when pressed (the SDK's alert alone does not say why). */
+export const UNASSIGNED = '割り当てなし';
 
 type PluginEvent = Parameters<NonNullable<SingletonAction['onSendToPlugin']>>[0];
 
@@ -127,6 +130,12 @@ export class PaneSlot extends SingletonAction {
     if (!ev.action.isKey()) return;
     this.keys.set(ev.action.id, ev.action);
     const coords = 'coordinates' in ev.payload ? ev.payload.coordinates : undefined;
+    // Keys come and go with the profile and the page: logged, so a key that is not on the deck
+    // (and so cannot be pressed) can be told from a press that never arrived (0.3.10).
+    log(
+      `appear slot=${shortId(ev.action.id)}${coords ? ` at col=${coords.column} row=${coords.row}` : ''} (${this.keys.size} pane key${this.keys.size === 1 ? '' : 's'} on the deck)`,
+    );
+    presence.paneKeys = this.keys.size;
     // The SDK does not expose the current page, so only the key number is shown.
     if (coords) {
       const n = keyNumber(coords, ev.action.device.size.columns);
@@ -154,6 +163,14 @@ export class PaneSlot extends SingletonAction {
     this.views.delete(ev.action.id);
     this.numbers.delete(ev.action.id);
     this.indexes.delete(ev.action.id);
+    this.hints.delete(ev.action.id);
+    log(
+      `disappear slot=${shortId(ev.action.id)} (${this.keys.size} pane key${this.keys.size === 1 ? '' : 's'} left)`,
+    );
+    // Every pane key gone at once (the profile switched away, e.g. the Stream Deck window opened):
+    // the Attention keys say so for a while, see presence.ts.
+    if (this.keys.size === 0) presence.paneKeysGoneAt = Date.now();
+    presence.paneKeys = this.keys.size;
   }
 
   override onKeyDown(ev: KeyDownEvent): void {
@@ -164,13 +181,12 @@ export class PaneSlot extends SingletonAction {
   override async onKeyUp(ev: KeyUpEvent): Promise<void> {
     // A release with no press before it (the host dropped the keyDown, or the key appeared under a
     // held key) is not a press; it is logged so a silent key can be told from an unpressed one.
-    if (!this.gestures.held(ev.action.id)) {
-      log(`keyUp without keyDown slot=${shortId(ev.action.id)}`);
-      return;
-    }
-    // A hold that already fired ends here (not also a tap).
-    if (!this.gestures.keyUp(ev.action.id)) return;
     const id = ev.action.id;
+    // A release with no press before it: the host dropped the keyDown (seen on the device: a pane
+    // key gave keyUp only). It is taken as a tap, and logged: a hold's release is told apart because
+    // the hold fired (`held` stays true until the release).
+    if (!this.gestures.held(id)) log(`keyUp without keyDown slot=${shortId(id)}: taken as a tap`);
+    else if (!this.gestures.keyUp(id)) return; // the hold already acted while the key was down
     const c = await this.controller();
     // With the Orca panel open for mapping a tap selects the key there (its details open).
     const key = this.panel.selecting() ? this.keyOfSlot(id) : null;
@@ -194,8 +210,13 @@ export class PaneSlot extends SingletonAction {
     log(
       `press slot=${shortId(id)} -> ${r} ${Date.now() - t0}ms${host ? ` (${host === 'local' ? 'local' : host.split(':')[0]})` : ''}`,
     );
-    // A key with no pane (empty, or Orca off) does nothing: it says so with the alert, not in silence.
-    if (r === 'failed' || r === 'unmapped') await ev.action.showAlert();
+    if (r === 'failed') await ev.action.showAlert();
+    // A key with no pane (empty, or Orca off) does nothing: it says why for a moment, then the alert.
+    if (r === 'unmapped') {
+      this.hints.set(id, { text: UNASSIGNED, until: Date.now() + HINT_MS });
+      await this.repaint();
+      await ev.action.showAlert();
+    }
     void this.refresh();
   }
 

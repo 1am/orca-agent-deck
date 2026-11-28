@@ -109,7 +109,7 @@ it('shows agent and host badges, link-broken marker; only the working icon spins
   // A key with no pane says 「空き」 in dim ink (0.3.10: it was blank, and a press on it does nothing).
   const empty = renderKey({ ...m, agent: null, state: 'unmapped', label: '' });
   expect(empty).toContain('>空き</text>');
-  expect(empty).toContain('fill="#a7adb6"');
+  expect(empty).toMatch(/font-size="24"[^>]*fill="#c9ced6">空き<\/text>/); // dim, but readable on the deck
   expect(renderKey(m)).not.toContain('空き'); // a mapped key never says it
   expect(svg).toContain('devbox');
   expect(renderKey(m, { spin: 1 })).toContain('rotate(45 20 20)');

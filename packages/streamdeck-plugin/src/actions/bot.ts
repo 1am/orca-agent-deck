@@ -69,20 +69,46 @@ export function botCache(source?: () => Promise<BotFetchOutcome>): BotCache {
 /** What a press does about the Bot's Home Chat (`showBotChat`); absent: a press only raises Orca. */
 export type BotChatShower = (matchName: string) => Promise<BotChatShow>;
 
-/** How long a key says its Bot's chat is not open (`NOT_OPEN_MS`, Stream Deck shows the image). */
-export const NOT_OPEN_MS = 1500;
+/** How long a key shows what a press did (`NOT_OPEN_MS`, Stream Deck shows the image). */
+export const NOT_OPEN_MS = 2500;
+const MARK_MS = NOT_OPEN_MS;
 
 /**
- * The key's own image with「開いていません」over its middle, for a press that found no open chat.
+ * The key's own image with one or two short lines over its middle, for a press that did less than
+ * switch to the chat: what happened (`lines[0]`) and, where useful, why (`lines[1]`).
  */
-export function renderBotNotOpen(view: BotView, picture: KeyPicture = null): string {
+export function renderBotMark(
+  view: BotView,
+  picture: KeyPicture = null,
+  lines: [string] | [string, string] = ['開いていません'],
+): string {
   const svg = renderBotKey(view, { size: 144, picture });
-  return svg.replace(
-    '</svg>',
-    '<rect x="10" y="52" width="124" height="34" rx="9" fill="#1c1b22" opacity=".94"/>' +
-      '<text x="72" y="75" font-size="16" fill="#ffffff" text-anchor="middle">開いていません</text></svg>',
-  );
+  const [first, second] = lines;
+  const strip =
+    (second
+      ? '<rect x="8" y="46" width="128" height="48" rx="9" fill="#1c1b22" opacity=".94"/>'
+      : '') +
+    `<rect x="8" y="${second ? 46 : 52}" width="128" height="${second ? 48 : 34}" rx="9" fill="#1c1b22" opacity=".94"/>` +
+    `<text x="72" y="${second ? 66 : 75}" font-size="${second ? 15 : 16}" fill="#ffffff" text-anchor="middle">${first}</text>` +
+    (second
+      ? `<text x="72" y="84" font-size="11" fill="#c9ced6" text-anchor="middle">${second}</text>`
+      : '');
+  return svg.replace('</svg>', strip + '</svg>');
 }
+
+/** What a press says on the key for each outcome (0.3.10: never silent, and not an OK mark when the chat may not be in view). */
+export const BOT_PRESS_MARK = {
+  /** Orca accepted selecting the open Home Chat's tab; whether the window shows it cannot be read (0.3.9). */
+  activated: ['Chat を選択', '別の作業場所なら前だけ'] as [string, string],
+  'not-open': ['開いていません', 'Orca を前に出しました'] as [string, string],
+  'no-chat': ['Home Chat がありません', 'Orca を前に出しました'] as [string, string],
+  /** The Bot was renamed: no Bot of that name. */
+  missing: ['Bot が見つからない'] as [string],
+  /** Nothing could be read: Orca came forward, that is all the key did. */
+  raised: ['Orca を前に出しました'] as [string],
+  /** Orca refused to select the tab (the alert as well). */
+  failed: ['Chat を選べませんでした', 'Orca を前に出しました'] as [string, string],
+};
 
 /**
  * One Bot key. A press brings Orca forward and, when the Bot's Home Chat tab is already open, asks
@@ -236,17 +262,18 @@ export class BotKey extends InfoKey<BotView> {
     await botCache().refresh(true);
     const outcome = await this.showChat(bot);
     await raised;
+    const mark = BOT_PRESS_MARK[outcome === 'activated' ? 'activated' : (outcome ?? 'raised')];
     log(`press Bot key=${shortId(id)} bot=${bot} -> ${outcome ?? 'raised only'}`);
-    // Said only for what the runtime stated (no chat session, no open tab); an unreadable runtime
-    // says nothing and the key looks as before.
-    if (outcome === 'not-open' || outcome === 'no-chat')
-      await this.flash(
-        id,
-        renderBotNotOpen(this.view(id), this.pictures.get(id) ?? null),
-        NOT_OPEN_MS,
-      );
-    // A failed tab activation is a failure (the key shows the alert); nothing to select is not.
-    return outcome === 'failed' ? 'failed' : 'ok';
+    // The key says what the press did, in a word or two. Orca refusing the tab selection is the one
+    // failure (the alert); a chat that is not open, a Bot that is gone, or a selection Orca took but
+    // may not show is not a success either: the mark, no OK mark.
+    await this.flash(
+      id,
+      renderBotMark(this.view(id), this.pictures.get(id) ?? null, mark),
+      MARK_MS,
+    );
+    if (outcome === 'failed') return 'failed';
+    return outcome === undefined ? 'ok' : 'nothing';
   }
 
   private async showChat(bot: BotKeyId): Promise<BotChatShow | undefined> {

@@ -471,7 +471,7 @@ export class DeckController {
       const cleared = this.store.reconcile(keep);
       for (const c of cleared)
         this.diag?.(`slot ${short(c)} freed: pane ${short(held.get(c) ?? 'unknown')} gone`);
-      this.autofill(slots);
+      this.noteEmpty(slots, this.autofill(slots));
       for (const x of slots) {
         const now = this.store.get(x)?.pane?.paneKey;
         if (now && now !== before.get(x))
@@ -983,7 +983,23 @@ export class DeckController {
     }
   }
 
-  private autofill(slots: string[]): void {
+  private emptyNote: string | null = null;
+
+  /**
+   * Keys that stayed empty although they take auto-fill, and why: logged when the reason changes
+   * (0.3.10: five keys on the deck, two with a pane, and nothing said why the other three stayed blank).
+   */
+  private noteEmpty(slots: string[], r: { free: number; empty: string[] }): void {
+    const note =
+      r.empty.length === 0 || r.free > 0
+        ? null // nothing empty, or a pane just appeared: the next refresh fills them
+        : `autofill: ${r.empty.length} key${r.empty.length === 1 ? '' : 's'} stay${r.empty.length === 1 ? 's' : ''} empty (${r.empty.map(short).join(' ')}): no agent pane is free (${this.snapshot.panes.length} panes listed, ${this.store.mappedCount()} on keys, ${this.released.size} taken off a key by you)`;
+    if (note && note !== this.emptyNote) this.diag?.(note);
+    this.emptyNote = note;
+  }
+
+  /** Fills empty automatic keys; says which stayed empty and how many panes were free for them. */
+  private autofill(slots: string[]): { free: number; empty: string[] } {
     if (!this.autofillOn) {
       // Off: a pane an earlier version auto-filled must not linger on its key.
       for (const s of slots) {
@@ -995,7 +1011,7 @@ export class DeckController {
           this.store.remove(s);
         }
       }
-      return;
+      return { free: 0, empty: [] };
     }
     const taken = this.store.mappedPaneKeys();
     const free = this.snapshot.panes
@@ -1003,13 +1019,18 @@ export class DeckController {
         (p) => p.agentType && !p.orphaned && !taken.has(p.paneKey) && !this.released.has(p.paneKey),
       )
       .sort((a, b) => a.paneKey.localeCompare(b.paneKey));
+    const empty: string[] = [];
     for (const s of slots) {
       const cur = this.store.get(s);
       if (cur?.pane || cur?.mode === 'pinned') continue;
       const p = free.shift();
-      if (!p) break;
+      if (!p) {
+        empty.push(s);
+        continue;
+      }
       this.store.set(s, { ...cur, mode: 'auto', pane: bindingOf(p) });
     }
+    return { free: free.length, empty };
   }
 
   private view(slot: string): SlotView {

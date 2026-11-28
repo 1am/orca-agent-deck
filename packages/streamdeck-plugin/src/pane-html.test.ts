@@ -121,9 +121,9 @@ describe('the Pane slot inspector', () => {
 
   it('says what a press does, in one line below the list (0.3.10)', () => {
     const press = /<div class="press">([^<]*)<\/div>/.exec(html)![1]!.replace(/\s+/g, ' ');
-    expect(press).toContain('押すと Orca を前に出し');
-    expect(press).toContain('長押しは Orca の panel');
-    expect(press).toContain('空きのキーは × だけ');
+    expect(press).toContain('押すと Orca を前に出し、pane を選びます');
+    expect(press).toContain('長押しは panel');
+    expect(press).toContain('空きキーは「割り当てなし」×');
     // One line of 10 px text: the page stays within 200 px, so no caption above the list any more.
     expect(/\.press,\s*#hint\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
     expect(html).not.toContain('<label for="pane">');

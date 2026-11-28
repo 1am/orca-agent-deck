@@ -65,11 +65,14 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
     this.keys.set(ev.action.id, ev.action);
+    // Keys come and go with the profile and the page: logged (0.3.10).
+    log(`appear ${this.kind} key=${shortId(ev.action.id)} (${this.keys.size} on the deck)`);
     await ev.action.setTitle('');
     await this.repaint();
   }
 
   override onWillDisappear(ev: WillDisappearEvent): void {
+    log(`disappear ${this.kind} key=${shortId(ev.action.id)} (${this.keys.size - 1} left)`);
     this.keys.delete(ev.action.id);
     this.sent.delete(ev.action.id);
     this.marks.delete(ev.action.id);

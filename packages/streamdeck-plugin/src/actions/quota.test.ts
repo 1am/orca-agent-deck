@@ -398,10 +398,10 @@ describe('quota key', () => {
     const exec = vi.fn(async () => accountList());
     const { QuotaKey, accountListSource } = await load();
     const { default: sd } = await import('@elgato/streamdeck');
-    vi.mocked(sd.logger.info).mockClear();
     const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
     await key.onWillAppear(ev('K1').event);
     expect(exec).toHaveBeenCalledTimes(1);
+    vi.mocked(sd.logger.info).mockClear(); // the appear line is not the press's
     const e = ev('K1');
     const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
     await key.onKeyDown(e.event);

@@ -520,7 +520,7 @@ export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
   // dead one, and a press on it does nothing but show the alert (0.3.10).
   const empty = m.state === 'unmapped' && lines.length === 0;
   const name = empty
-    ? text(MX, 72, 20, '空き', { ink: DIM, weight: 600 })
+    ? text(MX, 70, 24, '空き', { ink: '#c9ced6', weight: 600 })
     : lines
         .map((l, i) =>
           text(MX, (first + i * pitch).toFixed(1), fs, l, {

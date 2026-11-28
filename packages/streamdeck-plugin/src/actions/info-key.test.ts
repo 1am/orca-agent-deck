@@ -130,6 +130,7 @@ describe('the Attention key with nothing waiting', () => {
     // The key is on the deck (its image was drawn once); only the mark may be sent for a press.
     await a.onWillAppear({ action: k, payload: {} } as never);
     k.setImage.mockClear();
+    log.info.mockClear(); // the appear line is not the press's
     await a.onKeyDown({ action: k } as never);
     expect(k.showAlert).not.toHaveBeenCalled();
     expect(k.showOk).not.toHaveBeenCalled();
@@ -162,5 +163,58 @@ describe('InfoKey.base', () => {
     const { BotKey } = await import('./bot.ts');
     for (const K of [StatusKey, AttentionKey, QuotaKey, BotKey])
       expect(Object.getPrototypeOf(K.prototype)).toBe(InfoKey.prototype);
+  });
+});
+
+describe('the Attention key says when the Pane keys are not in view (0.3.10)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    log.info.mockClear();
+  });
+
+  const attention = () =>
+    new AttentionKey(
+      async () =>
+        ({
+          pressAttention: async () => 'unmapped',
+          refresh: async () => {},
+          overview: () => ({ mode: 'live' }),
+        }) as never,
+    );
+
+  it('no Pane key disappeared: the key is as before', async () => {
+    const { presence } = await import('../presence.ts');
+    presence.paneKeys = 0;
+    presence.paneKeysGoneAt = 0;
+    const svg = ((await attention()) as never as { draw(id: string, m: unknown): string }).draw(
+      'K1',
+      { tone: 'unmapped', value: '0', caption: '待ちなし' },
+    );
+    expect(svg).not.toContain('Pane キー不在');
+  });
+
+  it('every Pane key gone less than a minute ago: a note over the top of the key, for a minute', async () => {
+    const { presence, paneKeysNotInView, PANE_KEYS_GONE_MS } = await import('../presence.ts');
+    presence.paneKeys = 0;
+    presence.paneKeysGoneAt = Date.now();
+    expect(paneKeysNotInView()).toBe(true);
+    const key = attention() as never as { draw(id: string, m: unknown): string };
+    const svg = key.draw('K1', { tone: 'unmapped', value: '0', caption: '待ちなし' });
+    expect(svg).toContain('Pane キー不在');
+    expect(svg).toContain('待ちなし'); // the count stays readable below the note
+    expect(svg.match(/<svg /g)).toHaveLength(1);
+    vi.advanceTimersByTime(PANE_KEYS_GONE_MS + 1);
+    expect(paneKeysNotInView()).toBe(false);
+    expect(key.draw('K1', { tone: 'unmapped', value: '0', caption: '待ちなし' })).not.toContain(
+      'Pane キー不在',
+    );
+  });
+
+  it('a Pane key in view: no note, whatever went before', async () => {
+    const { presence, paneKeysNotInView } = await import('../presence.ts');
+    presence.paneKeys = 2;
+    presence.paneKeysGoneAt = Date.now();
+    expect(paneKeysNotInView()).toBe(false);
   });
 });

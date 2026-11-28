@@ -1326,3 +1326,40 @@ it('a refresh that hangs gives up at its deadline: keys keep their last view, th
   expect((d as unknown as { snapshot: Snapshot }).snapshot.panes).toHaveLength(1);
   expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
 });
+
+it('says why empty keys stay empty: no agent pane free (0.3.10)', async () => {
+  // Five keys on the deck, two agent panes in Orca: three keys stay blank, and the log says why.
+  const snap: Snapshot = {
+    panes: [pane('a:1'), pane('b:1'), pane('shell:1', { agentType: null })],
+    statuses: [],
+    omittedHostIds: [],
+  };
+  const lines: string[] = [];
+  const d = new DeckController(
+    fake(snap).a,
+    new MappingStore(new MemoryStorage(), Date.now, undefined, 0),
+  );
+  d.diag = (m) => lines.push(m);
+  await d.refresh(['s1', 's2', 's3', 's4', 's5']);
+  const notes = lines.filter((l) => l.startsWith('autofill:'));
+  expect(notes).toHaveLength(1); // once, not on every refresh
+  expect(notes[0]).toMatch(
+    /^autofill: 3 keys stay empty \(s3 s4 s5\): no agent pane is free \(3 panes listed, 2 on keys, 0 taken off a key by you\)$/,
+  );
+  await d.refresh(['s1', 's2', 's3', 's4', 's5']);
+  expect(lines.filter((l) => l.startsWith('autofill:'))).toHaveLength(1);
+  // A pane appears: it is filled and the note is not repeated in the next round.
+  snap.panes.push(pane('c:1'));
+  await d.refresh(['s1', 's2', 's3', 's4', 's5']);
+  expect(lines.some((l) => l.includes('auto-filled with c:1'))).toBe(true);
+});
+
+it('keys with no pane and a Pane key press: the reason and the alert (0.3.10)', async () => {
+  // (The controller part: press on an empty slot answers unmapped.)
+  const snap: Snapshot = { panes: [], statuses: [], omittedHostIds: [] };
+  const d = new DeckController(
+    fake(snap).a,
+    new MappingStore(new MemoryStorage(), Date.now, undefined, 0),
+  );
+  expect(await d.press('s9')).toBe('unmapped');
+});

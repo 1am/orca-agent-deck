@@ -20,6 +20,7 @@ import { AttentionKey } from './actions/attention.ts';
 import { QuotaKey, accountListSource } from './actions/quota.ts';
 import { BotKey, botReadSource } from './actions/bot.ts';
 import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
+import { log, shortId } from './log.ts';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
 type Slots = Record<string, SlotSettings>;
@@ -262,6 +263,16 @@ await streamDeck.connect();
 const host = currentHost();
 streamDeck.logger.info(
   `host: ${host.host} (${host.basis}), app ${host.version}, os ${host.os}, node ${process.version}`,
+);
+// Devices come and go (unplugged, asleep, Stream Deck Mobile): logged, so a key that is not on a
+// connected deck can be told from a press that never arrived (0.3.10).
+streamDeck.devices.onDeviceDidConnect((ev) =>
+  log(
+    `device connected id=${shortId(ev.device.id)} type=${ev.device.type} ${ev.device.size.columns}x${ev.device.size.rows}`,
+  ),
+);
+streamDeck.devices.onDeviceDidDisconnect((ev) =>
+  log(`device disconnected id=${shortId(ev.device.id)} type=${ev.device.type}`),
 );
 void startBridge();
 process.once('SIGTERM', () => void stopBridge());

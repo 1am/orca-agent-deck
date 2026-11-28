@@ -111,18 +111,31 @@ describe('a pane key answers a press on the key and in the log (0.3.10)', () => 
     expect(showAlert).toHaveBeenCalledTimes(1);
   });
 
+  it('a key with no pane also says why on the key: 「割り当てなし」for the hint time, then its own image', async () => {
+    const { slot, tap } = make('unmapped');
+    await tap();
+    expect(
+      (slot as never as { hints: Map<string, { text: string }> }).hints.get(
+        '5D2027AB-1234-4abc-9def-0123456789ab',
+      )?.text,
+    ).toBe('割り当てなし');
+  });
+
   it('a focused press shows nothing over the key', async () => {
     const { tap, showAlert } = make('focused');
     await tap();
     expect(showAlert).not.toHaveBeenCalled();
   });
 
-  it('a keyUp with no keyDown before it is logged and is not a press', async () => {
-    const { c, slot, a, showAlert } = make('focused');
+  it('a keyUp with no keyDown before it is taken as a tap and logged as such (0.3.10: the host dropped the keyDown)', async () => {
+    const { c, slot, a, showAlert } = make('unmapped');
     await slot.onKeyUp(a);
-    expect(c.press).not.toHaveBeenCalled();
-    expect(showAlert).not.toHaveBeenCalled();
-    expect(lines()).toEqual(['keyUp without keyDown slot=5D2027']);
+    expect(c.press).toHaveBeenCalledOnce();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(lines()).toHaveLength(3);
+    expect(lines()[0]).toBe('keyUp without keyDown slot=5D2027: taken as a tap');
+    expect(lines()[1]).toBe('press slot=5D2027');
+    expect(lines()[2]).toMatch(/^press slot=5D2027 -> unmapped \d+ms$/);
   });
 
   it('a keyUp after a hold fired is not "without keyDown" and not a press', async () => {
