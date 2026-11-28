@@ -167,7 +167,7 @@ export function createBridge({
           return;
         }
         // Every message of B carries its bridge major; another one means one of the two plugins is outdated. Only
-        // after B proved it knows the token: anything else on the port can say anything, and is ignored below.
+        // after B proved it knows the token: anything else on the socket can say anything, and is ignored below.
         if (proven && msg && typeof msg === 'object' && msg.v !== PROTOCOL_VERSION) {
           versionNote = `B speaks bridge ${String(msg.v)}, this plugin ${PROTOCOL_VERSION}`;
           onChange();
@@ -223,7 +223,7 @@ export function createBridge({
         schedule();
       },
     });
-    // An older Stream Deck plugin never sends a challenge; anything else on the port may say nothing.
+    // An older Stream Deck plugin never sends a challenge; anything else on the socket may say nothing.
     const deadline = setTimeout(() => {
       if (proven) return;
       log(

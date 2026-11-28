@@ -1,6 +1,6 @@
 # Architecture: how Orca and the Stream Deck talk
 
-As built, November 2026 (Orca 1.4.248, Elgato Stream Deck app). This page describes what runs today, with timings from a field log of several hours (2026-11-06, incl. sleep/wake and Orca reconnecting to its servers). Upstream limits are in `docs/known-issues.md`.
+As built for 0.4.0, November 2026 (Orca 1.4.248, Elgato Stream Deck app and OpenDeck). This page describes what runs today, with timings from a field log of several hours (2026-11-06, incl. sleep/wake and Orca reconnecting to its servers). Upstream limits are in `docs/known-issues.md`.
 
 ## Components
 
@@ -33,14 +33,14 @@ flowchart LR
       end
       SDK -- "spawns, restarts" --> B
     end
-    DISC[("~/.orca-deck/bridge.json<br/>port + token, 0600")]
+    DISC[("~/.orca-deck/bridge.json<br/>socket path + token, 0600")]
     RT[("orca-runtime.json<br/>socket path + token, 0600")]
   end
   ENV["Paired Orca server<br/>(remote runtime)"]
   SSH["SSH hosts"]
   DEV["Stream Deck MK.2 (USB)"]
 
-  A -- "ws, HMAC handshake<br/>agentStatus" --> BS
+  A -- "one JSON line per message,<br/>HMAC handshake, agentStatus" --> BS
   A -. "reads" .-> DISC
   BS -. "writes on start" .-> DISC
   BS --> FEED --> BA
@@ -189,6 +189,7 @@ sequenceDiagram
   participant O as Orca
   participant A as Plugin A worker
   B->>B: listen ~/.orca-deck/bridge.sock (0600; named pipe on Windows)
+  Note over B: Windows: an older B still holds the pipe (EADDRINUSE): retry every 500 ms for up to 10 s
   B->>D: {v, socket, token, pid} mode 0600
   O->>A: start worker on the first event
   A->>D: read socket + token (private file only)
@@ -208,3 +209,68 @@ sequenceDiagram
 ```
 
 Both Stream Deck apps swap freely: the SDK reports no closed host socket, so B polls its parent pid (`watchHost`, `packages/streamdeck-plugin/src/host-watch.ts`) and exits when the host is gone, instead of staying as an orphan on the bridge socket. A newer B just overwrites `bridge.json`; the older one, once it exits, leaves that file alone (`BridgeServer.stop` checks pid and token).
+
+### The socket in practice
+
+Measured with a stand-alone soak of the transport before it shipped (macOS 15.1.1 in the Elgato app 7.6.1, 2026-11-15; Windows 10 19045 in the Elgato app 7.6.1 and OpenDeck, 2026-11-22/23):
+
+- Orca did not stop or restart the plugin worker during idle windows of 300 s and 720 s while the socket was open: the idle stop after about 10 minutes without events did not show up in those runs. B does not depend on either: it treats a stopped worker as asleep and A reconnects on its next start.
+- A unix socket or pipe listener survives machine sleep; A reconnects only when B was restarted.
+- On Windows a new B that takes over from an older one sees `EADDRINUSE` 4 or 5 times about 500 ms apart while the older B exits; A is connected again 0.5 to 1.2 s later. On macOS and Linux the newer B removes the stale socket file and listens at once.
+- B runs on the Node 20 bundled with the Elgato app and on the system Node in OpenDeck (v26 seen); the transport uses only `node:net`, so both behave the same.
+
+## Module map
+
+Plugin B and the shared packages:
+
+| Package / file | What it holds |
+|---|---|
+| `packages/core/src/deck.ts` | `DeckController`: refresh, press, hold, assign and unmap, health, the Setup list. Wires the modules below |
+| `packages/core/src/reconciler.ts` | `Reconciler`: keeps each key's binding to its pane across pane handle changes and Orca restarts |
+| `packages/core/src/overview.ts` | the Status and Attention key model: health mode, which panes are urgent, "ended badly" |
+| `packages/core/src/picker.ts` | the rows of the Orca panel's key picker (`PaneRow`, pane names, at most 200) |
+| `packages/core/src/deck-types.ts` | the types the deck hands to the keys (`SlotView`, `AssignResult`, `PressResult`) |
+| `packages/core/src/shell-activity.ts` | working / idle for panes without an agent, from Orca's terminal activity |
+| `packages/core/src/render.ts`, `render-art.ts`, `layout.ts` | SVG for each key: state, text layout, the drawn art |
+| `packages/core/src/mapping.ts`, `registry.ts` | the key to pane mapping and its retention |
+| `packages/adapter-runtime` | the Orca runtime socket client and `makeRuntimeExec` (CLI-shaped answers from the socket) |
+| `packages/adapter-cli` | `CliAdapter`: parses Orca's JSON, the `orca` binary lookup and the CLI fallback |
+| `packages/adapter-bridge/src/server.ts` | `BridgeServer`: listens on the socket, the handshake on B's side, one A at a time |
+| `packages/adapter-bridge/src/bridged-adapter.ts` | `BridgedAdapter` and `BridgeStatusFeed`: merges A's pushes into the polled snapshot |
+| `packages/adapter-bridge/src/protocol.ts` | the zod schemas of every bridge message |
+| `packages/adapter-bridge/src/wire.ts`, `handshake.ts`, `paths.ts`, `version.ts` | shared with A (no zod, no `ws`, only Node built-ins): line framing and the size cap, socket path and pipe name, the HMACs, the data dir, the protocol version |
+| `packages/streamdeck-plugin/src/plugin.ts` | wires the stack, the bridge messages to the deck, the host watch |
+| `packages/streamdeck-plugin/src/actions/` | the Stream Deck actions: `pane-slot.ts` (Pane keys), `status.ts`, `attention.ts`, on the shared `info-key.ts` and `key-canvas.ts` (which keys are visible, drawing only what changed), `pi.ts` (the inspector) |
+| `packages/window-raiser` | brings the Orca window to the front |
+| `packages/fake-orca` | the simulated Orca (runtime socket, CLI shim, bridge peer) and the replay runner, test only |
+
+Plugin A lives in `orca-plugin/src/` and is bundled with Rollup into the committed `orca-plugin/main.mjs`, the file Orca loads:
+
+| File | What it holds |
+|---|---|
+| `main.mjs` | the worker's entry: Orca events, commands, the shortcut and the status bar button |
+| `bridge.mjs` | the connection to B: discovery, connect, handshake, backoff, following a newer B |
+| `panel-api.mjs` | what the Orca panel calls: the deck, assign and unmap, open and hide |
+| `status-bar.mjs` | the status bar text, tone and icon |
+| `recorder.mjs` | records bridge traffic for replay scenarios (only on demand) |
+| `version.mjs` | A's version, checked against the manifest |
+
+`pnpm orca:build` writes the bundle, `pnpm orca:watch` rebuilds it on change, and `pnpm orca:check` fails when the committed bundle is not what the sources build (`make package` and the release checks run it). Never edit `orca-plugin/main.mjs` by hand.
+
+## Timings
+
+| What | Value | Where |
+|---|---|---|
+| Pane key refresh | every 2 s and on every push; gives up after 10 s | `pane-slot.ts`, `deck.ts` |
+| Status and Attention keys | every 1 s, riding on a refresh of the last 1.5 s | `info-key.ts`, `deck.ts` |
+| Focused pane from the snapshot | used while at most 300 ms old | `deck.ts` |
+| Paired servers | CLI reads refreshed in the background every 5 s; 5 s timeout per CLI call | `adapter-runtime/src/exec.ts`, `adapter-cli` |
+| CLI fallback | a full read at most every 4 s (4 spawns) when the runtime socket is unusable | `adapter-cli` |
+| A's handshake | 5 s from connect to a verified proof | `orca-plugin/src/bridge.mjs` |
+| B's handshake | 2 s from accept to `hello` | `server.ts` |
+| A reconnect | backoff 1 s doubling to 30 s; re-reads `bridge.json` every 5 s while connected | `orca-plugin/src/bridge.mjs` |
+| Pipe busy on Windows | retried every 500 ms for up to 10 s | `server.ts` |
+| Host gone | B checks its parent pid every 2 s | `host-watch.ts` |
+| Orca plugin outdated | the Setup list says so for 90 s after an old A was refused | `streamdeck-plugin/src/bridge.ts` |
+| Panel toggle | waits up to 1 s for the panel to say it is in view | `orca-plugin/src/main.mjs` |
+| Worker idle stop | about 10 min without events (Orca's) | Orca |

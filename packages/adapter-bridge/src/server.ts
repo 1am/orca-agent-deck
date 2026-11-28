@@ -224,7 +224,7 @@ export class BridgeServer {
         if (e instanceof UnsupportedVersionError) {
           this.opts.log?.(`unsupported protocol version from A: ${String(e.received)}`);
           // Reported like an A from before the handshake (the Setup doctor says to update), but only when the peer
-          // proved it holds the token: any local process can open this port and say anything.
+          // proved it holds the token: any local process can open this socket and say anything.
           if (proven || this.provesToken(data, nonce)) this.outdatedPeerAt = Date.now();
           this.drop(ws, 'unsupported protocol version');
         } else if (!authed) {
