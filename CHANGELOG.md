@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.10] - 2026-11-29
+
+A press on a key is now seen to arrive. The report「STREAM DECK は表示だけでボタンが効いていない」had four causes stacked: the Status and AI の残り keys read again but showed nothing and logged nothing, a Bot key only brought Orca forward (nothing to see when it is already in front), an Attention key with nothing waiting did nothing, and a Pane key with no pane did nothing either.
+
+### Fixed
+
+- **Status and AI の残り keys (Claude・Codex・Grok): a press is answered.** The key still reads again now; it now ends with Stream Deck's OK mark, or the alert when the read failed, and the press is written to the plugin log (`press Status key=ab6415 -> ok 12ms`). 0.3.6–0.3.9 showed nothing on the key and left no log line.
+- **Attention key with nothing waiting:** a press shows a green「OK」over「待ちなし」for a moment (no alert: nothing waiting is not a failure) and is logged as `nothing`. With panes waiting it focuses the next one as before, then the OK mark.
+- **Bot keys:** a press ends with the OK mark (the alert only when Orca refused to select the open Home Chat). The log says what the press did (`activated`, `not-open`, `no-chat` or `raised only`). What a press does is unchanged (0.3.9).
+- **Pane key with no pane (「空き」):** the key shows the alert instead of doing nothing in silence, and the log says `press slot=… -> unmapped`. The key image now says「空き」in dim ink where a pane's name would be, so an empty key is told from a dead one. A key whose pane cannot be focused still shows the alert as before.
+- **Plugin log:** every press is logged before and after, for all five keys. A key released with no press before it is logged as `keyUp without keyDown slot=…` (a sign that the key down never reached the plugin). The line about a freed slot names the pane the slot showed instead of `pane undefined` (0.3.6–0.3.9, for every key that left the deck with a profile switch). Every id in a log line is cut to its first 6 characters; e-mail addresses and tokens were never logged and are not now.
+- **Changelog:** the 0.3.8 heading was overwritten by 0.3.9 and 0.3.8's note (which said a press switches Orca to the Bot's chat, unconditionally) was left under 0.3.9. Both are set right below; the 0.3.9 correction stands.
+
+### Changed
+
+- **Every inspector says what a press does, in one line (「押すと …」):** Pane「押すと Orca を前に出し、この pane を選びます。長押しは Orca の panel。空きのキーは × だけ。」, Status「押すと今すぐ読み直します (Check again と同じ)。」, AI の残り「キーを押すと数字を読み直します (OK の印)。…」, Bot keeps its 0.3.9 sentence as its own line. The Pane inspector drops the「Pane」caption above its list and sets its hint to 10 px to stay within 200 px (185 / 199 px at 260 px wide, 0.3.9: 173 / 194); Bot 197 px, Status 199 px with two checks (0.3.9: 183). The AI の残り inspector was 451 px before and is 436 px now (it has never fit one pane).
+
+Not checked on the device: the OK and alert marks, the「空き」label and the inspector heights are from headless Chrome and the SDK's documented behaviour, not from a Stream Deck in hand.
+
 ## [0.3.9] - 2026-11-28
 
 ### Fixed
@@ -13,9 +32,11 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - **Bot key picture:** a path that could not be read is read again when the key's settings come again (the inspector opened, the path sent again), so a file that appeared or was fixed is found without restarting the plugin; a picture that was read is kept as before. Two quick path changes can no longer leave the older picture on the key.
 
 
+## [0.3.8] - 2026-11-28
+
 ### Added
 
-- **Bot keys: a press switches Orca to the Bot's Home Chat when that chat's tab is already open.** The key reads the Bot and its tabs over the runtime socket and selects the tab of the Bot's chat (`session.tabs.activate`, Orca's own window only). That changes which tab is looked at and nothing else: nothing is sent to the Bot, no chat is created or replaced, no thread is marked seen, and `bots.chat.open`, `agentSession.reveal` and the `orca://bot` link are never called. When the chat's tab is not open, the Bot has no chat, the runtime cannot be read or the switch fails, Orca is only brought forward as before; for「not open」the key says「開いていません」for a moment and then shows its own image again. Orca comes forward either way. The Pane keys are unchanged: they already switch to their pane's tab (and bring Orca forward), so they are the way back from a Bot's chat. The two quota key tests that compared a fixed time with the real clock now run on a fake clock set to that time.
+- **Bot keys: a press asks Orca to select the tab of the Bot's Home Chat when that tab is already open**, and brings Orca forward as before. That changes which tab is looked at and nothing else: nothing is sent to the Bot, no chat is created or replaced, no thread is marked seen, and `bots.chat.open`, `agentSession.reveal` and the `orca://bot` link are never called. When the chat's tab is not open, the Bot has no chat, the runtime cannot be read or the switch fails, Orca is only brought forward. Orca's window follows the selection only while it already shows that Bot's workspace; this release's note said「switches Orca to the Bot's Home Chat」without that condition, which 0.3.9 corrected (see there). The Pane keys are unchanged. The two quota key tests that compared a fixed time with the real clock now run on a fake clock set to that time.
 
 ## [0.3.7] - 2026-11-28
 
