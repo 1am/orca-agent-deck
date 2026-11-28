@@ -12,7 +12,7 @@ function documented(heading: string): string[] {
 }
 
 function types(schema: { options: readonly unknown[] }): string[] {
-  // pairResult is an intersection (base object + ok/reason union): the type literal is on the left.
+  // assignResult is an intersection (base object + ok/reason union): the type literal is on the left.
   type Node = { shape?: { type: { value: string } }; _def: { left?: Node } };
   const typeOf = (o: Node): string => (o.shape ? o.shape.type.value : typeOf(o._def.left as Node));
   return (schema.options as Node[]).map(typeOf);

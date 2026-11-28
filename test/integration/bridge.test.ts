@@ -8,6 +8,7 @@ import {
   BridgeServer,
   BridgeStatusFeed,
   BridgedAdapter,
+  PROTOCOL_VERSION,
 } from '../../packages/adapter-bridge/src/index.ts';
 import {
   BridgeSimulator,
@@ -121,14 +122,12 @@ describe('bridge status over the real server', () => {
     advance(s, 500);
     // Pi is absent from worktree ps agents[] in real Orca; model that by not setting an agent in the CLI view
     a.send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'agentStatus',
       paneKey: 'tab-1:leaf-p',
-      workspaceId: 'ws1',
       state: 'waiting',
       outcome: null,
       stateStartedAt: s.now,
-      receivedAt: s.now,
     });
     await until(() => feed.status('tab-1:leaf-p') !== undefined);
     expect(await stateOf('tab-1:leaf-p')).toBe('waiting');
@@ -181,13 +180,11 @@ describe('bridge status over the real server', () => {
   it('ignores unknown states instead of breaking the feed', async () => {
     await a.connect();
     a.send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'agentStatus',
       paneKey: KEY_A,
-      workspaceId: 'w',
       state: 'exploding',
       stateStartedAt: 5,
-      receivedAt: 5,
     });
     advance(s, 10);
     setAgent(s, 'a', 'working');

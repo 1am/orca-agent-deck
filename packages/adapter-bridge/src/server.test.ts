@@ -320,13 +320,11 @@ describe('server handshake', () => {
     await login(c, token);
     await until(() => c.messages.length > 1);
     expect(c.messages[1]).toEqual({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'helloAck',
       deck: { connected: true, devices: [{ model: 'Mobile', keys: 15 }] },
-      minor: 5,
     });
-    // A hello without a minor is a v0.2.x A: minor 0.
-    const info = { orcaVersion: '1.4.245', pluginVersion: '0.1.0', minor: 0 };
+    const info = { orcaVersion: '1.4.245', pluginVersion: '0.1.0' };
     expect(onHello).toHaveBeenCalledWith(info);
     expect(server.connection).toEqual(info);
   });
@@ -444,7 +442,7 @@ describe('server handshake', () => {
     const { port } = await server.start();
     const c = rawClient(port);
     await c.open();
-    c.ws.send(JSON.stringify({ v: 1, type: 'requestSnapshot' }));
+    c.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'requestDeck' }));
     await until(() => c.code() !== 0);
     expect(c.code()).toBe(4001);
   });
@@ -453,7 +451,8 @@ describe('server handshake', () => {
     const { port } = await server.start();
     const c = rawClient(port);
     await c.open();
-    c.ws.send(hello({ v: 2 }));
+    // A 0.3.x Orca plugin speaks bridge 1.
+    c.ws.send(hello({ v: 1 }));
     await until(() => c.code() !== 0);
     expect(c.code()).toBe(4002);
   });
@@ -465,7 +464,7 @@ describe('server handshake', () => {
     await login(c, token);
     await until(() => server.connection !== null);
     c.ws.send('not json');
-    c.ws.send(JSON.stringify({ v: 1, type: 'agentStatus' }));
+    c.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'agentStatus' }));
     await new Promise((r) => setTimeout(r, 50));
     expect(server.connection).not.toBeNull();
   });
@@ -496,19 +495,21 @@ describe('server handshake', () => {
     server.on('message', onMessage);
     const c = rawClient(port);
     await c.open();
-    expect(server.send({ v: 1, type: 'requestSnapshot' })).toBe(false);
+    expect(server.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key: 1 })).toBe(false);
     await login(c, token);
     await until(() => server.connection !== null);
-    c.ws.send(JSON.stringify({ v: 1, type: 'openPanel', requestId: 'r1', panelId: 'deck' }));
+    c.ws.send(
+      JSON.stringify({ v: PROTOCOL_VERSION, type: 'openPanel', requestId: 'r1', panelId: 'deck' }),
+    );
     await until(() => onMessage.mock.calls.length === 1);
     expect(onMessage.mock.calls[0]?.[0]).toMatchObject({
       type: 'openPanel',
       requestId: 'r1',
       panelId: 'deck',
     });
-    expect(server.send({ v: 1, type: 'requestSnapshot' })).toBe(true);
+    expect(server.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key: 1 })).toBe(true);
     await until(() => c.messages.length === 3);
-    expect(c.messages[2]).toEqual({ v: 1, type: 'requestSnapshot' });
+    expect(c.messages[2]).toEqual({ v: PROTOCOL_VERSION, type: 'keyPicked', key: 1 });
   });
 });
 
@@ -576,14 +577,20 @@ describe('challenge-response handshake', () => {
     const impostor = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     impostor.on('connection', (ws) => {
       ws.on('message', (d) => seen.push(String(d)));
-      ws.send(JSON.stringify({ v: 1, type: 'challenge', nonce: 'c'.repeat(32) }));
-      ws.on('message', () => ws.send(JSON.stringify({ v: 1, type: 'proof', mac: 'f'.repeat(64) })));
+      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'challenge', nonce: 'c'.repeat(32) }));
+      ws.on('message', () =>
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'proof', mac: 'f'.repeat(64) })),
+      );
     });
     await new Promise((r) => impostor.once('listening', r));
     const { port } = impostor.address() as { port: number };
-    await writeFile(discoveryPath, JSON.stringify({ v: 1, port, token: 'secret-token', pid: 1 }), {
-      mode: 0o600,
-    });
+    await writeFile(
+      discoveryPath,
+      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 'secret-token', pid: 1 }),
+      {
+        mode: 0o600,
+      },
+    );
     const a = plugin.createBridge({ orcaVersion: 'x', discoveryPath, retryMs: 60_000 });
     await a.ensure();
     await until(() => seen.length > 0);
@@ -608,15 +615,19 @@ describe('challenge-response handshake', () => {
       discoveryPath,
       retryMs: 60_000,
     });
-    await writeFile(discoveryPath, JSON.stringify({ v: 1, port, token: 'secret-token', pid: 1 }), {
-      mode: 0o600,
-    });
+    await writeFile(
+      discoveryPath,
+      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 'secret-token', pid: 1 }),
+      {
+        mode: 0o600,
+      },
+    );
     await a.ensure();
     await until(() => received.length > 0);
     await new Promise((r) => setTimeout(r, 100));
     // Only the HTTP upgrade request came in. The fake never answered, so no token, no hello.
     expect(received.join('')).not.toContain('secret-token');
-    expect(a.send({ v: 1, type: 'agentStatus' })).toBe(false);
+    expect(a.send({ v: PROTOCOL_VERSION, type: 'agentStatus' })).toBe(false);
     a.stop();
     fake.close();
   });
@@ -639,9 +650,13 @@ describe('plugin A against a hostile peer on the bridge port', () => {
   const connectTo = async (srv: import('node:net').Server, handshakeMs = 60_000) => {
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as { port: number }).port;
-    await writeFile(discoveryPath, JSON.stringify({ v: 1, port, token: 't', pid: 1 }), {
-      mode: 0o600,
-    });
+    await writeFile(
+      discoveryPath,
+      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 't', pid: 1 }),
+      {
+        mode: 0o600,
+      },
+    );
     const logs: string[] = [];
     const a = plugin.createBridge({
       orcaVersion: 'x',
@@ -707,6 +722,28 @@ describe('plugin A against a hostile peer on the bridge port', () => {
 });
 
 describe('plugin A client against the real server', () => {
+  it('a proven B of another bridge major (a 0.3.x Stream Deck plugin) makes A say to update', async () => {
+    await server.start();
+    const logs: string[] = [];
+    const a = plugin.createBridge({
+      orcaVersion: '1.4.245',
+      discoveryPath,
+      retryMs: 60_000,
+      log: (m: string) => logs.push(m),
+    });
+    await a.ensure();
+    await until(() => a.status().state === 'connected');
+    // A 0.3.x B sends frames of bridge 1.
+    server.send({ v: 1, type: 'keyPicked', key: 1 } as never);
+    await until(() => a.status().state !== 'connected');
+    const { versionNote } = a.status() as { state: string; versionNote?: string | null };
+    expect(versionNote).toBe(`B speaks bridge 1, this plugin ${PROTOCOL_VERSION}`);
+    expect(logs.join('\n')).toContain('B speaks bridge 1');
+    expect(logs.join('\n')).toContain('update Agent Deck for Orca');
+    expect(plugin.statusBarItem({ ...a.status(), deck: null })?.text).toBe('Update Agent Deck');
+    a.stop();
+  });
+
   it('reads the discovery file, says hello and gets the ack', async () => {
     await server.start();
     const onAck = vi.fn();
@@ -716,7 +753,6 @@ describe('plugin A client against the real server', () => {
     expect(server.connection).toEqual({
       orcaVersion: '1.4.245',
       pluginVersion: plugin.PLUGIN_VERSION,
-      minor: 5,
     });
     expect(onAck).toHaveBeenCalledOnce();
     expect(a.status().deck).toEqual({ connected: true, devices: [{ model: 'Mobile', keys: 15 }] });
@@ -783,7 +819,7 @@ describe('plugin A client against the real server', () => {
     server.on('message', onMessage);
     const big = 'x'.repeat(70_000);
     (a as unknown as { send: (m: object) => void }).send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'openPanel',
       requestId: big,
       panelId: 'deck',
@@ -839,7 +875,12 @@ describe('plugin A activate() and the Show status command', () => {
     server.on('message', (m) => {
       received.push(m);
       if (m.type === 'openPanel')
-        server.send({ v: 1, type: 'openPanelResult', requestId: m.requestId, ok: true });
+        server.send({
+          v: PROTOCOL_VERSION,
+          type: 'openPanelResult',
+          requestId: m.requestId,
+          ok: true,
+        });
     });
     const commands = new Map<string, () => Promise<string | void>>();
     const orca = {
@@ -939,7 +980,13 @@ describe('Open panel when B cannot open it', () => {
     await server.start();
     server.on('message', (m) => {
       if (m.type === 'openPanel')
-        server.send({ v: 1, type: 'openPanelResult', requestId: m.requestId, ok: false, reason });
+        server.send({
+          v: PROTOCOL_VERSION,
+          type: 'openPanelResult',
+          requestId: m.requestId,
+          ok: false,
+          reason,
+        });
     });
     const commands = new Map<string, () => Promise<string | void>>();
     fakeUserDirs();
@@ -970,7 +1017,7 @@ describe('status bar button', () => {
     [{ state: 'connected', deck: { connected: false }, deckConnected: true }, 'Agent Deck'],
     [{ state: 'b-not-running', deck: null }, 'Deck offline'],
     [{ state: 'disconnected', deck: null }, 'Deck offline'],
-    [{ state: 'disconnected', deck: null, versionNote: 'B speaks bridge 2' }, 'Update Agent Deck'],
+    [{ state: 'disconnected', deck: null, versionNote: 'B speaks bridge 1' }, 'Update Agent Deck'],
   ])('%o shows %s', (status, text) => {
     expect(plugin.statusBarItem(status)?.text).toBe(text);
   });
@@ -1039,14 +1086,13 @@ describe('toAgentStatus', () => {
     const m = plugin.toAgentStatus(ev({ mainAgent: null, state: 'waiting' }));
     expect(m).toMatchObject({ state: 'waiting', stateStartedAt: 1000, outcome: null });
   });
-  it('carries the outcome and an empty workspaceId when Orca sent null', () => {
+  it('carries the outcome, and neither the workspace nor the receive time B does not read', () => {
     const m = plugin.toAgentStatus(
-      ev({
-        workspaceId: null,
-        mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: 7 },
-      }),
+      ev({ mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: 7 } }),
     );
-    expect(m).toMatchObject({ outcome: 'failure', workspaceId: '' });
+    expect(m).toMatchObject({ outcome: 'failure' });
+    expect(m).not.toHaveProperty('workspaceId');
+    expect(m).not.toHaveProperty('receivedAt');
   });
   it('forwards the agent type when Orca sends one, and leaves it out otherwise', async () => {
     const { parseFromA } = await import('./protocol.ts');
@@ -1147,7 +1193,7 @@ describe('plugin A end to end through activate()', () => {
     };
   }
 
-  it('forwards agent events to B, replays on requestSnapshot, and wakes with the first event', async () => {
+  it('forwards agent events to B, drops duplicates, and wakes with the first event', async () => {
     const got: Array<Record<string, unknown>> = [];
     const { handlers, run } = await boot();
     server.on('message', (m) => got.push(m as never));
@@ -1157,9 +1203,6 @@ describe('plugin A end to end through activate()', () => {
     await handlers.get('agent.status.changed')!(ev()); // duplicate
     await until(() => got.length === 1);
     expect(got[0]).toMatchObject({ type: 'agentStatus', paneKey: 't1:l1', state: 'working' });
-    server.send({ v: 1, type: 'requestSnapshot' });
-    await until(() => got.length === 2);
-    expect(got[1]).toMatchObject({ type: 'agentStatus', paneKey: 't1:l1' });
     expect(
       handlers.has('workspace.created'),
       'no workspace events: the manifest has no capability',
@@ -1168,7 +1211,7 @@ describe('plugin A end to end through activate()', () => {
 });
 
 describe('panel api: deck taps select keys in the panel', () => {
-  const fakeBridge = (minor: number) => {
+  const fakeBridge = () => {
     const sent: { type: string; on?: boolean }[] = [];
     let state = 'connected';
     return {
@@ -1176,33 +1219,33 @@ describe('panel api: deck taps select keys in the panel', () => {
       down: () => (state = 'disconnected'),
       up: () => (state = 'connected'),
       bridge: {
-        status: () => ({ state, minor, session: 1 }),
+        status: () => ({ state, session: 1 }),
         send: (m: { type: string; on?: boolean }) => (sent.push(m), true),
         ensure: async () => {},
       },
     };
   };
 
-  it('forwards the panel state to a B of minor 3, again after a reconnect, and hands its taps back', () => {
-    const b = fakeBridge(3);
+  it('forwards the panel state to B, again after a reconnect, and hands its taps back', () => {
+    const b = fakeBridge();
     const picked: number[] = [];
     const api = plugin.createPanelApi(b.bridge, { onKeyPicked: (k: number) => picked.push(k) });
     expect(api.select(true)).toEqual({ ok: true });
-    expect(b.sent).toEqual([{ v: 1, type: 'panelSelect', on: true }]);
+    expect(b.sent).toEqual([{ v: PROTOCOL_VERSION, type: 'panelSelect', on: true }]);
     api.onMessage({ type: 'keyPicked', key: 4 });
     expect(picked).toEqual([4]);
     api.onMessage({ type: 'keyPicked', key: 5 });
     expect(picked, 'a hold also asks for a key when no taps were asked for').toEqual([4, 5]);
     // B forgets it with the connection: a new helloAck sends it again.
     api.resync();
-    expect(b.sent.at(-1)).toEqual({ v: 1, type: 'panelSelect', on: true });
+    expect(b.sent.at(-1)).toEqual({ v: PROTOCOL_VERSION, type: 'panelSelect', on: true });
     api.select(false);
     api.resync();
     expect(b.sent.map((m) => m.on)).toEqual([true, true, false]);
   });
 
   it('keeps the last key B asked for until the panel gets its deck, once', async () => {
-    const b = fakeBridge(4);
+    const b = fakeBridge();
     const api = plugin.createPanelApi(b.bridge, { deckWaitMs: 50 });
     api.onMessage({ type: 'deckState', connected: true, cols: 3, rows: 2, keys: [] });
     api.onMessage({ type: 'keyPicked', key: 2 });
@@ -1212,7 +1255,7 @@ describe('panel api: deck taps select keys in the panel', () => {
   });
 
   it('answers a hold with what the worker decided: hide the sidebar or show the panel', async () => {
-    const b = fakeBridge(5);
+    const b = fakeBridge();
     const asked: number[] = [];
     let action: 'hidden' | 'show' = 'hidden';
     const api = plugin.createPanelApi(b.bridge, {
@@ -1220,22 +1263,24 @@ describe('panel api: deck taps select keys in the panel', () => {
     });
     api.onMessage({ type: 'holdKey', requestId: 'r1', key: 4 });
     await vi.waitFor(() => expect(b.sent).toHaveLength(1));
-    expect(b.sent[0]).toEqual({ v: 1, type: 'holdResult', requestId: 'r1', action: 'hidden' });
+    expect(b.sent[0]).toEqual({
+      v: PROTOCOL_VERSION,
+      type: 'holdResult',
+      requestId: 'r1',
+      action: 'hidden',
+    });
     action = 'show';
     api.onMessage({ type: 'holdKey', requestId: 'r2', key: 5 });
     await vi.waitFor(() => expect(b.sent).toHaveLength(2));
     expect(b.sent[1]).toMatchObject({ requestId: 'r2', action: 'show' });
     expect(asked).toEqual([4, 5]);
-    const bad = fakeBridge(5);
+    const bad = fakeBridge();
     plugin.createPanelApi(bad.bridge).onMessage({ type: 'holdKey', key: 1 });
     expect(bad.sent, 'no request id: nothing to answer').toEqual([]);
   });
 
-  it('sends nothing to an older B or while disconnected', () => {
-    const old = fakeBridge(2);
-    plugin.createPanelApi(old.bridge).select(true);
-    expect(old.sent).toEqual([]);
-    const b = fakeBridge(3);
+  it('sends nothing while disconnected', () => {
+    const b = fakeBridge();
     b.down();
     plugin.createPanelApi(b.bridge).select(true);
     expect(b.sent).toEqual([]);
@@ -1248,7 +1293,7 @@ describe('panel api: is the panel in view', () => {
     return {
       sent,
       bridge: {
-        status: () => ({ state: 'connected', minor: 5, session: 1 }),
+        status: () => ({ state: 'connected', session: 1 }),
         send: (m: { type: string; on?: boolean }) => (sent.push(m), true),
         ensure: async () => {},
       },
@@ -1288,8 +1333,8 @@ describe('panel api: is the panel in view', () => {
     api.hidden();
     expect(api.inView()).toBe(false);
     expect(b.sent).toEqual([
-      { v: 1, type: 'panelSelect', on: true },
-      { v: 1, type: 'panelSelect', on: false },
+      { v: PROTOCOL_VERSION, type: 'panelSelect', on: true },
+      { v: PROTOCOL_VERSION, type: 'panelSelect', on: false },
     ]);
     api.hidden();
     expect(b.sent, 'nothing to give back when not selecting').toHaveLength(2);

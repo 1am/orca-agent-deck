@@ -15,13 +15,10 @@ import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
-import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
+import { BridgedAdapter, PROTOCOL_VERSION } from '@orca-agent-deck/adapter-bridge';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
 type Slots = Record<string, SlotSettings>;
-
-/** 1-based page and row-major index of a slot (spec 7.10), for pairResult. Page is 1: the SDK hides the current page. */
-const slotAddress = (slot: string) => paneSlot.address(slot);
 
 // Never log terminal content or the Orca runtime authToken.
 streamDeck.logger.setLevel('info');
@@ -102,9 +99,8 @@ const PANEL_ID = 'deck';
 const holdWaits = new Map<string, (action: 'hidden' | 'show') => void>();
 /** How long a hold waits for A before it just shows the panel. */
 const HOLD_WAIT_MS = 1500;
-/** Asks A (minor 5) what a hold does: it hides the right sidebar while the panel is in view. 'show' when A cannot say. */
+/** Asks A what a hold does: it hides the right sidebar while the panel is in view. 'show' when A cannot say. */
 function askHold(key: number): Promise<'hidden' | 'show'> {
-  if ((bridgeServer.connection?.minor ?? 0) < 5) return Promise.resolve('show');
   const requestId = randomUUID();
   return new Promise((resolve) => {
     const done = (action: 'hidden' | 'show') => {
@@ -114,15 +110,14 @@ function askHold(key: number): Promise<'hidden' | 'show'> {
     };
     const timer = setTimeout(() => done('show'), HOLD_WAIT_MS);
     holdWaits.set(requestId, done);
-    if (!bridgeServer.send({ v: 1, type: 'holdKey', requestId, key })) done('show');
+    if (!bridgeServer.send({ v: PROTOCOL_VERSION, type: 'holdKey', requestId, key })) done('show');
   });
 }
 const paneSlot = new PaneSlot(
   controller,
   {
-    // Only an A of minor 3 sends `panelSelect`, so one that did reads `keyPicked`.
     selecting: () => panelSelecting && Date.now() - panelSelectAt < PANEL_SELECT_TTL_MS,
-    pick: (key) => bridgeServer.send({ v: 1, type: 'keyPicked', key }),
+    pick: (key) => bridgeServer.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key }),
     // A held key: with the panel in view A hides the right sidebar; else show the panel (Orca's `plugins.open`),
     // then tell it which key's details to open.
     open: async (key) =>
@@ -130,7 +125,7 @@ const paneSlot = new PaneSlot(
         ? 'hidden'
         : openPluginPanel(runtime, PANEL_ID)
             .then(() => {
-              const sent = bridgeServer.send({ v: 1, type: 'keyPicked', key });
+              const sent = bridgeServer.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key });
               // The panel is shown, but the Orca plugin's worker is not connected to say which key to open.
               if (!sent)
                 streamDeck.logger.warn(
@@ -150,9 +145,8 @@ const paneSlot = new PaneSlot(
 streamDeck.actions.registerAction(paneSlot);
 /** Last `deckState` sent, so an unchanged deck is not sent again. */
 let lastDeck = '';
-/** Tells A (the Orca panel) how the deck looks, when it changed or `force`d. Only an A that knows the frame gets it. */
+/** Tells A (the Orca panel) how the deck looks, when it changed or `force`d. */
 async function pushDeck(force = false): Promise<void> {
-  if ((bridgeServer.connection?.minor ?? 0) < 1) return;
   const c = await controller();
   const state = {
     ...paneSlot.deckState(),
@@ -160,7 +154,7 @@ async function pushDeck(force = false): Promise<void> {
   };
   const sig = JSON.stringify(state);
   if (!force && sig === lastDeck) return;
-  if (bridgeServer.send({ v: 1, type: 'deckState', ...state })) lastDeck = sig;
+  if (bridgeServer.send({ v: PROTOCOL_VERSION, type: 'deckState', ...state })) lastDeck = sig;
 }
 setInterval(() => void pushDeck().catch(logFailure('deck push')), 1000);
 bridgeServer.on('hello', () => {
@@ -188,7 +182,9 @@ bridgeServer.on('message', (m) => {
         streamDeck.logger.warn(`open panel: ${reason}`);
         return { ok: false as const, reason };
       })
-      .then((r) => bridgeServer.send({ v: 1, type: 'openPanelResult', requestId, ...r }));
+      .then((r) =>
+        bridgeServer.send({ v: PROTOCOL_VERSION, type: 'openPanelResult', requestId, ...r }),
+      );
     return;
   }
   if (m.type !== 'assignKey' && m.type !== 'unmapKey') return;
@@ -202,11 +198,12 @@ bridgeServer.on('message', (m) => {
         ? await c.assignPane(slot, m.replace, deckConnected(), m.paneKey ?? null, m.hostId ?? null)
         : c.unmapSlot(slot);
     bridgeServer.send({
-      v: 1,
-      type: 'pairResult',
+      v: PROTOCOL_VERSION,
+      type: 'assignResult',
       requestId,
+      // The key A asked about: B resolved it on the deck the panel shows.
       ...(r.ok
-        ? { ok: true as const, slot: slotAddress(r.slot), action: r.action }
+        ? { ok: true as const, key: m.key, action: r.action }
         : { ok: false as const, reason: r.reason }),
     });
     // The Orca panel shows the result: tell it the keys as they are now, not a second later.

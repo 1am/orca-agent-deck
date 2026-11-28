@@ -1,5 +1,11 @@
 import { WebSocket } from 'ws';
-import { authMac, newNonce, proofMac, readDiscovery } from '@orca-agent-deck/adapter-bridge';
+import {
+  PROTOCOL_VERSION,
+  authMac,
+  newNonce,
+  proofMac,
+  readDiscovery,
+} from '@orca-agent-deck/adapter-bridge';
 import type { SimState } from './sim.ts';
 
 type Sent = Record<string, unknown>;
@@ -27,7 +33,7 @@ export class BridgeSimulator {
    * Reads the discovery file (like A does on every connect), answers B's challenge, checks B's
    * proof and says hello. Resolves after the ack. `token` overrides the one used for the MAC.
    */
-  async connect(overrides: { token?: string; v?: number; minor?: number } = {}): Promise<void> {
+  async connect(overrides: { token?: string; v?: number } = {}): Promise<void> {
     const d = await readDiscovery(this.discoveryPath);
     if (!d) throw new Error('no bridge discovery file');
     const ws = new WebSocket(`ws://127.0.0.1:${d.port}`);
@@ -49,16 +55,20 @@ export class BridgeSimulator {
     const challenge = await Promise.race([this.waitFor(fresh('challenge')), closed]);
     const nonceB = String(challenge['nonce']);
     const nonceA = newNonce();
-    this.send({ v: 1, type: 'auth', nonce: nonceA, mac: authMac(token, nonceB, nonceA) });
+    this.send({
+      v: PROTOCOL_VERSION,
+      type: 'auth',
+      nonce: nonceA,
+      mac: authMac(token, nonceB, nonceA),
+    });
     const proof = await Promise.race([this.waitFor(fresh('proof')), closed]);
     if (proof['mac'] !== proofMac(token, nonceA, nonceB))
       throw new Error('bridge failed the proof');
     this.send({
-      v: overrides.v ?? 1,
+      v: overrides.v ?? PROTOCOL_VERSION,
       type: 'hello',
       orcaVersion: this.versions.orca,
       pluginVersion: this.versions.plugin,
-      ...(overrides.minor !== undefined ? { minor: overrides.minor } : {}),
     });
     await Promise.race([this.waitFor(fresh('helloAck')), closed]);
   }
@@ -72,27 +82,18 @@ export class BridgeSimulator {
     const p = s.panes.find((x) => x.key === key);
     if (!p?.agent) throw new Error(`pane ${key} has no agent`);
     this.send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'agentStatus',
       paneKey: `${p.tabId}:${p.leafId}`,
-      workspaceId: 'ws1',
       state: p.agent.state,
       outcome: null,
       stateStartedAt: p.agent.stateStartedAt,
-      receivedAt: s.now,
     });
   }
 
-  /** Re-sends every agent's state, like A does after a reconnect or `requestSnapshot`. */
+  /** Re-sends every agent's state, like A does after a reconnect. */
   replay(s: SimState): void {
     for (const p of s.panes) if (p.agent) this.sendStatus(s, p.key);
-  }
-
-  pairRequest(
-    requestId: string,
-    pane: { paneKey: string; worktreeId: string } | null = null,
-  ): void {
-    this.send({ v: 1, type: 'pairRequest', requestId, pane });
   }
 
   async waitFor(pred: (m: Sent) => boolean, ms = 3000): Promise<Sent> {

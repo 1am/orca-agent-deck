@@ -8,9 +8,8 @@ import { appendFile, chmod, lstat, mkdir, readFile, rm, stat, writeFile } from '
 import { homedir } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
 
-export const PROTOCOL_VERSION = 1;
-/** Additive features of this major: 1 = the deck grid for the sidebar panel, 2 = B opens that panel for us, 3 = a deck press selects the key in that panel (see docs/bridge-protocol.md). */
-export const PROTOCOL_MINOR = 5;
+/** The bridge major (docs/bridge-protocol.md); both plugins ship in one release, so there are no feature levels. */
+export const PROTOCOL_VERSION = 2;
 export const PLUGIN_VERSION = '0.3.2';
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -184,8 +183,7 @@ export function createBridge({
   let state = 'disconnected';
   let timer = null;
   let deck = null;
-  /** B's protocol minor from `helloAck` (0 for a Stream Deck plugin that tells none), and which connection it is. */
-  let peerMinor = 0;
+  /** Which connection it is: bumped on every `helloAck`. */
   let session = 0;
   /** Set while B speaks another bridge major: A must not use its messages and says so. */
   let versionNote = null;
@@ -296,7 +294,6 @@ export function createBridge({
               type: 'hello',
               orcaVersion,
               pluginVersion: PLUGIN_VERSION,
-              minor: PROTOCOL_MINOR,
             }),
           );
         } else if (!proven) {
@@ -306,7 +303,6 @@ export function createBridge({
           versionNote = null;
           delay = retryMs;
           deck = msg.deck ?? null;
-          peerMinor = Number.isInteger(msg.minor) && msg.minor > 0 ? msg.minor : 0;
           session++;
           log('connected to Agent Deck for Orca');
           onChange();
@@ -349,7 +345,7 @@ export function createBridge({
       ws.send(JSON.stringify(msg));
       return true;
     },
-    status: () => ({ state, deck, versionNote, minor: peerMinor, session }),
+    status: () => ({ state, deck, versionNote, session }),
     /** Where the discovery file is read from, for the status report. */
     discoveryPath,
     stop() {
@@ -376,11 +372,9 @@ export function toAgentStatus(ev, now = Date.now()) {
     v: PROTOCOL_VERSION,
     type: 'agentStatus',
     paneKey: ev.paneKey,
-    workspaceId: typeof ev.workspaceId === 'string' ? ev.workspaceId : '',
     state,
     outcome: ev.mainAgent?.outcome ?? null,
     stateStartedAt: ev.mainAgent?.stateStartedAt ?? receivedAt,
-    receivedAt,
     ...(typeof (ev.mainAgent?.agentType ?? ev.agentType) === 'string'
       ? { agentType: ev.mainAgent?.agentType ?? ev.agentType }
       : {}),
@@ -389,7 +383,7 @@ export function toAgentStatus(ev, now = Date.now()) {
 
 /**
  * Forwards status events and replays the last known state of every pane after a
- * (re)connect or a `requestSnapshot`. Orca delivers the same transition 2-3 times, so duplicates
+ * (re)connect. Orca delivers the same transition 2-3 times, so duplicates
  * (same pane, state and stateStartedAt) are dropped.
  */
 export function createForwarder(bridge, { maxPanes = 500 } = {}) {
@@ -531,23 +525,12 @@ export const RECORD_FRAME_FIELDS = {
     v: 1,
     type: 1,
     paneKey: 1,
-    workspaceId: 1,
     state: 1,
     outcome: 1,
     stateStartedAt: 1,
-    receivedAt: 1,
     agentType: 1,
   },
-  requestSnapshot: { v: 1, type: 1 },
-  pairResult: {
-    v: 1,
-    type: 1,
-    requestId: 1,
-    ok: 1,
-    reason: 1,
-    action: 1,
-    slot: { index: 1, page: 1 },
-  },
+  assignResult: { v: 1, type: 1, requestId: 1, ok: 1, reason: 1, action: 1, key: 1 },
   assignKey: { v: 1, type: 1, requestId: 1, key: 1, replace: 1, paneKey: 1 },
   unmapKey: { v: 1, type: 1, requestId: 1, key: 1 },
   openPanel: { v: 1, type: 1, requestId: 1, panelId: 1 },
@@ -778,7 +761,7 @@ export async function hideRightSidebar(orca, log = () => {}) {
 /**
  * What the Agent Deck sidebar panel asks the worker (`plugin.request` in the panel, `orca.panels.handle`
  * here). The deck is B's: this only asks for its state and forwards clicks as `assignKey` / `unmapKey`, and
- * B checks the key and resolves the focused pane. `deckState` and `pairResult` arrive through `onMessage`.
+ * B checks the key and resolves the focused pane. `deckState` and `assignResult` arrive through `onMessage`.
  */
 export function createPanelApi(
   bridge,
@@ -793,11 +776,10 @@ export function createPanelApi(
     log = () => {},
   } = {},
 ) {
-  // The panel is in view with a key's details open: B hands deck taps to it (minor 3).
+  // The panel is in view with a key's details open: B hands deck taps to it.
   let selecting = false;
   const sendSelect = () => {
-    const { state, minor } = bridge.status();
-    if (state === 'connected' && minor >= 3)
+    if (bridge.status().state === 'connected')
       bridge.send({ v: PROTOCOL_VERSION, type: 'panelSelect', on: selecting });
   };
   // The key B last asked to show (a hold opens the panel, then sends keyPicked): a panel that was not mounted yet
@@ -815,15 +797,15 @@ export function createPanelApi(
     Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
   const current = () => (deckNow && deckSession === bridge.status().session ? deckNow : null);
-  /** The link as the panel needs it: connected with the new frames, or why not. */
+  /** The link as the panel needs it: `ok` when connected, `update` when B speaks another bridge major, else `offline`. */
   async function link() {
     if (bridge.status().state !== 'connected') {
       await bridge.ensure();
       await sleep(300);
     }
-    const { state, minor } = bridge.status();
-    if (state !== 'connected') return 'offline';
-    return minor >= 1 ? 'ok' : 'update';
+    const { state, versionNote } = bridge.status();
+    if (state === 'connected') return 'ok';
+    return versionNote ? 'update' : 'offline';
   }
   const idOf = () => randomBytes(8).toString('hex');
 
@@ -835,18 +817,16 @@ export function createPanelApi(
       const end = Date.now() + deckWaitMs;
       while (!current() && Date.now() < end) await sleep(50);
     }
-    // A Stream Deck plugin of this minor answers at once: silence means it is not the one we know.
-    if (!current()) return { status: 'update' };
+    // B answers at once: silence means it went away meanwhile.
+    if (!current()) return { status: 'offline' };
     const key = picked && Date.now() - picked.at < PICKED_FRESH_MS ? picked.key : undefined;
     picked = null;
     return { status: 'ok', deck: current(), ...(key ? { picked: key } : {}) };
   }
 
-  async function click(frame, waitMs = resultWaitMs, minMinor = 1) {
+  async function click(frame, waitMs = resultWaitMs) {
     const status = await link();
     if (status !== 'ok') return { ok: false, reason: status };
-    // A B without the frame ignores it: do not wait for an answer that cannot come.
-    if (bridge.status().minor < minMinor) return { ok: false, reason: 'update' };
     const requestId = idOf();
     const answer = new Promise((resolve) => {
       pending.set(requestId, resolve);
@@ -870,8 +850,8 @@ export function createPanelApi(
         ...(typeof hostId === 'string' && hostId ? { hostId } : {}),
       });
     },
-    /** Asks B to show the panel in Orca's sidebar (minor 2). */
-    open: (panelId) => click({ type: 'openPanel', panelId }, openWaitMs, 2),
+    /** Asks B to show the panel in Orca's sidebar. */
+    open: (panelId) => click({ type: 'openPanel', panelId }, openWaitMs),
     /** The panel was asked for (status bar, shortcut, palette): it shows the focused pane's key, if it has one. */
     opened: () => onOpened(),
     /** The panel says whether deck taps should select keys in it. */
@@ -921,7 +901,7 @@ export function createPanelApi(
         deckSession = bridge.status().session;
         onDeck(state);
       } else if (
-        (msg.type === 'pairResult' || msg.type === 'openPanelResult') &&
+        (msg.type === 'assignResult' || msg.type === 'openPanelResult') &&
         pending.has(msg.requestId)
       ) {
         pending.get(msg.requestId)(omit(msg, ['type', 'v', 'requestId']));
@@ -1035,7 +1015,6 @@ export default async function activate(orca) {
         lastDeck = { session: bridge.status().session, connected: msg.connected === true };
         updateItem();
       }
-      if (msg.type === 'requestSnapshot') forwarder?.replay();
     },
   });
   const link = createLinkNotifier({

@@ -302,18 +302,15 @@ function Grid({ deck }) {
   );
 }
 
-/** The group a pane sits under, as the key settings list writes it: host > repo > branch (an older plugin: its label). */
+/** The group a pane sits under, as the key settings list writes it: host > repo > branch. */
 function groupOf(p) {
   const host = p.remote ? `Remote: ${p.host ?? 'unknown host'}` : 'This machine';
-  const where = p.name === undefined ? [p.label] : [p.repo, p.branch];
-  return [host, ...where].filter(Boolean).join(' > ');
+  return [host, p.repo, p.branch].filter(Boolean).join(' > ');
 }
 
 /** What the row says under its name: the agent and the marks; the host is in the group header, the key in the badge. */
 function paneLine(p) {
   const bits = [];
-  // An older plugin has no name: its detail (title and tab) is the best the row can say.
-  if (p.name === undefined && p.detail) bits.push(p.detail);
   if (p.agent) bits.push(p.agent);
   if (p.focused) bits.push('Focused');
   if (p.lastPressed) bits.push('Last opened from the deck');
@@ -323,8 +320,6 @@ function paneLine(p) {
 /** Every word of `q` appears in the pane's row as drawn: group, name, tab, agent, marks, key, host name and address (any case). */
 function matches(p, q) {
   const text = [
-    p.label,
-    p.detail,
     groupOf(p),
     p.tab,
     p.name,
@@ -369,9 +364,9 @@ function PaneRow({ p, k, working }) {
         )}
       </Box>
       <Box grow width={0} minWidth={0}>
-        <List label={`Choose ${p.name || p.label}`}>
+        <List label={`Choose ${p.name}`}>
           <ListItem
-            title={p.name || p.label}
+            title={p.name}
             description={paneLine(p)}
             current={here}
             disabled={working}

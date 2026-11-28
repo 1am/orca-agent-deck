@@ -8,6 +8,7 @@ import {
   removeDiscovery,
   writeDiscovery,
   type Discovery,
+  type MessageFromB,
 } from '@orca-agent-deck/adapter-bridge';
 import type { Scenario, Step } from '@orca-agent-deck/fake-orca';
 
@@ -68,9 +69,6 @@ const lines = (frames: Frame[]) =>
 class FakeB {
   frames: Frame[] = [];
   deck = false;
-  lastRequestId = '';
-  /** Answers every pairRequest with this frame, as a B that has no pane to map would. */
-  autoReply: Frame | null = null;
   private server: BridgeServer | null = null;
   private disc: Discovery | null = null;
   path: string;
@@ -93,11 +91,7 @@ class FakeB {
     });
     server.on('hello', (info) => this.frames.push({ type: 'hello', ...info }));
     server.on('message', (m) => {
-      // A from before minor 4 still asks for the deck's own map mode; B no longer reads it.
-      const old = m as { type: string; requestId?: string };
-      if (old.type === 'pairRequest') this.lastRequestId = old.requestId ?? '';
       this.frames.push({ ...m });
-      if (old.type === 'pairRequest' && this.autoReply) this.send(this.autoReply);
       // This B has no runtime to open the panel with: A falls back to the deck-only mapping at once.
       if (m.type === 'openPanel')
         this.send({
@@ -126,8 +120,9 @@ class FakeB {
   }
 
   send(frame: Frame): void {
-    const text = JSON.stringify(frame).replace('"$requestId"', JSON.stringify(this.lastRequestId));
-    if (!this.server?.send(JSON.parse(text))) throw new Error(`B could not send ${text}`);
+    // A scenario's frame is B's message as written there (and may be one B would not send, to test A).
+    if (!this.server?.send(frame as unknown as MessageFromB))
+      throw new Error(`B could not send ${JSON.stringify(frame)}`);
   }
 }
 
@@ -222,9 +217,6 @@ export async function runA(sc: Scenario, env: Env): Promise<void> {
       case 'deck.restart':
         await b.down(step.up === false);
         if (step.up !== false) await b.up();
-        return;
-      case 'bridge.reply':
-        b.autoReply = step.frame;
         return;
       case 'bridge.frame':
         if (step.from === 'b') {

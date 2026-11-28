@@ -1012,7 +1012,7 @@ describe('focus on a remote host', () => {
     expect(v.get('s2')).toMatchObject({ label: 'local' });
   });
 
-  it('the panel line puts the pane title first and the host apart', async () => {
+  it('the panel row carries the name parts and the host apart', async () => {
     const focus = { current: { key: null as string | null, host: null as string | null } };
     const d = world(
       [{ ...remote('t:1'), title: 'build', repo: 'r', branch: 'main', tabTitle: 'Tab 1' }],
@@ -1021,9 +1021,12 @@ describe('focus on a remote host', () => {
     await d.refresh([]);
     expect(d.panelPanes(() => null)[0]).toMatchObject({
       hostId: 'ssh:box',
-      label: 'r / main',
-      detail: 'build · Tab 1',
+      repo: 'r',
+      branch: 'main',
+      tab: 'Tab 1',
+      name: 'build',
       host: 'box',
+      remote: true,
     });
   });
 });
@@ -1091,9 +1094,8 @@ describe('pane names', () => {
 
   it('two untitled panes of one tab get their position in the tab, everywhere', async () => {
     const { list, panel, views } = await names([split('t:1'), split('t:2')], ['s1', 's2']);
-    expect(list.map((p) => p.title)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
     expect(panel.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
-    expect(panel.map((p) => p.detail)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
     expect([...views.values()].map((v) => v.label)).toEqual(['main · pane 1', 'main · pane 2']);
     expect(panel[0]).toMatchObject({ repo: 'repo', branch: 'main', tab: 'Terminal' });
   });
@@ -1104,7 +1106,7 @@ describe('pane names', () => {
       split('t:2', { title: 'vim' }),
       split('t:3', { title: 'logs' }),
     ]);
-    expect(list.map((p) => p.title)).toEqual(['vim · pane 1', 'vim · pane 2', 'logs']);
+    expect(list.map((p) => p.name)).toEqual(['vim · pane 1', 'vim · pane 2', 'logs']);
   });
 
   it('a pane alone in its tab gets no suffix and an untitled one reads as its tab', async () => {
@@ -1112,13 +1114,13 @@ describe('pane names', () => {
       [split('t:1'), split('u:1', { tabTitle: 'Other' })],
       ['s1'],
     );
-    expect(list.map((p) => p.title)).toEqual(['Terminal', 'Other']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal', 'Other']);
     expect(views.get('s1')?.label).toBe('main');
   });
 
   it('the same tab id on another host is another tab', async () => {
     const { list } = await names([split('t:1'), split('t:2', { hostId: 'ssh:box' })]);
-    expect(list.map((p) => p.title)).toEqual(['Terminal', 'Terminal']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal', 'Terminal']);
   });
 });
 

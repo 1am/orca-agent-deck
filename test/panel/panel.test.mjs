@@ -15,8 +15,12 @@ const deckOf = (cols, rows, extra = {}) => ({
   panes: [
     {
       paneKey: 'p-focus',
-      label: 'agent-deck / main',
-      detail: 'Tab 1',
+      hostId: 'local',
+      host: 'This machine',
+      repo: 'agent-deck',
+      branch: 'main',
+      tab: 'Tab 1',
+      name: 'Claude',
       agent: 'claude',
       state: 'working',
       remote: false,
@@ -25,9 +29,11 @@ const deckOf = (cols, rows, extra = {}) => ({
     {
       paneKey: 'p-build',
       hostId: 'ssh:build-1',
-      label: 'orca / dev',
-      detail: 'Build',
       host: 'build-1',
+      repo: 'orca',
+      branch: 'dev',
+      tab: 'Build',
+      name: 'Build',
       agent: null,
       state: 'idle',
       remote: true,
@@ -75,8 +81,8 @@ test('the grid stays; a click on a key shows its details under it, and the detai
   assert.ok(view.find({ text: 'Empty' }));
   assert.ok(!view.find({ text: 'Unmap' }));
   assert.ok(view.find({ text: '6' }));
-  assert.ok(view.find({ label: 'agent-deck / main' }));
-  await view.press({ label: 'orca / dev' });
+  assert.ok(view.find({ label: 'Claude' }));
+  await view.press({ label: 'Build' });
   assert.deepEqual(calls, [{ key: 2, replace: false, paneKey: 'p-build', hostId: 'ssh:build-1' }]);
   assert.ok(view.find({ text: 'Key 2 assigned.' }));
   assert.ok(view.find({ text: 'Key 2' }), 'the details stay');
@@ -132,7 +138,7 @@ test('picking replaces what a mapped key shows and a pane on another key moves',
   });
   const view = await mount(panel, { host });
   await view.press({ text: '1' });
-  await view.press({ label: 'orca / dev' });
+  await view.press({ label: 'Build' });
   assert.deepEqual(calls, [{ key: 1, replace: true, paneKey: 'p-build', hostId: 'ssh:build-1' }]);
   assert.ok(view.find({ text: 'Key 1 moved here (the pane was on another key).' }));
   await view.unmount();
@@ -186,7 +192,7 @@ test('shows the reason of a refused pick', async () => {
   });
   const view = await mount(panel, { host });
   await view.press({ text: '3' });
-  await view.press({ label: 'orca / dev' });
+  await view.press({ label: 'Build' });
   assert.ok(view.find({ text: 'That pane is gone. Pick another one.' }));
   await view.unmount();
 });
@@ -202,7 +208,7 @@ test('shows a reason when the worker does not answer a click', async () => {
   });
   const view = await mount(panel, { host });
   await view.press({ text: '3' });
-  await view.press({ label: 'orca / dev' });
+  await view.press({ label: 'Build' });
   assert.ok(view.find({ text: 'The Orca plugin did not answer (worker stopped). Try Refresh.' }));
   await view.unmount();
 });
@@ -213,15 +219,15 @@ test('a row says its name, the agent and the marks; the host is in the group hea
   });
   await view.press({ text: '2' });
   const line = (label) => view.find({ label })?.props.description;
-  assert.equal(line('agent-deck / main'), 'Tab 1 · claude · Focused');
-  assert.equal(line('orca / dev'), 'Build');
+  assert.equal(line('Claude'), 'claude · Focused');
+  assert.equal(line('Build'), '');
   await view.unmount();
 });
 
 test('the search matches the whole line: key, marks, host name and address', async () => {
   const withMore = deckOf(3, 2, {
     panes: [
-      { ...deck.panes[0], onKey: 7, detail: 'tmp' },
+      { ...deck.panes[0], onKey: 7, tab: 'tmp' },
       { ...deck.panes[1], host: 'RemoteLaptop', hostAddress: '192.168.1.12', onKey: 2 },
     ],
   });
@@ -234,12 +240,12 @@ test('the search matches the whole line: key, marks, host name and address', asy
     await view.type({ label: 'Search panes' }, q, { replace: true });
     return shown();
   };
-  assert.deepEqual(await search('key 7'), ['agent-deck / main'], 'the mark "on key 7"');
-  assert.deepEqual(await search('focused'), ['agent-deck / main'], 'the Focused mark');
-  assert.deepEqual(await search('remotelaptop'), ['orca / dev'], 'the host name');
-  assert.deepEqual(await search('192.168'), ['orca / dev'], 'the host address');
-  assert.deepEqual(await search('claude tmp'), ['agent-deck / main'], 'agent and tab');
-  assert.deepEqual(await search('KEY 2 REMOTE'), ['orca / dev'], 'every word, any case');
+  assert.deepEqual(await search('key 7'), ['Claude'], 'the mark "on key 7"');
+  assert.deepEqual(await search('focused'), ['Claude'], 'the Focused mark');
+  assert.deepEqual(await search('remotelaptop'), ['Build'], 'the host name');
+  assert.deepEqual(await search('192.168'), ['Build'], 'the host address');
+  assert.deepEqual(await search('claude tmp'), ['Claude'], 'agent and tab');
+  assert.deepEqual(await search('KEY 2 REMOTE'), ['Build'], 'every word, any case');
   assert.deepEqual(await search('key 9'), []);
   assert.deepEqual(view.errors, []);
   await view.unmount();
@@ -251,17 +257,17 @@ test('the search narrows the pane list by title, tab, agent or host', async () =
   });
   const shown = () => view.findAll({ type: 'ListItem' }).map((e) => e.label);
   await view.press({ text: '2' });
-  assert.deepEqual(shown(), ['agent-deck / main', 'orca / dev']);
+  assert.deepEqual(shown(), ['Claude', 'Build']);
   await view.type({ label: 'Search panes' }, 'BUILD-1');
-  assert.deepEqual(shown(), ['orca / dev'], 'by host, any case');
+  assert.deepEqual(shown(), ['Build'], 'by host, any case');
   await view.type({ label: 'Search panes' }, 'claude tab', { replace: true });
-  assert.deepEqual(shown(), ['agent-deck / main'], 'every word, by agent and tab');
+  assert.deepEqual(shown(), ['Claude'], 'every word, by agent and tab');
   await view.type({ label: 'Search panes' }, 'nothing', { replace: true });
   assert.deepEqual(shown(), []);
   assert.ok(view.find({ text: 'No pane matches "nothing".' }));
   // A key's details start with the whole list.
   await view.press({ text: '3' });
-  assert.deepEqual(shown(), ['agent-deck / main', 'orca / dev']);
+  assert.deepEqual(shown(), ['Claude', 'Build']);
   assert.deepEqual(view.errors, []);
   await view.unmount();
 });
@@ -387,7 +393,7 @@ test('Use the focused pane is disabled with the reason when nothing is focused; 
   await view2.press({ text: '2' });
   assert.deepEqual(
     view2.findAll({ type: 'ListItem' }).map((e) => e.label),
-    ['agent-deck / main', 'orca / dev'],
+    ['Claude', 'Build'],
     'the focused pane is first',
   );
   await view2.unmount();
@@ -559,8 +565,6 @@ test('the list is grouped host > repo > branch like the key settings, each row h
   const pane = (paneKey, over) => ({
     paneKey,
     hostId: 'local',
-    label: 'x',
-    detail: '',
     repo: 'agent-deck',
     branch: 'main',
     tab: 'Tab 1',
@@ -626,7 +630,7 @@ test('switching keys and closing: the old result line goes, the same key again a
   });
   const view = await mount(panel, { host });
   await view.press({ text: '2' });
-  await view.press({ label: 'orca / dev' });
+  await view.press({ label: 'Build' });
   assert.ok(view.find({ text: 'Key 2 assigned.' }), 'the result line shows');
   await view.press({ text: '3' });
   assert.ok(view.find({ text: 'Key 3' }) && !view.find({ text: 'Key 2' }), 'key 3 is open');
@@ -634,7 +638,7 @@ test('switching keys and closing: the old result line goes, the same key again a
   await view.press({ text: '3' });
   assert.ok(!view.find({ text: 'Key 3' }), 'the same key again closes');
   await view.press({ text: '2' });
-  await view.press({ label: 'orca / dev' });
+  await view.press({ label: 'Build' });
   assert.ok(view.find({ text: 'Key 2 assigned.' }));
   await view.press({ text: 'Back' });
   assert.ok(!view.find({ text: 'Key 2' }), 'Back closes');

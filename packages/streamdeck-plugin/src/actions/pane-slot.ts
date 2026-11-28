@@ -57,7 +57,7 @@ const NO_PANEL: PanelPicker = {
 @action({ UUID: 'pl.1am.orca-agent-deck.pane' })
 export class PaneSlot extends SingletonAction {
   private readonly keys = new Map<string, Key>();
-  /** 1-based key number per key, recomputed on willAppear (never persisted): drawn on the key, sent in pairResult. */
+  /** 1-based key number per key, recomputed on willAppear (never persisted): drawn on the key, sent in assignResult. */
   private readonly indexes = new Map<string, number>();
   /** Set once the controller exists, for the replies that need it without waiting. */
   private ctl: DeckController | undefined;
@@ -107,11 +107,6 @@ export class PaneSlot extends SingletonAction {
   /** Created on first use, i.e. after the plugin connected to Stream Deck. */
   private controller(): Promise<DeckController> {
     return (this.ready ??= this.create().then((c) => (this.ctl = c)));
-  }
-
-  /** Address of a key for pairResult: 1-based page (the SDK hides the current page, so 1) and key number. */
-  address(slot: string): { page: number; index: number } {
-    return { page: 1, index: this.indexes.get(slot) ?? 1 };
   }
 
   /** The key image carries the whole label; a title set in the Stream Deck app is wiped at once. */

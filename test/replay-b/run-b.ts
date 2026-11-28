@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { decodeKey } from '@orca-agent-deck/core';
 import { defaultMetaPath } from '@orca-agent-deck/adapter-runtime';
+import { PROTOCOL_VERSION } from '@orca-agent-deck/adapter-bridge';
 import {
   BridgeSimulator,
   FakeRuntime,
@@ -290,7 +291,7 @@ process.exit(r.status ?? 1);`,
       () => '',
     );
     sim = new BridgeSimulator(discovery);
-    await sim.connect({ minor: 4 });
+    await sim.connect();
   };
 
   /** The layout keys appear; a pane-slot key is pinned to its pane once B can see the pane. */
@@ -485,7 +486,7 @@ process.exit(r.status ?? 1);`,
         if (st.from === 'a') {
           if (a) return;
           if (!sim) await connectSim();
-          sim!.send({ v: 1, ...st.frame });
+          sim!.send({ v: PROTOCOL_VERSION, ...st.frame });
         } else wantFrames.push(st.frame as Frame);
         return;
       default:

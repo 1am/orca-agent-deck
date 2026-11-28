@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from '@orca-agent-deck/core';
 import { BridgeStatusFeed, BridgedAdapter } from './bridged-adapter.ts';
 import type { BridgeServer } from './server.ts';
-import { agentStatus, messageFromA } from './protocol.ts';
+import { PROTOCOL_VERSION, agentStatus, messageFromA } from './protocol.ts';
 
 /** Just enough of BridgeServer for the feed: listeners and a connection flag. */
 function fakeServer() {
@@ -30,13 +30,11 @@ const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
 });
 
 const push = (paneKey: string, state: string, stateStartedAt: number, agentType?: string) => ({
-  v: 1,
+  v: PROTOCOL_VERSION,
   type: 'agentStatus',
   paneKey,
-  workspaceId: 'w',
   state,
   stateStartedAt,
-  receivedAt: stateStartedAt,
   ...(agentType ? { agentType } : {}),
 });
 
@@ -145,13 +143,12 @@ describe('agentStatus protocol', () => {
  * the deck itself (focus on a key press, markWorktreeRead on ack), never by a bridge message.
  */
 describe('nothing A sends drives Orca', () => {
-  const v = 1;
+  const v = PROTOCOL_VERSION;
   // One sample per message type A may send. The test below fails when a type is added without a row.
   const samples: Record<string, object> = {
     hello: { v, type: 'hello', token: 't', orcaVersion: '1', pluginVersion: '1' },
     auth: { v, type: 'auth', nonce: 'n', mac: 'm' },
     agentStatus: push('p:1', 'working', 1),
-    workspace: { v, type: 'workspace', event: 'created', workspaceId: 'w', path: '/x' },
     requestDeck: { v, type: 'requestDeck' },
     assignKey: { v, type: 'assignKey', requestId: 'r', key: 1, replace: true },
     unmapKey: { v, type: 'unmapKey', requestId: 'r', key: 1 },

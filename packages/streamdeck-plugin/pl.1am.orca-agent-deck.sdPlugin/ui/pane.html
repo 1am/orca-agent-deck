@@ -85,7 +85,7 @@
             .filter(Boolean)
             .join(' > ');
           const text =
-            `${path} ${p.hostAddress ?? ''} ${p.tab} ${p.title} ${p.agent ?? 'shell'}`.toLowerCase();
+            `${path} ${p.hostAddress ?? ''} ${p.tab} ${p.name} ${p.agent ?? 'shell'}`.toLowerCase();
           if (!words.every((w) => text.includes(w))) continue;
           if (!groups.has(path)) groups.set(path, []);
           groups.get(path).push(p);
@@ -96,7 +96,7 @@
           for (const p of list) {
             const o = document.createElement('option');
             o.value = p.paneKey;
-            o.textContent = `${p.onKey ? `[${p.onKey}] ` : ''}[${ICON[p.state] ?? '-'}] ${p.agent ?? 'shell'} · ${[p.title.startsWith(p.tab) ? '' : p.tab, p.title].filter(Boolean).join(' / ')}`;
+            o.textContent = `${p.onKey ? `[${p.onKey}] ` : ''}[${ICON[p.state] ?? '-'}] ${p.agent ?? 'shell'} · ${[p.name.startsWith(p.tab) ? '' : p.tab, p.name].filter(Boolean).join(' / ')}`;
             o.selected = p.paneKey === config.paneKey;
             g.appendChild(o);
           }

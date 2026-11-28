@@ -86,10 +86,12 @@ export interface Overview {
 }
 
 /** One row of the Property Inspector picker. */
-export interface PickerPane {
+/** One pane the key settings and the Orca panel offer (the `deckState.panes` entry). */
+export interface PaneRow {
   paneKey: string;
-  /** Execution host id (tab and leaf ids repeat across hosts). */
+  /** Execution host id (tab and leaf ids repeat across hosts, so a choice names both). */
   hostId: string;
+  /** Host name ("This machine" for a local pane). */
   host: string;
   /** The address behind a connection label, for searching; absent when `host` is already the address. */
   hostAddress?: string;
@@ -97,42 +99,19 @@ export interface PickerPane {
   repo: string;
   branch: string;
   tab: string;
-  /** The pane's name, the same everywhere: see `paneName`. */
-  title: string;
+  /** The pane's name, the same everywhere and unique inside its tab: see `paneName`. */
+  name: string;
   agent: string | null;
   state: DeckState;
   /** The key of this deck the pane is on, when the caller can tell. */
   onKey?: number;
-}
-
-/** One pane in the Orca panel's picker (the `deckState.panes` entry). */
-export interface PanelPane {
-  paneKey: string;
-  /** Execution host id: tab and leaf ids repeat across hosts, so a choice names both. */
-  hostId: string;
-  label: string;
-  /** Pane title and tab: what tells two panes of one worktree apart. */
-  detail: string;
-  /** Host name of a remote pane, else absent. */
-  host?: string;
-  /** The address behind a connection label (searchable), else absent. */
-  hostAddress?: string;
-  /** Structured parts for a grouped list (`label` and `detail` stay for an older panel). */
-  repo: string;
-  branch: string;
-  tab: string;
-  /** The pane's name (`paneName`): unique inside its tab. */
-  name: string;
-  agent: string | null;
-  state: DeckState;
-  remote: boolean;
-  focused: boolean;
+  /** The pane Orca has focused (set by `panelPanes`). */
+  focused?: boolean;
   /**
    * Orca shows a paired server, which reports no focus, and this is the pane last opened from the deck there:
-   * the panel's best guess for a pane to offer first.
+   * the panel's best guess for a pane to offer first (set by `panelPanes`).
    */
   lastPressed?: boolean;
-  onKey?: number;
 }
 
 /** The panel lists at most this many panes: the frame stays far under the bridge's 256 KiB. */
@@ -610,7 +589,7 @@ export class DeckController {
   }
 
   /** Panes that can be mapped, grouped by the caller as host > repo > branch > tab > pane. */
-  listPanes(keyOf?: (slot: string) => number | null): PickerPane[] {
+  listPanes(keyOf?: (slot: string) => number | null): PaneRow[] {
     const down = new Set(this.snapshot.omittedHostIds);
     const live = new Set(this.snapshot.panes.map((p) => p.paneKey));
     const missing = [...this.remotePanes.values()].flat().filter((p) => !live.has(p.paneKey));
@@ -643,7 +622,7 @@ export class DeckController {
         repo: p.repo ?? '',
         branch: p.branch ?? '',
         tab: p.tabTitle ?? '',
-        title: paneName(p, all),
+        name: paneName(p, all),
         agent: p.agentType,
         state,
         ...(onKey !== undefined ? { onKey } : {}),
@@ -655,34 +634,13 @@ export class DeckController {
    * The panes the Orca panel offers for a key: the focused one first, then the rest as listed.
    * `keyOf` turns a slot into the key number it has on the deck the panel draws.
    */
-  panelPanes(keyOf: (slot: string) => number | null): PanelPane[] {
-    return this.listPanes()
-      .map((p) => {
-        const onKey = this.keyOnDeck(p, keyOf);
-        const where = [p.repo, p.branch].filter(Boolean).join(' / ');
-        return {
-          paneKey: p.paneKey,
-          hostId: p.hostId,
-          label: where || p.title,
-          // Name first: a long host name must not push it out of a narrow sidebar. The name already says
-          // the tab when the pane has no title of its own.
-          detail: [where ? p.title : '', p.title.startsWith(p.tab) ? '' : p.tab]
-            .filter((s, i, all) => s && s !== where && all.indexOf(s) === i)
-            .join(' · '),
-          repo: p.repo,
-          branch: p.branch,
-          tab: p.tab,
-          name: p.title,
-          ...(p.remote ? { host: p.host } : {}),
-          ...(p.remote && p.hostAddress ? { hostAddress: p.hostAddress } : {}),
-          agent: p.agent,
-          state: p.state,
-          remote: p.remote,
-          focused: this.isFocused(p),
-          ...(this.isLastPressedRemote(p) ? { lastPressed: true } : {}),
-          ...(onKey !== undefined ? { onKey } : {}),
-        };
-      })
+  panelPanes(keyOf: (slot: string) => number | null): Array<PaneRow & { focused: boolean }> {
+    return this.listPanes(keyOf)
+      .map((p) => ({
+        ...p,
+        focused: this.isFocused(p),
+        ...(this.isLastPressedRemote(p) ? { lastPressed: true } : {}),
+      }))
       .sort((a, b) => Number(b.focused || !!b.lastPressed) - Number(a.focused || !!a.lastPressed))
       .slice(0, PANEL_PANES_MAX);
   }
