@@ -19,8 +19,7 @@ import {
   type SlotView,
 } from '@orca-agent-deck/core';
 import { isCurrentPi, replyToPi } from './pi.ts';
-
-const image = (svg: string) => `data:image/svg+xml;charset=utf8,${encodeURIComponent(svg)}`;
+import { KeyCanvas } from './key-canvas.ts';
 
 const HINT_MS = 3000;
 
@@ -29,12 +28,6 @@ type PluginEvent = Parameters<NonNullable<SingletonAction['onSendToPlugin']>>[0]
 interface PiMessage {
   type?: string;
   paneKey?: string | null;
-}
-
-/** The part of a key action that we use. */
-interface Key {
-  setImage(image: string): Promise<void>;
-  setTitle(title: string): Promise<void>;
 }
 
 /**
@@ -56,15 +49,13 @@ const NO_PANEL: PanelPicker = {
 /** One key per slot; slot id = action context. State comes from the shared DeckController. */
 @action({ UUID: 'pl.1am.orca-agent-deck.pane' })
 export class PaneSlot extends SingletonAction {
-  private readonly keys = new Map<string, Key>();
+  private readonly canvas = new KeyCanvas();
   /** 1-based key number per key, recomputed on willAppear (never persisted): drawn on the key, sent in assignResult. */
   private readonly indexes = new Map<string, number>();
   /** Set once the controller exists, for the replies that need it without waiting. */
   private ctl: DeckController | undefined;
   private readonly create: () => Promise<DeckController>;
   private ready: Promise<DeckController> | undefined;
-  /** Last image sent per key; keys are only updated on change (Mobile runs over Wi-Fi). */
-  private readonly sent = new Map<string, string>();
   private readonly views = new Map<string, SlotView>();
   private tick = 0;
   /** Spinner position, advanced by `spinnerAdvances` so a busy deck is not flooded with images. */
@@ -100,7 +91,8 @@ export class PaneSlot extends SingletonAction {
   /** Is anything on the deck changing with time: a spinner, a hint about to expire? */
   private animating(): boolean {
     if (this.hints.size > 0) return true;
-    for (const id of this.keys.keys()) if (this.views.get(id)?.state === 'working') return true;
+    for (const id of this.canvas.keys.keys())
+      if (this.views.get(id)?.state === 'working') return true;
     return false;
   }
 
@@ -109,14 +101,13 @@ export class PaneSlot extends SingletonAction {
     return (this.ready ??= this.create().then((c) => (this.ctl = c)));
   }
 
-  /** The key image carries the whole label; a title set in the Stream Deck app is wiped at once. */
-  override async onTitleParametersDidChange(ev: TitleParametersDidChangeEvent): Promise<void> {
-    if (ev.payload.title && ev.action.isKey()) await ev.action.setTitle('');
+  override onTitleParametersDidChange(ev: TitleParametersDidChangeEvent): Promise<void> {
+    return KeyCanvas.wipeTitle(ev);
   }
 
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
-    this.keys.set(ev.action.id, ev.action);
+    this.canvas.add(ev.action.id, ev.action);
     const coords = 'coordinates' in ev.payload ? ev.payload.coordinates : undefined;
     // The SDK does not expose the current page, so only the key number is shown.
     if (coords) {
@@ -126,7 +117,7 @@ export class PaneSlot extends SingletonAction {
     // Reinstalling gives keys new contexts: carry the mapping over by device and position.
     if (coords) {
       const c = await this.controller();
-      const live = new Set(this.keys.keys());
+      const live = new Set(this.canvas.keys.keys());
       c.locateSlot(
         ev.action.id,
         { device: ev.action.device.id, column: coords.column, row: coords.row },
@@ -139,8 +130,7 @@ export class PaneSlot extends SingletonAction {
   }
 
   override onWillDisappear(ev: WillDisappearEvent): void {
-    this.keys.delete(ev.action.id);
-    this.sent.delete(ev.action.id);
+    this.canvas.remove(ev.action.id);
     this.views.delete(ev.action.id);
     this.indexes.delete(ev.action.id);
   }
@@ -330,7 +320,7 @@ export class PaneSlot extends SingletonAction {
   private running: Promise<void> | null = null;
 
   private refresh(): Promise<void> {
-    if (this.keys.size === 0) return Promise.resolve();
+    if (this.canvas.keys.size === 0) return Promise.resolve();
     if (this.running) {
       this.again = true;
       return this.running;
@@ -339,7 +329,7 @@ export class PaneSlot extends SingletonAction {
       try {
         do {
           this.again = false;
-          const views = await (await this.controller()).refresh([...this.keys.keys()]);
+          const views = await (await this.controller()).refresh([...this.canvas.keys.keys()]);
           for (const [id, v] of views) this.views.set(id, v);
           await this.repaint();
           if (this.piOpen && this.ctl) await this.replyState(this.ctl, this.piOpen, false);
@@ -354,28 +344,23 @@ export class PaneSlot extends SingletonAction {
   private async repaint(): Promise<void> {
     const now = Date.now();
     let working = 0;
-    for (const id of this.keys.keys()) if (this.views.get(id)?.state === 'working') working++;
+    for (const id of this.canvas.keys.keys())
+      if (this.views.get(id)?.state === 'working') working++;
     if (spinnerAdvances(this.tick, working)) this.spin++;
     await Promise.all(
-      [...this.keys].map(async ([id, k]) => {
+      [...this.canvas.keys].map(async ([id, k]) => {
         const base = this.views.get(id);
         const v = base;
         if (!v) return;
         const hint = this.hints.get(id);
         if (hint && hint.until <= now) this.hints.delete(id);
         const shown = hint && hint.until > now && hint.text ? { ...v, label: hint.text } : v;
-        const img = image(
-          renderKey(
-            {
-              ...shown,
-              keyNumber: this.indexes.has(id) ? String(this.indexes.get(id)) : undefined,
-            },
-            { size: 144, spin: this.spin },
-          ),
+        const n = this.indexes.get(id);
+        const svg = renderKey(
+          { ...shown, keyNumber: n === undefined ? undefined : String(n) },
+          { size: 144, spin: this.spin },
         );
-        if (this.sent.get(id) === img) return;
-        this.sent.set(id, img);
-        await k.setImage(img);
+        await this.canvas.draw(id, k, svg);
       }),
     );
   }
