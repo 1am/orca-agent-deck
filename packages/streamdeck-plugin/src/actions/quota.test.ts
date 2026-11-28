@@ -89,7 +89,9 @@ const lastSvg = (e: ReturnType<typeof ev>) => decodeURIComponent(e.setImage.mock
 
 describe('quota key', () => {
   beforeEach(() => {
+    // Start the fake clock at the fixture's T: the reset texts (あと3日 …) are counted from "now".
     vi.useFakeTimers();
+    vi.setSystemTime(T);
     vi.resetModules();
     ui.sendToPropertyInspector.mockClear();
     ui.action = { id: 'K1' };
