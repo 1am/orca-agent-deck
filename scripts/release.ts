@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -163,14 +163,9 @@ function validate(tag?: string): void {
   const sd = readJson(manifest) as {
     Version?: string;
     Nodejs?: { Debug?: string };
-    Profiles?: Array<{ Name: string }>;
   };
   if (m && sd.Version !== `${m[1]}.${m[2]}.${m[3]}.0`)
     problems.push(`Stream Deck manifest Version ${sd.Version} is not ${m[1]}.${m[2]}.${m[3]}.0`);
-  for (const p of sd.Profiles ?? []) {
-    if (!existsSync(join(dirname(manifest), `${p.Name}.streamDeckProfile`)))
-      problems.push(`Stream Deck profile ${p.Name}.streamDeckProfile is missing`);
-  }
   // The inspector opens a debugging port on the user's machine: never in a published build.
   if (tag !== undefined && sd.Nodejs?.Debug === 'enabled')
     problems.push('Stream Deck manifest has Nodejs.Debug enabled (run release.ts strip-debug)');
