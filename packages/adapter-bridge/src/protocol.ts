@@ -81,6 +81,8 @@ export const deckState = base('deckState').extend({
    * `attention` key, or `other` (empty, or another plugin's action: the SDK does not say).
    */
   layout: z.array(z.object({ key, kind: z.enum(['pane', 'status', 'attention', 'other']) })),
+  /** What the Attention key counts: the panes that need you, on a key or not. */
+  attention: z.object({ urgent: z.number().int().min(0) }),
   /** The panes the panel offers for a key (at most 200, the focused one first). */
   panes: z
     .array(

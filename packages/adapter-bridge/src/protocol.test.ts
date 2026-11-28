@@ -54,6 +54,7 @@ const fromB = [
       { key: 4, kind: 'attention' },
       { key: 5, kind: 'other' },
     ],
+    attention: { urgent: 1 },
     panes: [
       {
         paneKey: 'a:1',
@@ -110,7 +111,7 @@ describe('bridge protocol v2', () => {
     ).toThrow();
   });
 
-  it('a deckState pane needs its structured name parts and the layout', () => {
+  it('a deckState needs the layout, the attention count and the pane name parts', () => {
     const deck = fromB.at(-1) as Record<string, unknown>;
     const pane = (deck['panes'] as Record<string, unknown>[])[0]!;
     const { name: _name, ...noName } = pane;
@@ -119,5 +120,8 @@ describe('bridge protocol v2', () => {
     const { layout: _layout, ...noLayout } = deck;
     void _layout;
     expect(() => parseFromB(noLayout)).toThrow();
+    const { attention: _attention, ...noAttention } = deck;
+    void _attention;
+    expect(() => parseFromB(noAttention)).toThrow();
   });
 });

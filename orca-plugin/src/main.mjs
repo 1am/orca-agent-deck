@@ -103,7 +103,7 @@ export default async function activate(orca) {
   // Orca before 1.4.248 has no status bar for plugins; the button is a convenience, never an error.
   const canShowItem = orca.host?.has?.('statusBar.update') === true;
   let shownItem = '';
-  let lastDeck = { session: -1, connected: null };
+  let lastDeck = { session: -1, connected: null, urgent: 0 };
   /**
    * Whether the Stream Deck app shows a device: the last `deckState` of this connection, else what `helloAck` said.
    * `helloAck` alone goes stale when the deck connects (or goes) after the handshake.
@@ -114,7 +114,8 @@ export default async function activate(orca) {
   };
   const updateItem = () => {
     if (!canShowItem) return;
-    const item = statusBarItem({ ...bridge.status(), deckConnected: deckConnected() });
+    const urgent = lastDeck.session === bridge.status().session ? lastDeck.urgent : 0;
+    const item = statusBarItem({ ...bridge.status(), deckConnected: deckConnected(), urgent });
     const sig = JSON.stringify(item);
     if (!item || sig === shownItem) return;
     shownItem = sig;
@@ -138,7 +139,11 @@ export default async function activate(orca) {
       recorder.frame('b', msg);
       panelApi.onMessage(msg);
       if (msg.type === 'deckState') {
-        lastDeck = { session: bridge.status().session, connected: msg.connected === true };
+        lastDeck = {
+          session: bridge.status().session,
+          connected: msg.connected === true,
+          urgent: Number.isInteger(msg.attention?.urgent) ? msg.attention.urgent : 0,
+        };
         updateItem();
       }
     },

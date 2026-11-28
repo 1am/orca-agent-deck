@@ -682,10 +682,20 @@ const OPEN_TIP =
 
 /**
  * The status bar button (`contributes.statusBarItems`, id `deck`): it always runs Open panel (the Agent Deck
- * panel), and its text says when that cannot work. Null while connecting, so a reconnect does not flicker.
- * `deckConnected` is the last `deckState` of this connection, else what `helloAck` said.
+ * panel), and its text says when that cannot work, else how many panes need you (`urgent`, what the Attention key
+ * counts). Null while connecting, so a reconnect does not flicker. `deckConnected` and `urgent` are from the last
+ * `deckState` of this connection; before one, `deckConnected` is what `helloAck` said.
  */
-function statusBarItem({ state, deck, versionNote = null, deckConnected = null }) {
+function statusBarItem(status) {
+  const item = itemFor(status);
+  if (!item) return null;
+  const { bell, ...rest } = item;
+  // Every item names its icon, so the bell of a count goes back to the manifest's `link`. Orca 1.4.248 and later take
+  // `icon` in `statusBar.update`; should one not, return `rest` and the button keeps its manifest icon.
+  return { ...rest, icon: bell ? 'bell' : 'link' };
+}
+
+function itemFor({ state, deck, versionNote = null, deckConnected = null, urgent = 0 }) {
   if (versionNote)
     return {
       text: 'Update Agent Deck',
@@ -705,6 +715,13 @@ function statusBarItem({ state, deck, versionNote = null, deckConnected = null }
       text: 'No Stream Deck',
       tone: 'warning',
       tooltip: 'Agent Deck: the Stream Deck app shows no device with Agent Deck keys',
+    };
+  if (urgent > 0)
+    return {
+      text: `${urgent} need you`,
+      tone: 'warning',
+      tooltip: `Agent Deck: ${urgent === 1 ? '1 pane needs' : `${urgent} panes need`} you. Click to open the panel`,
+      bell: true,
     };
   return { text: 'Agent Deck', tone: 'neutral', tooltip: OPEN_TIP };
 }
@@ -1041,7 +1058,7 @@ async function activate(orca) {
   // Orca before 1.4.248 has no status bar for plugins; the button is a convenience, never an error.
   const canShowItem = orca.host?.has?.('statusBar.update') === true;
   let shownItem = '';
-  let lastDeck = { session: -1, connected: null };
+  let lastDeck = { session: -1, connected: null, urgent: 0 };
   /**
    * Whether the Stream Deck app shows a device: the last `deckState` of this connection, else what `helloAck` said.
    * `helloAck` alone goes stale when the deck connects (or goes) after the handshake.
@@ -1052,7 +1069,8 @@ async function activate(orca) {
   };
   const updateItem = () => {
     if (!canShowItem) return;
-    const item = statusBarItem({ ...bridge.status(), deckConnected: deckConnected() });
+    const urgent = lastDeck.session === bridge.status().session ? lastDeck.urgent : 0;
+    const item = statusBarItem({ ...bridge.status(), deckConnected: deckConnected(), urgent });
     const sig = JSON.stringify(item);
     if (!item || sig === shownItem) return;
     shownItem = sig;
@@ -1076,7 +1094,11 @@ async function activate(orca) {
       recorder.frame('b', msg);
       panelApi.onMessage(msg);
       if (msg.type === 'deckState') {
-        lastDeck = { session: bridge.status().session, connected: msg.connected === true };
+        lastDeck = {
+          session: bridge.status().session,
+          connected: msg.connected === true,
+          urgent: Number.isInteger(msg.attention?.urgent) ? msg.attention.urgent : 0,
+        };
         updateItem();
       }
     },

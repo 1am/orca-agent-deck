@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- **Orca's status bar shows how many panes need you.** The Agent Deck button says "2 need you" with a bell, the same count as the Attention key, and goes back to "Agent Deck" when they are answered.
+
 ### Changed
 
 - **Both plugins must be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.

@@ -26,10 +26,20 @@ const OPEN_TIP =
 
 /**
  * The status bar button (`contributes.statusBarItems`, id `deck`): it always runs Open panel (the Agent Deck
- * panel), and its text says when that cannot work. Null while connecting, so a reconnect does not flicker.
- * `deckConnected` is the last `deckState` of this connection, else what `helloAck` said.
+ * panel), and its text says when that cannot work, else how many panes need you (`urgent`, what the Attention key
+ * counts). Null while connecting, so a reconnect does not flicker. `deckConnected` and `urgent` are from the last
+ * `deckState` of this connection; before one, `deckConnected` is what `helloAck` said.
  */
-export function statusBarItem({ state, deck, versionNote = null, deckConnected = null }) {
+export function statusBarItem(status) {
+  const item = itemFor(status);
+  if (!item) return null;
+  const { bell, ...rest } = item;
+  // Every item names its icon, so the bell of a count goes back to the manifest's `link`. Orca 1.4.248 and later take
+  // `icon` in `statusBar.update`; should one not, return `rest` and the button keeps its manifest icon.
+  return { ...rest, icon: bell ? 'bell' : 'link' };
+}
+
+function itemFor({ state, deck, versionNote = null, deckConnected = null, urgent = 0 }) {
   if (versionNote)
     return {
       text: 'Update Agent Deck',
@@ -49,6 +59,13 @@ export function statusBarItem({ state, deck, versionNote = null, deckConnected =
       text: 'No Stream Deck',
       tone: 'warning',
       tooltip: 'Agent Deck: the Stream Deck app shows no device with Agent Deck keys',
+    };
+  if (urgent > 0)
+    return {
+      text: `${urgent} need you`,
+      tone: 'warning',
+      tooltip: `Agent Deck: ${urgent === 1 ? '1 pane needs' : `${urgent} panes need`} you. Click to open the panel`,
+      bell: true,
     };
   return { text: 'Agent Deck', tone: 'neutral', tooltip: OPEN_TIP };
 }

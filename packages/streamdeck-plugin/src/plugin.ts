@@ -10,6 +10,7 @@ import {
 } from '@orca-agent-deck/adapter-runtime';
 import { makeRaiser } from '@orca-agent-deck/window-raiser';
 import { currentHost } from './host.ts';
+import { deckPusher } from './deck-push.ts';
 import { watchHost } from './host-watch.ts';
 import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
@@ -143,19 +144,18 @@ const paneSlot = new PaneSlot(
   raise,
 );
 streamDeck.actions.registerAction(paneSlot);
-/** Last `deckState` sent, so an unchanged deck is not sent again. */
-let lastDeck = '';
-/** Tells A (the Orca panel) how the deck looks, when it changed or `force`d. */
-async function pushDeck(force = false): Promise<void> {
-  const c = await controller();
-  const state = {
-    ...paneSlot.deckState(),
-    panes: c.panelPanes((slot) => paneSlot.keyOfSlot(slot)),
-  };
-  const sig = JSON.stringify(state);
-  if (!force && sig === lastDeck) return;
-  if (bridgeServer.send({ v: PROTOCOL_VERSION, type: 'deckState', ...state })) lastDeck = sig;
-}
+/** Tells A (the Orca panel and its status bar) how the deck looks, when it changed or `force`d. */
+const pushDeck = deckPusher(
+  async () => {
+    const c = await controller();
+    return {
+      ...paneSlot.deckState(),
+      panes: c.panelPanes((slot) => paneSlot.keyOfSlot(slot)),
+      attention: { urgent: c.overview().urgent },
+    };
+  },
+  (state) => bridgeServer.send({ v: PROTOCOL_VERSION, type: 'deckState', ...state }),
+);
 setInterval(() => void pushDeck().catch(logFailure('deck push')), 1000);
 bridgeServer.on('hello', () => {
   panelSelecting = false;

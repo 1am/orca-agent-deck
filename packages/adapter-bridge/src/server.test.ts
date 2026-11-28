@@ -30,7 +30,9 @@ const plugin = (await import(pluginPath.href)) as {
     size: () => number;
   };
   toAgentStatus: (ev: object, now?: number) => Record<string, unknown> | null;
-  statusBarItem: (s: Record<string, unknown>) => { text: string; tone: string } | null;
+  statusBarItem: (
+    s: Record<string, unknown>,
+  ) => { text: string; tone: string; tooltip: string; icon: string } | null;
   createPanelApi: (
     bridge: object,
     opts?: {
@@ -1104,6 +1106,7 @@ describe('the shortcut leaves one outcome line per press', () => {
       rows: 3,
       keys: [],
       layout: [],
+      attention: { urgent: 0 },
     });
     await new Promise((r) => setTimeout(r, 50));
     expect(await a.press()).toBe('Agent Deck panel');
@@ -1160,6 +1163,82 @@ describe('status bar button', () => {
 
   it('keeps the last text while connecting, so a reconnect does not flicker', () => {
     expect(plugin.statusBarItem({ state: 'connecting', deck: null })).toBeNull();
+  });
+
+  it('shows how many panes need you with a bell, and goes back to Agent Deck at 0', () => {
+    const up = { state: 'connected', deck: { connected: true } };
+    expect(plugin.statusBarItem({ ...up, urgent: 1 })).toMatchObject({
+      text: '1 need you',
+      icon: 'bell',
+      tone: 'warning',
+      tooltip: 'Agent Deck: 1 pane needs you. Click to open the panel',
+    });
+    expect(plugin.statusBarItem({ ...up, urgent: 2 })?.tooltip).toBe(
+      'Agent Deck: 2 panes need you. Click to open the panel',
+    );
+    expect(plugin.statusBarItem({ ...up, urgent: 0 })).toMatchObject({
+      text: 'Agent Deck',
+      icon: 'link',
+      tone: 'neutral',
+    });
+  });
+
+  it.each([
+    [{ state: 'connected', deck: { connected: false } }, 'No Stream Deck'],
+    [{ state: 'disconnected', deck: null }, 'Deck offline'],
+    [
+      { state: 'connected', deck: { connected: true }, versionNote: 'B speaks bridge 1' },
+      'Update Agent Deck',
+    ],
+  ])('%o wins over a count, and puts the link icon back', (status, text) => {
+    expect(plugin.statusBarItem({ ...status, urgent: 3 })).toMatchObject({ text, icon: 'link' });
+  });
+
+  it('activate() shows the count of the last deckState, also for a deck that connected after the handshake', async () => {
+    server = new BridgeServer({
+      discoveryPath,
+      ports: [0],
+      deck: () => ({ connected: false, devices: [] }),
+    });
+    await server.start();
+    const updates: { text: string; icon?: string }[] = [];
+    fakeUserDirs();
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
+    await writeDiscovery(defaultDiscoveryPath(), (await readDiscovery(discoveryPath))!);
+    vi.resetModules();
+    const fresh = await freshA('count');
+    await fresh.default({
+      log: () => {},
+      commands: { register: () => {} },
+      events: { on: () => {} },
+      host: {
+        has: (m: string) => m === 'statusBar.update',
+        call: async (m: string, p: { text: string; icon?: string }) => {
+          if (m === 'statusBar.update') updates.push(p);
+          return { ok: true };
+        },
+      },
+    });
+    await until(() => server.connection !== null);
+    const deckState = (urgent: number) =>
+      server.send({
+        v: PROTOCOL_VERSION,
+        type: 'deckState',
+        connected: true,
+        model: '0',
+        cols: 5,
+        rows: 3,
+        keys: [],
+        layout: [],
+        attention: { urgent },
+      });
+    deckState(2);
+    await until(() => updates.at(-1)?.text === '2 need you');
+    expect(updates.at(-1)).toMatchObject({ icon: 'bell' });
+    deckState(0);
+    await until(() => updates.at(-1)?.text === 'Agent Deck');
+    expect(updates.at(-1)).toMatchObject({ icon: 'link' });
   });
 
   it('activate() sets the button from the link, once per change, and skips an Orca without a status bar', async () => {
