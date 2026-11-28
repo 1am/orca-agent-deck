@@ -663,17 +663,30 @@ export const QUOTA_CHARACTER_PX = 44;
  * for the big number, so a six-letter name such as `renota` is not cut merely because it is six letters.
  */
 export function fitQuotaName(name: string, width: number): { text: string; size: number } {
+  if ([...name].length > 6)
+    return {
+      text: truncate(name, MIN_AUX_PX, Math.min(width, textWidth(name, MIN_AUX_PX) - 0.1)),
+      size: MIN_AUX_PX,
+    };
   for (const size of [26, 24, MIN_AUX_PX])
-    if (textWidth(name, size) <= width) return { text: name, size };
+    if (textWidth(name, size) <= width + 0.01) return { text: name, size };
   return { text: truncate(name, MIN_AUX_PX, width), size: MIN_AUX_PX };
 }
 
-/** Width of digits plus percent sign at the given sizes. */
+const PERCENT_GAP = 0;
+const NUMBER_RIGHT_INK = 140;
+const TEXT_INK_SCALE = 1.045;
+
+/** Raster-ink width of digits plus percent sign at the given sizes. */
 function pctWidth(value: number, digitSize: number, percentSize: number): number {
-  return textWidth(String(Math.round(value)), digitSize) + 2 + textWidth('%', percentSize);
+  return (
+    textWidth(String(Math.round(value)), digitSize) +
+    PERCENT_GAP +
+    textWidth('%', percentSize) * TEXT_INK_SCALE
+  );
 }
 
-/** Largest digit size (never below the main-text minimum) whose percent group fits `maxWidth`. */
+/** Largest digit size (never below the main-text minimum) whose percent group fits `maxWidth` of raster ink. */
 function fitDigitSize(
   value: number | null,
   maxWidth: number,
@@ -762,35 +775,44 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const pick = quotaPickWindow(q);
   const value = pick.window?.remaining ?? null;
   const color = quotaAccent(q, value, highContrast);
-  const numberRight = 136;
   let digitSize = 34;
   let fitted = { text: displayQuotaName(q.index, q.name), size: 26 };
-  let numberLeft = numberRight - 44;
+  let numberLeft = NUMBER_RIGHT_INK - 44;
   const rawName = displayQuotaName(q.index, q.name);
-  // Give a long name room by reducing only the digit size (never below 26 px). A short name keeps
-  // the sample's 34 px number; a six-letter name such as renota remains unellipsized.
+  const standardNameX = q.active ? 20 : MX;
+  let nameX = standardNameX;
+  // Keep visual room between the name and digits: 7.5 px in the advance model is about 6 px of
+  // rendered ink after font side bearings. The name is first reduced 26→24→22 px; only when
+  // even 22 px does not fit is the digit reduced, never below 26 px.
+  // The final 100%-style edge case may move an inactive long name 7 px left (still inside the
+  // 4 px outer-text rule); ordinary keys keep the sample's left alignment.
   for (const start of [34, 32, 30, 28, 26]) {
-    digitSize = fitDigitSize(value, 68, start, MIN_AUX_PX);
+    digitSize = fitDigitSize(value, 80, start, MIN_AUX_PX);
     const nw = value === null ? textWidth('—', digitSize) : pctWidth(value, digitSize, MIN_AUX_PX);
-    numberLeft = numberRight - nw;
-    const available = Math.max(24, numberLeft - MX - 8 - (q.active ? 16 : 0));
-    fitted = fitQuotaName(rawName, available);
-    if (fitted.text === rawName || start === 26) break;
+    numberLeft = NUMBER_RIGHT_INK - nw;
+    const nameXs = start === MIN_MAIN_PX ? [standardNameX, q.active ? 16 : 5] : [standardNameX];
+    for (const x of nameXs) {
+      const available = Math.max(24, numberLeft - x - 7.5);
+      fitted = fitQuotaName(rawName, available);
+      if (fitted.text === rawName) {
+        nameX = x;
+        break;
+      }
+    }
+    if (fitted.text === rawName || start === MIN_MAIN_PX) break;
   }
-  const nameX = q.active ? 20 : MX;
   const nameY = 28;
   const activeRing = q.active
     ? `<rect x="8" y="5" width="${(textWidth(fitted.text, fitted.size) + 16).toFixed(1)}" height="30" rx="15" fill="none" stroke="${INK}" stroke-width="2"/>`
     : '';
   let number = '';
   if (value === null) {
-    number = text(numberRight, 34, digitSize, '—', { anchor: 'end', ink: INK, weight: 650 });
+    number = text(NUMBER_RIGHT_INK, 34, digitSize, '—', { anchor: 'end', ink: INK, weight: 650 });
   } else {
-    const percentW = textWidth('%', MIN_AUX_PX);
-    const percentX = numberRight - percentW;
+    const percentX = NUMBER_RIGHT_INK - textWidth('%', MIN_AUX_PX) * TEXT_INK_SCALE;
     const digits = String(Math.round(value));
     number =
-      text((percentX - 2).toFixed(1), 34, digitSize, digits, {
+      text((percentX - PERCENT_GAP).toFixed(1), 34, digitSize, digits, {
         anchor: 'end',
         ink: INK,
         weight: 700,

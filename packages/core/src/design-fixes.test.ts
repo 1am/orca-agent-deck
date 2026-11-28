@@ -157,6 +157,33 @@ describe('quota key: the refine-3 account header', () => {
     expect(seven).toMatch(/>[^<]*…<\/text>/);
     expect(fitQuotaName('A1', 64)).toEqual({ text: 'A1', size: 26 });
   });
+
+  it.each([0, 12, 100])('six letters and %i%% keep at least 6 px in the width model', (value) => {
+    const svg = renderQuotaKey({
+      ...base,
+      active: false,
+      name: 'renota',
+      session: null,
+      weekly: w(value),
+      fable: null,
+    });
+    const nameText = /<text x="([\d.]+)" y="28" font-size="([\d.]+)"[^>]*>([^<]*)<\/text>/.exec(
+      svg,
+    )!;
+    const digitText =
+      /<text x="([\d.]+)" y="34" font-size="([\d.]+)"[^>]*text-anchor="end"[^>]*>\d+<\/text>/.exec(
+        svg,
+      )!;
+    const [, nx, ns, drawn] = nameText;
+    const [, dx, ds] = digitText;
+    const digits = String(value);
+    expect(drawn).toBe('renota');
+    expect(Number(ns)).toBeGreaterThanOrEqual(22);
+    expect(Number(ds)).toBeGreaterThanOrEqual(26);
+    const nameRight = Number(nx) + textWidth(drawn!, Number(ns));
+    const digitLeft = Number(dx) - textWidth(digits, Number(ds));
+    expect(digitLeft - nameRight).toBeGreaterThanOrEqual(6);
+  });
 });
 
 describe('Status key: a long caption breaks before its last word', () => {
