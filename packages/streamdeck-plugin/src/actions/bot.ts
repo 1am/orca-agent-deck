@@ -89,25 +89,31 @@ export function renderBotMark(
       ? '<rect x="8" y="46" width="128" height="48" rx="9" fill="#1c1b22" opacity=".94"/>'
       : '') +
     `<rect x="8" y="${second ? 46 : 52}" width="128" height="${second ? 48 : 34}" rx="9" fill="#1c1b22" opacity=".94"/>` +
-    `<text x="72" y="${second ? 66 : 75}" font-size="${second ? 15 : 16}" fill="#ffffff" text-anchor="middle">${first}</text>` +
+    `<text x="72" y="${second ? 66 : 75}"${fit(first, second ? 15 : 13)} fill="#ffffff" text-anchor="middle">${first}</text>` +
     (second
-      ? `<text x="72" y="84" font-size="11" fill="#c9ced6" text-anchor="middle">${second}</text>`
+      ? `<text x="72" y="84"${fit(second, 11)} fill="#c9ced6" text-anchor="middle">${second}</text>`
       : '');
   return svg.replace('</svg>', strip + '</svg>');
+}
+
+/** The strip is 128 wide; a line wider than 124 is squeezed to that (CJK is a full em, the rest ~.6). */
+function fit(text: string, size: number): string {
+  const width = [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e7f ? size : size * 0.6), 0);
+  return width > 124 ? ' textLength="124" lengthAdjust="spacingAndGlyphs"' : '';
 }
 
 /** What a press says on the key for each outcome (0.3.10: never silent, and not an OK mark when the chat may not be in view). */
 export const BOT_PRESS_MARK = {
   /** Orca accepted selecting the open Home Chat's tab; whether the window shows it cannot be read (0.3.9). */
-  activated: ['Chat を選択', '別の作業場所なら前だけ'] as [string, string],
-  'not-open': ['開いていません', 'Orca を前に出しました'] as [string, string],
-  'no-chat': ['Home Chat がありません', 'Orca を前に出しました'] as [string, string],
+  activated: ['Chat を選択', '別の場所なら前だけ'] as [string, string],
+  'not-open': ['開いていません', 'Orca を前に出した'] as [string, string],
+  'no-chat': ['Home Chat なし', 'Orca を前に出した'] as [string, string],
   /** The Bot was renamed: no Bot of that name. */
   missing: ['Bot が見つからない'] as [string],
   /** Nothing could be read: Orca came forward, that is all the key did. */
-  raised: ['Orca を前に出しました'] as [string],
+  raised: ['Orca を前に出した'] as [string],
   /** Orca refused to select the tab (the alert as well). */
-  failed: ['Chat を選べませんでした', 'Orca を前に出しました'] as [string, string],
+  failed: ['Chat を選べない', 'Orca を前に出した'] as [string, string],
 };
 
 /**

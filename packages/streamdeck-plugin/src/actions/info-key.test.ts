@@ -204,6 +204,11 @@ describe('the Attention key says when the Pane keys are not in view (0.3.10)', (
     expect(svg).toContain('Pane キー不在');
     expect(svg).toContain('待ちなし'); // the count stays readable below the note
     expect(svg.match(/<svg /g)).toHaveLength(1);
+    // each line fits the 136 px strip (CJK is a full em, the rest ~.6)
+    for (const [, line = ''] of svg.matchAll(/<text x="72" y="(?:17|30)"[^>]*>([^<]*)<\/text>/g)) {
+      const width = [...line].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e7f ? 11 : 6.6), 0);
+      expect(width).toBeLessThanOrEqual(124);
+    }
     vi.advanceTimersByTime(PANE_KEYS_GONE_MS + 1);
     expect(paneKeysNotInView()).toBe(false);
     expect(key.draw('K1', { tone: 'unmapped', value: '0', caption: '待ちなし' })).not.toContain(

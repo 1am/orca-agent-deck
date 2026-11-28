@@ -39,9 +39,14 @@ export const PANE_KEYS_NOTE = 'Pane キー不在 · 窓を閉じ/Orca を選ぶ'
 
 /** `svg` with `note` in a strip over its top (the key's own image stays below it). */
 export function withNote(svg: string, note: string): string {
+  // Two short lines (what · what to do), 11 px: one line of this does not fit a key's width.
+  const [what, todo] = note.split(' · ');
+  const text = todo
+    ? `<text x="72" y="17" font-size="11" fill="#ffffff" text-anchor="middle">${what}</text>` +
+      `<text x="72" y="30" font-size="11" fill="#c9ced6" text-anchor="middle">${todo}</text>`
+    : `<text x="72" y="24" font-size="11" fill="#ffffff" text-anchor="middle">${what}</text>`;
   return svg.replace(
     '</svg>',
-    `<rect x="4" y="4" width="136" height="22" rx="6" fill="#1c1b22" opacity=".94"/>` +
-      `<text x="72" y="19" font-size="11" fill="#ffffff" text-anchor="middle">${note}</text></svg>`,
+    `<rect x="4" y="4" width="136" height="${todo ? 34 : 22}" rx="6" fill="#1c1b22" opacity=".94"/>${text}</svg>`,
   );
 }

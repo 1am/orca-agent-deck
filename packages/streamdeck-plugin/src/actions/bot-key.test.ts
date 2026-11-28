@@ -277,7 +277,7 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     // Selected: the key says so, and that the window may show another workspace (what Orca shows
     // cannot be read, 0.3.9). Not an OK mark: it may not have switched.
     expect(lastSvg(k)).toContain('Chat を選択');
-    expect(lastSvg(k)).toContain('別の作業場所なら前だけ');
+    expect(lastSvg(k)).toContain('別の場所なら前だけ');
     expect(k.showOk).not.toHaveBeenCalled();
     expect(k.showAlert).not.toHaveBeenCalled();
   });
@@ -324,8 +324,8 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     const { key, k, raise } = await makeKey('no-chat');
     await key.onKeyDown(down(k));
     expect(raise).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('Home Chat がありません');
-    expect(lastSvg(k)).toContain('Orca を前に出しました');
+    expect(lastSvg(k)).toContain('Home Chat なし');
+    expect(lastSvg(k)).toContain('Orca を前に出した');
     expect(k.showOk).not.toHaveBeenCalled();
   });
 
@@ -344,7 +344,7 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
       const first = {
         activated: 'Chat を選択',
         'not-open': '開いていません',
-        'no-chat': 'Home Chat がありません',
+        'no-chat': 'Home Chat なし',
       }[outcome];
       expect(lastSvg(k)).toContain(first);
       const lines = info.mock.calls.map((c) => String(c[0]));
@@ -354,14 +354,14 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     },
   );
 
-  it('a press with no runtime route (raised only): the key says「Orca を前に出しました」and shows OK', async () => {
+  it('a press with no runtime route (raised only): the key says「Orca を前に出した」and shows OK', async () => {
     const { key, k, raise } = await makeKey('none');
     const { default: sd } = await import('@elgato/streamdeck');
     const info = vi.mocked(sd.logger.info);
     info.mockClear();
     await key.onKeyDown(down(k));
     expect(raise).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('Orca を前に出しました');
+    expect(lastSvg(k)).toContain('Orca を前に出した');
     expect(k.showOk).toHaveBeenCalledTimes(1);
     expect(info.mock.calls.map((c) => String(c[0]))[1]).toBe(
       'press Bot key=K1 bot=cursorvers -> raised only',
@@ -373,7 +373,7 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     await key.onKeyDown(down(k));
     expect(raise).toHaveBeenCalledTimes(1);
     expect(k.setImage).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('Chat を選べませんでした');
+    expect(lastSvg(k)).toContain('Chat を選べない');
     expect(k.showOk).not.toHaveBeenCalled();
     expect(k.showAlert).toHaveBeenCalledTimes(1);
   });
@@ -408,16 +408,36 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
         stale: false,
       },
       null,
-      ['開いていません', 'Orca を前に出しました'],
+      ['開いていません', 'Orca を前に出した'],
     );
     expect(svg).toContain('data-state="needs"');
     expect(svg).toContain('開いていません</text>');
-    expect(svg).toContain('Orca を前に出しました</text></svg>');
+    expect(svg).toContain('Orca を前に出した</text></svg>');
     expect(svg.match(/<svg /g)).toHaveLength(1);
   });
 });
 
 describe('the Bot press mark (0.3.10)', () => {
+  it('every mark line fits the 128 px strip: a long one is squeezed with textLength', async () => {
+    const { renderBotMark, BOT_PRESS_MARK } = await load();
+    const view = {
+      key: 'orca',
+      name: 'Orca Bots',
+      color: '#4da3ff',
+      state: 'idle',
+      needs: null,
+      stale: false,
+    } as never;
+    for (const lines of Object.values(BOT_PRESS_MARK)) {
+      const svg = renderBotMark(view, null, lines);
+      const texts = [...svg.matchAll(/<text x="72" y="(?:66|75|84)"([^>]*)>([^<]*)<\/text>/g)];
+      expect(texts.map((m) => m[2])).toEqual(lines);
+      for (const [, attrs] of texts) expect(attrs).not.toContain('textLength');
+    }
+    const wide = renderBotMark(view, null, ['Chat を選べませんでした', 'Orca を前に出しました']);
+    expect(wide.match(/textLength="124"/g)).toHaveLength(1);
+  });
+
   it('two lines: what happened and why, one strip over the key', async () => {
     const { renderBotMark } = await load();
     const svg = renderBotMark(
@@ -430,10 +450,10 @@ describe('the Bot press mark (0.3.10)', () => {
         stale: false,
       },
       null,
-      ['Chat を選択', '別の作業場所なら前だけ'],
+      ['Chat を選択', '別の場所なら前だけ'],
     );
     expect(svg).toContain('>Chat を選択</text>');
-    expect(svg).toContain('別の作業場所なら前だけ</text>');
+    expect(svg).toContain('別の場所なら前だけ</text>');
     expect(svg.match(/<svg /g)).toHaveLength(1);
     // One line: the strip is lower and there is no second line.
     const one = renderBotMark(
@@ -446,9 +466,9 @@ describe('the Bot press mark (0.3.10)', () => {
         stale: false,
       },
       null,
-      ['Orca を前に出しました'],
+      ['Orca を前に出した'],
     );
-    expect(one).toContain('>Orca を前に出しました</text>');
+    expect(one).toContain('>Orca を前に出した</text>');
     expect(one).not.toContain('font-size="11"');
   });
 });
