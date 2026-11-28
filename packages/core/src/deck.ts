@@ -5,7 +5,7 @@ import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts'
 import { PaneRegistry } from './registry.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
-import { rank } from './priority.ts';
+import { endedBadly, overviewOf, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
 import { deriveDeckState, lineTwo, type DeckState, type PaneObservation } from './status.ts';
 
 export type AssignReason =
@@ -62,30 +62,6 @@ const FOCUS_FROM_SNAPSHOT_MS = 300;
 /** The longest a refresh may take; CLI calls time out after 5 s, so only a hung one gets here. */
 const REFRESH_DEADLINE_MS = 10_000;
 
-export type HealthMode = 'live' | 'degraded' | 'down';
-
-/** What the Status and Attention keys show. */
-export interface Overview {
-  mode: HealthMode;
-  version: string | null;
-  unsupported: boolean;
-  /** Orca answered the health check, but its latest listing did not parse: the panes are the last good read. */
-  badResponse: boolean;
-  /** Hosts whose panes are currently missing. */
-  hostsDown: number;
-  /** The same hosts by name (alias, Orca's name, else the id), for the Setup list. */
-  hostsDownNames: string[];
-  /** Number of panes that need the user (needs_input, awaiting_reply, error). */
-  urgent: number;
-  /** State of the most urgent pane; null when nothing is urgent. */
-  topState: DeckState | null;
-  /** Urgent panes that are on no key (overflow): the Attention key shows them as "+N". */
-  offDeck: number;
-  /** Reads are served by the runtime socket (no CLI spawns). */
-  fast: boolean;
-}
-
-/** One row of the Property Inspector picker. */
 /** One pane the key settings and the Orca panel offer (the `deckState.panes` entry). */
 export interface PaneRow {
   paneKey: string;
@@ -123,9 +99,6 @@ export interface SlotConfig {
 }
 
 export type PressResult = 'focused' | 'failed' | 'unmapped';
-
-/** The pane's process crashed or exited non-zero: Orca lists it with no agent, but it needs a look. */
-const endedBadly = (p: PaneInfo): boolean => p.exitCause === 'crash' || p.exitCause === 'nonzero';
 
 /** A focus that failed because Orca no longer knows the handle (it restarted, or the pane closed). */
 function isStaleHandle(r: { error?: string; code?: string }): boolean {
@@ -791,24 +764,16 @@ export class DeckController {
     return down.filter((h) => this.busyHosts.has(h) || mapped.has(h));
   }
 
-  /** Health plus urgent count, from the latest refresh. */
+  /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
   overview(): Overview {
-    const urgent = this.urgentPanes();
-    const onKeys = this.store.mappedPaneKeys();
-    // Omitted hosts keep their keys' last known state; only hosts no listing reached are down.
-    const down = this.downHostsInUse();
-    return {
-      mode: !this.orcaRunning ? 'down' : this.health.live ? 'live' : 'degraded',
-      version: this.health.version,
-      unsupported: this.health.unsupported,
-      badResponse: this.orcaRunning && this.readFailure !== null,
-      hostsDown: down.length,
-      hostsDownNames: down.map((id) => this.downHostName(id)),
-      urgent: urgent.length,
-      topState: urgent[0]?.state ?? null,
-      offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,
-      fast: this.health.fast,
-    };
+    return overviewOf({
+      orcaRunning: this.orcaRunning,
+      health: this.health,
+      readFailure: this.readFailure,
+      downHosts: this.downHostsInUse().map((id) => this.downHostName(id)),
+      urgent: this.urgentPanes(),
+      onKeys: this.store.mappedPaneKeys(),
+    });
   }
 
   /** Focuses the most urgent pane; repeated presses walk down the list and wrap around. */
@@ -823,26 +788,14 @@ export class DeckController {
     return r;
   }
 
-  private urgentPanes(): { pane: PaneInfo; state: DeckState }[] {
+  private urgentPanes(): UrgentPane[] {
     if (!this.orcaRunning) return [];
     const down = new Set(this.snapshot.omittedHostIds);
-    return (
-      this.snapshot.panes
-        .filter((p) => (p.agentType || endedBadly(p)) && !p.orphaned)
-        .map((pane) => ({
-          pane,
-          state: deriveDeckState(this.observe(pane.paneKey, pane, down.has(pane.hostId))).state,
-          lastActivityAt: this.statusByKey.get(pane.paneKey)?.stateStartedAt ?? 0,
-        }))
-        // Permission prompts and questions wait for an answer; an error drops out once acknowledged.
-        .filter(
-          (e) =>
-            e.state === 'needs_input' ||
-            e.state === 'awaiting_reply' ||
-            (e.state === 'error' && this.acks.view(e.pane.paneKey, Date.now())?.unread !== false),
-        )
-        // Most urgent state first; within a state the pane that has waited longest.
-        .sort((a, b) => rank(a) - rank(b) || a.lastActivityAt - b.lastActivityAt)
+    return urgentPanes(
+      this.snapshot.panes,
+      (p) => deriveDeckState(this.observe(p.paneKey, p, down.has(p.hostId))).state,
+      (p) => this.statusByKey.get(p.paneKey)?.stateStartedAt ?? 0,
+      (p) => this.acks.view(p.paneKey, Date.now())?.unread,
     );
   }
 
