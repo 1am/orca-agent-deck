@@ -29,9 +29,9 @@ it('mapping still focuses the right pane after Orca restart rotates handles', as
   const adapter = new CliAdapter(exec);
   const registry = new PaneRegistry();
   registry.update((await adapter.snapshot()).panes);
-  const target = registry.resolve({ paneKey: 'tab-1:leaf-b' });
+  const target = registry.get('tab-1:leaf-b');
   expect(target).toBeDefined();
-  const oldHandle = target?.pane.handle;
+  const oldHandle = target?.handle;
 
   restart(s);
   // stale handle fails, rebuilt registry succeeds
@@ -39,7 +39,7 @@ it('mapping still focuses the right pane after Orca restart rotates handles', as
     (await adapter.focus({ paneKey: 'tab-1:leaf-b', hostId: 'local', handle: oldHandle ?? '' })).ok,
   ).toBe(false);
   registry.update((await adapter.snapshot()).panes);
-  const fresh = registry.resolve({ paneKey: 'tab-1:leaf-b' })?.pane;
+  const fresh = registry.get('tab-1:leaf-b');
   expect(fresh?.handle).not.toBe(oldHandle);
   expect(
     (
