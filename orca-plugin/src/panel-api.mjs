@@ -58,7 +58,7 @@ export function createPanelApi(
     log = () => {},
   } = {},
 ) {
-  // The panel is in view with a key's details open: B hands deck taps to it.
+  // The panel is in view (a key chosen or not): B hands deck taps to it.
   let selecting = false;
   const sendSelect = () => {
     if (bridge.status().state === 'connected')

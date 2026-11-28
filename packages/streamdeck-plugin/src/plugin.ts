@@ -85,7 +85,7 @@ const raise = async () => {
 // One controller shared by all actions (created lazily, after connect).
 let shared: Promise<DeckController> | undefined;
 const controller = () => (shared ??= createController());
-/** A's `panelSelect`: the Orca panel is in view and open for mapping, so a tap on a key selects it there. */
+/** A's `panelSelect`: the Orca panel is in view, so a tap on a key selects it there. */
 let panelSelecting = false;
 /**
  * A hidden panel cannot say so, so its `panelSelect` lapses unless A renews it (A does, every second, while in view).

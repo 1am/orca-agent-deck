@@ -55,7 +55,7 @@ export const assignKey = base('assignKey').extend({
 export const unmapKey = base('unmapKey').extend({ requestId: z.string(), key });
 /** A asks B to show its sidebar panel `panelId` (B calls Orca's `plugins.open`; A has no call for it). */
 export const openPanel = base('openPanel').extend({ requestId: z.string(), panelId: z.string() });
-/** The Orca panel is in view and open for mapping (`on`), or no longer; B then sends `keyPicked` on a tap. */
+/** The Orca panel is in view (`on`, a key chosen or not), or no longer; while on, B sends `keyPicked` on a tap. */
 export const panelSelect = base('panelSelect').extend({ on: z.boolean() });
 
 // B -> A

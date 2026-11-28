@@ -2,7 +2,7 @@
 // key marks it and shows its details under the grid (like the key settings in the Stream Deck app): what it shows,
 // Unmap, the focused pane and the panes Orca lists. The details stay open after a choice; Back closes them.
 // Opened from the status bar button or the shortcut it shows the key of the focused pane (details open), else the
-// bare grid. While the panel is in view with a key's details open, a tap on a deck key opens that key here.
+// bare grid. While the panel is in view, a tap on a deck key opens that key here, also before any key was chosen.
 // Orca draws this tree with its own controls (ui: "components", no build step). The deck is plugin B's: this
 // panel only asks plugin A (main.mjs) for its state (`deck.get`, and `deck.changed` pushes) and sends choices
 // (`deck.assign`, `deck.unmap`, `deck.panelSelect`).
@@ -136,11 +136,10 @@ let visible = null;
 /** What the worker was last told about deck taps, so a redraw sends only a change. */
 let selectSent = null;
 
-/** Whether deck taps should open keys here: in view, deck connected, and a key's details open. */
+/** Whether deck taps should open keys here: the panel is live (deck connected) and in view, a key chosen or not. */
 function wantSelecting() {
   const v = read(view);
-  const live = v && v.status === 'ok' && v.deck.connected;
-  return !!live && (visible ? read(visible) : true) && read(picking) !== null;
+  return !!(v && v.status === 'ok' && v.deck.connected) && inView();
 }
 
 /** The panel is drawn on screen (not hidden, not behind another sidebar tab); true where Orca gives no signal. */
@@ -170,7 +169,7 @@ const SELECT_HEARTBEAT_MS = 1000;
 const VISIBLE_POLL_MS = 500;
 
 /**
- * Deck taps open keys here only while the panel is in view with a key's details open. Called while drawing, which
+ * Deck taps open keys here only while the panel is in view (see `wantSelecting`). Called while drawing, which
  * re-runs on each change of what it reads, and by a timer that re-reads `visible` (Orca offers no way to be told
  * of a hide); the request leaves after the draw. `renew` repeats an on so B keeps it.
  */

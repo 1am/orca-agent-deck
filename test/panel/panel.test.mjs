@@ -272,7 +272,7 @@ test('the search narrows the pane list by title, tab, agent or host', async () =
   await view.unmount();
 });
 
-test('deck taps open a key here only while the panel is in view with a key open', async () => {
+test('deck taps open a key here whenever the panel is in view, also before any key is chosen', async () => {
   const selects = [];
   const host = mockHost({
     requests: {
@@ -282,21 +282,23 @@ test('deck taps open a key here only while the panel is in view with a key open'
   });
   const view = await mount(panel, { host });
   await view.settled();
-  assert.deepEqual(selects, [false], 'no key open: deck taps focus as usual');
+  assert.deepEqual(selects, [false, true], 'off until the deck is in, then on with no key chosen');
+  assert.ok(!view.find({ text: 'Key 5' }), 'no key chosen yet');
   await view.post('deck.keyPicked', { key: 5 });
   await view.settled();
-  assert.deepEqual(selects, [false, true]);
-  assert.ok(view.find({ text: 'Key 5' }), "the tapped key's details open");
+  assert.ok(view.find({ text: 'Key 5' }), "the first tapped key's details open");
+  assert.deepEqual(selects, [false, true], 'still on, nothing new to send');
   await view.setVisible(false);
   await view.settled();
   assert.deepEqual(selects, [false, true, false], 'hidden: deck taps focus again');
   await view.setVisible(true);
-  await view.press({ text: 'Back' });
-  assert.equal(selects.at(-1), false, 'Back: off at once, before any redraw settles');
   await view.settled();
-  assert.equal(selects.at(-1), false, 'no key open');
+  assert.equal(selects.at(-1), true, 'in view again: on');
+  await view.press({ text: 'Back' });
+  await view.settled();
+  assert.equal(selects.at(-1), true, 'Back closes the details; taps still open keys here');
   await view.unmount();
-  assert.equal(selects.at(-1), false);
+  assert.equal(selects.at(-1), false, 'closed: deck taps focus again');
   assert.deepEqual(view.errors, []);
 });
 
@@ -311,7 +313,7 @@ test('a panel that stays in view renews its panelSelect so B keeps it; a hide st
   const view = await mount(panel, { host });
   await view.post('deck.keyPicked', { key: 5 });
   await view.settled();
-  assert.deepEqual(selects, [false, true], 'off on the first draw (no key open yet), then on');
+  assert.deepEqual(selects, [false, true], 'off on the first draw (no deck yet), then on');
   await new Promise((r) => globalThis.setTimeout(r, 1300));
   await view.settled();
   assert.deepEqual(selects, [false, true, true], 'renewed every second while in view');

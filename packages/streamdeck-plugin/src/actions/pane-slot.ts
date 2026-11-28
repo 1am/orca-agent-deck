@@ -38,7 +38,7 @@ interface Key {
 }
 
 /**
- * The Orca panel, the one place a key is mapped. While it is open for mapping `pick` hands it a tapped key
+ * The Orca panel, the one place a key is mapped. While it is in view `pick` hands it a tapped key
  * (false: it could not be sent); `open` shows it at a held key's details (false: it could not be opened) or, while
  * the panel is already in view, hides the right sidebar instead ('hidden').
  */
@@ -154,7 +154,7 @@ export class PaneSlot extends SingletonAction {
     if (!this.gestures.keyUp(ev.action.id)) return;
     const id = ev.action.id;
     const c = await this.controller();
-    // With the Orca panel open for mapping a tap selects the key there (its details open).
+    // With the Orca panel in view a tap selects the key there (its details open).
     const key = this.panel.selecting() ? this.keyOfSlot(id) : null;
     if (key !== null && this.panel.pick(key)) {
       // The panel's details change in Orca: bring it forward, no pane focus change.

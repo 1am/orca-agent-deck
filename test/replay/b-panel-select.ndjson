@@ -1,4 +1,4 @@
-{"v":2,"name":"b-panel-select","description":"The Orca panel is in view and open for mapping (panelSelect on): a tap on a key that shows a pane opens it in the panel (keyPicked) instead of focusing; a free key opens in the panel too; panelSelect off gives taps back their focus. Revert check: ignore panelSelect in plugin B (plugin.ts): the tap on key 1 focuses pane a and no keyPicked arrives.","sides":["b"],"keys":{"1":"a"}}
+{"v":2,"name":"b-panel-select","description":"The Orca panel is in view (panelSelect on, a key chosen in it or not: B does not know): a tap on a key that shows a pane opens it in the panel (keyPicked) instead of focusing (B logs the panel path, which never focuses); a free key opens in the panel too; panelSelect off gives taps back their focus. Revert check: ignore panelSelect in plugin B (plugin.ts): the tap on key 1 focuses pane a and no keyPicked arrives.","sides":["b"],"keys":{"1":"a"}}
 {"at":0,"do":"orca.pane.add","pane":"a"}
 {"at":0,"do":"orca.pane.add","pane":"b"}
 {"at":0,"do":"orca.focus","pane":"b"}
@@ -8,6 +8,7 @@
 {"at":200,"do":"deck.down","key":1}
 {"at":200,"do":"deck.up","key":1}
 {"at":200,"do":"bridge.frame","from":"b","frame":{"type":"keyPicked","key":1}}
+{"at":300,"do":"expect.log","contains":"-> key 1 opened in the Orca panel, Orca raised"}
 {"at":400,"do":"deck.down","key":2}
 {"at":400,"do":"deck.up","key":2}
 {"at":400,"do":"bridge.frame","from":"b","frame":{"type":"keyPicked","key":2}}

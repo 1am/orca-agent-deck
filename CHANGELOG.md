@@ -10,6 +10,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Fixed
 
+- **With the Agent Deck panel open, the first press of a deck key now selects that key**, even before any key was chosen in the panel.
 - **Cmd+Option+K (Ctrl+Alt+K) opens the Agent Deck panel when the Stream Deck connected after Orca.** It used to say "Stream Deck not connected" until the Orca plugin reconnected. Each press now also leaves one line in the plugin log saying how it ended.
 
 ### Removed
