@@ -6,6 +6,7 @@
 //                                that orca-plugin/main.mjs is a fresh build of orca-plugin/src
 //   release.ts strip-debug       turn off the Node inspector in the Stream Deck manifest (make package, CI release)
 //   release.ts root-manifest     write orca-plugin.json at the repository root (keeps the repository-root copy in sync)
+import { setTopLevelString } from './json-field.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -51,7 +52,7 @@ function setVersion(version: string): void {
   const m = SEMVER.exec(version);
   if (!m) throw new Error(`not a SemVer version: ${version}`);
   for (const file of [rootPkg, sdPkg, orcaManifest])
-    writeJson(file, { ...readJson(file), version });
+    writeFileSync(file, setTopLevelString(readFileSync(file, 'utf8'), 'version', version));
   // The version the Orca plugin reports to the Stream Deck plugin, then the bundle that carries it.
   const src = readFileSync(orcaVersionFile, 'utf8');
   // Compare on the pattern, not the result: re-setting the current version changes nothing.
@@ -60,7 +61,8 @@ function setVersion(version: string): void {
   writeFileSync(orcaVersionFile, src.replace(PLUGIN_VERSION_RE, `$1${version}$2`));
   buildOrca();
   // Stream Deck manifests need four numeric parts, so a prerelease suffix is dropped.
-  writeJson(manifest, { ...readJson(manifest), Version: `${m[1]}.${m[2]}.${m[3]}.0` });
+  const sdVersion = `${m[1]}.${m[2]}.${m[3]}.0`;
+  writeFileSync(manifest, setTopLevelString(readFileSync(manifest, 'utf8'), 'Version', sdVersion));
   console.log(`version set to ${version} (manifest ${m[1]}.${m[2]}.${m[3]}.0)`);
 }
 
