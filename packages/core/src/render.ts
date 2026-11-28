@@ -789,6 +789,16 @@ function quotaRows(
  * all-model remaining share as the big number, thin bars with readable window names, and the selected
  * window's reset. A provider sign-in failure replaces the number with a short Japanese notice.
  */
+export function quotaFooterText(q: QuotaView): string {
+  return q.footer.text
+    ? q.footer.kind === 'reset' && q.footer.letter
+      ? `${q.footer.letter}${q.footer.text}`
+      : q.footer.text
+    : q.footer.kind === 'none'
+      ? '未取得'
+      : '';
+}
+
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
   const highContrast = o.highContrast === true;
@@ -858,16 +868,7 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       : rows
           .map((row, i) => quotaBarRow(q, row.key, row.label, ys[i] ?? 109, 'weekly', color))
           .join('');
-  const footerText =
-    signin || missing
-      ? ''
-      : q.footer.text
-        ? q.footer.kind === 'reset' && q.footer.letter
-          ? `${q.footer.letter} ${q.footer.text}`
-          : q.footer.text
-        : q.footer.kind === 'none'
-          ? '未取得'
-          : '';
+  const footerText = signin || missing ? '' : quotaFooterText(q);
   const staleFooter = q.footer.kind === 'last' || q.footer.kind === 'retry';
   const footerInk = staleFooter ? DIM : INK;
   const glyph =

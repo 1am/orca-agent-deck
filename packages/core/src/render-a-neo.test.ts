@@ -181,7 +181,7 @@ describe('quota key', () => {
     expect(svg).toContain('>5時間</text>');
     expect(svg).toContain('>週</text>');
     expect(svg).toContain('>Fable</text>');
-    expect(svg).toContain('>週 あと1時間</text>');
+    expect(svg).toContain('>週あと1時間</text>');
     // Account names are 26 px or less, the big digits up to 34 px, never below the minimums.
     expect(fontSizes(svg)).toEqual(expect.arrayContaining([26, 34]));
     expect(svg).toContain('data-active="true"');
@@ -207,7 +207,7 @@ describe('quota key', () => {
   });
 
   it('footer kinds: relative reset, retry and last-read times', () => {
-    expect(renderQuotaKey(base)).toContain('>週 あと1時間</text>');
+    expect(renderQuotaKey(base)).toContain('>週あと1時間</text>');
     const retry = renderQuotaKey({
       ...base,
       waiting: true,

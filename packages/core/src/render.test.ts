@@ -216,7 +216,7 @@ it('renders Codex usage with readable window names and Grok sign-in expiry as Ja
   expect(codex).toContain('data-provider="codex"');
   expect(codex).toContain('>Codex</text>');
   expect(codex).toContain('>週</text>');
-  expect(codex).toContain('>週 あと3日</text>');
+  expect(codex).toContain('>週あと3日</text>');
   expect(codex).not.toContain('>Fable</text>');
   const grok = renderQuotaKey({
     ...base,
@@ -315,4 +315,23 @@ it('statusInfo says the Orca response was unexpected, not that Orca is down', as
       hostsDown: 0,
     }),
   ).toEqual({ tone: 'error', value: '!', caption: 'Orca 応答エラー' });
+});
+
+it('quota footer exact drawn strings stay inside 4 px margins at 22 px', async () => {
+  const { quotaFooterText, textWidth } = await import('./render.ts');
+  const base = { kind: 'reset' as const, letter: '週' };
+  const cases = [
+    ...Array.from({ length: 59 }, (_, i) => `あと${i + 1}分`),
+    ...Array.from({ length: 23 }, (_, i) => `あと${i + 1}時間`),
+    ...Array.from({ length: 7 }, (_, i) => `あと${i + 1}日`),
+  ].map((text) => ({ ...base, text }));
+  for (const footer of cases) {
+    const drawn = quotaFooterText({ footer } as never);
+    expect(textWidth(drawn, 22) * 0.92, drawn).toBeLessThanOrEqual(128);
+  }
+  for (const text of ['待機 08:37', '失敗 08:37', '旧値 08:37']) {
+    const drawn = quotaFooterText({ footer: { kind: 'retry', text } } as never);
+    expect(drawn).toBe(text);
+    expect(textWidth(drawn, 22) * 0.92, drawn).toBeLessThanOrEqual(128);
+  }
 });
