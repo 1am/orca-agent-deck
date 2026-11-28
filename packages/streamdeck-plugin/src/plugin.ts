@@ -245,8 +245,8 @@ const attentionKey = new AttentionKey(controller);
 // CLI), one exec route for all of them.
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
 const quotaKey = new QuotaKey(controller, accountListSource(execRoute));
-// A Bot key press switches to the Bot's Home Chat when its tab is already open, and raises Orca
-// (see actions/bot.ts for why it opens no chat).
+// A Bot key press raises Orca and selects the Bot's open Home Chat tab (the window follows only while
+// it shows the Bot's workspace; see actions/bot.ts for why it opens no chat and says no「switched」).
 const botKey = new BotKey(controller, botReadSource(execRoute), raise, undefined, (matchName) =>
   showBotChat(runtime, matchName),
 );

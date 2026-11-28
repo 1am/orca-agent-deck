@@ -36,9 +36,9 @@ const OPEN = {
 const WORKTREE = 'id:folder:fw-1';
 
 describe('showBotChat (a Bot key press)', () => {
-  it('activates the open Home Chat tab, host navigation only', async () => {
+  it('selects the open Home Chat tab, host navigation only (what the window shows is not promised)', async () => {
     const r = fakeRuntime({ 'bots.list': bot(), 'session.tabs.list': OPEN });
-    expect(await showBotChat(r.client, 'Cursorvers Bot')).toBe('shown');
+    expect(await showBotChat(r.client, 'Cursorvers Bot')).toBe('activated');
     expect(r.methods()).toEqual([...BOT_CHAT_SHOW_METHODS]);
     expect(r.calls[1]!.params).toEqual({ worktree: WORKTREE });
     expect(r.calls[2]!.params).toEqual({

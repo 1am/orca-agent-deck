@@ -150,7 +150,79 @@ describe('Bot key with a user picture', () => {
   });
 });
 
-describe('Bot key press (0.3.8: switch to the open Home Chat, else only raise Orca)', () => {
+describe('Bot key picture: a late file and quick path changes', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    ui.action = undefined;
+  });
+
+  /** A key whose picture reader knows one good path and fails every other. */
+  const makeKey = async () => {
+    const { BotKey } = await load();
+    const read = vi.fn(async (p: string) => (p === '/good.png' ? PICTURE : null));
+    const { KeyPictures } = await import('../key-picture.ts');
+    const source = vi.fn(async () => ({ kind: 'unreadable' as const }));
+    const key = new BotKey(async () => ({}) as never, source, undefined, new KeyPictures(read));
+    return { key, read, source };
+  };
+
+  it('a path that could not be read is read again when the settings come again; a read one is not', async () => {
+    const { key, read } = await makeKey();
+    const k = act();
+    await key.onWillAppear(withSettings(k, { bot: 'cursorvers', image: '/late.png' }));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(lastSvg(k)).not.toContain('<image');
+    // The same path again (inspector opened, settings sent): read again, and now the file is there.
+    (read as ReturnType<typeof vi.fn>).mockImplementation(async (p: string) =>
+      p === '/late.png' ? PICTURE : null,
+    );
+    await key.onDidReceiveSettings(withSettings(k, { bot: 'cursorvers', image: '/late.png' }));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(lastSvg(k)).toContain(`href="${PICTURE}"`);
+    await key.onDidReceiveSettings(withSettings(k, { bot: 'cursorvers', image: '/late.png' }));
+    expect(read).toHaveBeenCalledTimes(2); // read once: kept
+  });
+
+  it('two quick path changes that read out of order: the latest path wins', async () => {
+    const { KeyPictures } = await import('../key-picture.ts');
+    const pending = new Map<string, (p: string | null) => void>();
+    /** A reader with a picture only for `/fast.png`; `/slow.png` and `/x.png` are answered by the test later. */
+    const slow = new KeyPictures((p) => {
+      if (p === '/fast.png') return Promise.resolve(PICTURE);
+      return p === '/slow.png' || p === '/x.png'
+        ? new Promise((resolve) => pending.set(p, resolve))
+        : Promise.resolve(null);
+    });
+    const { BotKey } = await load();
+    const k = act();
+    const key = new BotKey(
+      async () => ({}) as never,
+      async () => ({ kind: 'unreadable' as const }),
+      undefined,
+      slow,
+    );
+    await key.onWillAppear(withSettings(k, { image: '/none.png' })); // the key is on the deck
+    const first = key.onDidReceiveSettings(withSettings(k, { image: '/slow.png' }));
+    // Not awaited: the second change comes while the first read is still running.
+    await key.onDidReceiveSettings(withSettings(k, { image: '/fast.png' }));
+    pending.get('/slow.png')!(null);
+    await first;
+    expect(lastSvg(k)).toContain(`href="${PICTURE}"`); // the latest path's picture, not the slow read's nothing
+    expect(key.setting('K1')).toEqual({ bot: 'orca', image: '/fast.png' });
+    // A key that leaves while its read runs: the late picture is not kept for it (no throw, nothing set).
+    const gone = act();
+    gone.id = 'K2';
+    const third = key.onWillAppear(withSettings(gone, { image: '/x.png' }));
+    key.onWillDisappear(evt(gone, {}));
+    pending.get('/x.png')!(PICTURE);
+    await third;
+    expect(key.setting('K1')).toEqual({ bot: 'orca', image: '/fast.png' });
+    expect(key.setting('K2')).toEqual({ bot: 'orca', image: '' });
+  });
+});
+
+describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise Orca)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.resetModules();
@@ -162,7 +234,7 @@ describe('Bot key press (0.3.8: switch to the open Home Chat, else only raise Or
 
   /** A key with a Bot picture on it, shown once; `show` answers `outcome`. */
   const makeKey = async (
-    outcome: 'shown' | 'not-open' | 'no-chat' | 'failed' | 'throws' | 'none',
+    outcome: 'activated' | 'not-open' | 'no-chat' | 'failed' | 'throws' | 'none',
   ) => {
     const { BotKey } = await load();
     const { KeyPictures } = await import('../key-picture.ts');
@@ -189,16 +261,19 @@ describe('Bot key press (0.3.8: switch to the open Home Chat, else only raise Or
     await key.onWillAppear(withSettings(k, { bot: 'cursorvers', image: '/good.png' }));
     const own = lastSvg(k); // the key's image as shown before the press
     k.setImage.mockClear();
-    return { key, k, raise, show, sawRaise: () => sawRaise, own };
+    return { key, k, raise, show, source, sawRaise: () => sawRaise, own };
   };
 
-  it('an open Home Chat: reads the Bot by its exact name, activates, and raises Orca meanwhile', async () => {
-    const { key, k, raise, show, sawRaise } = await makeKey('shown');
+  it('an open Home Chat: reads the Bot by its exact name, selects the tab, and raises Orca first', async () => {
+    const { key, k, raise, show, sawRaise, source } = await makeKey('activated');
+    source.mockClear();
     await key.onKeyDown(down(k));
     expect(show).toHaveBeenCalledWith('Cursorvers Bot');
     expect(raise).toHaveBeenCalledTimes(1);
-    expect(sawRaise()).toBe(true); // Orca is not held back by the chat read
-    expect(k.setImage).not.toHaveBeenCalled(); // switched: the key looks as before
+    // Orca is raised before the state is read again, however slow that read is.
+    expect(source.mock.invocationCallOrder[0]).toBeGreaterThan(raise.mock.invocationCallOrder[0]!);
+    expect(sawRaise()).toBe(true);
+    expect(k.setImage).not.toHaveBeenCalled(); // selected (what the window shows is Orca's): the key looks as before
     expect(k.showAlert).not.toHaveBeenCalled();
   });
 
@@ -215,6 +290,29 @@ describe('Bot key press (0.3.8: switch to the open Home Chat, else only raise Or
     await vi.advanceTimersByTimeAsync(1000);
     expect(k.setImage).toHaveBeenCalledTimes(2);
     expect(lastSvg(k)).toBe(own);
+  });
+
+  it('a second press inside the mark keeps the mark for its own full time (the first timer ends nothing)', async () => {
+    const { key, k, own } = await makeKey('not-open');
+    await key.onKeyDown(down(k));
+    await vi.advanceTimersByTimeAsync(1000);
+    await key.onKeyDown(down(k)); // 0.5 s before the first mark would end
+    expect(k.setImage).toHaveBeenCalledTimes(2); // the mark again; the key's image not yet
+    await vi.advanceTimersByTimeAsync(600); // 1.6 s after the first press: the first timer fires
+    expect(k.setImage).toHaveBeenCalledTimes(2);
+    expect(lastSvg(k)).toContain('開いていません');
+    await vi.advanceTimersByTimeAsync(1000); // 1.5 s after the second press
+    expect(k.setImage).toHaveBeenCalledTimes(3);
+    expect(lastSvg(k)).toBe(own);
+  });
+
+  it('a key that takes no image keeps working: the mark ends and the press is not an alert', async () => {
+    const { key, k } = await makeKey('not-open');
+    k.setImage.mockRejectedValueOnce(new Error('key gone'));
+    await key.onKeyDown(down(k));
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(k.setImage).toHaveBeenCalledTimes(2);
+    expect(k.showAlert).not.toHaveBeenCalled();
   });
 
   it('no chat session: the same mark, nothing to activate', async () => {

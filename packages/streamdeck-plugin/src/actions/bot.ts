@@ -84,24 +84,37 @@ export function renderBotNotOpen(view: BotView, picture: KeyPicture = null): str
 }
 
 /**
- * One Bot key. A press switches Orca to the Bot's Home Chat when that chat's tab is already open,
- * and brings Orca forward. It opens no chat and sends nothing: Orca's own path to a Bot's Home
- * Chat is the runtime method `bots.chat.open` (fe6bd53a `src/main/runtime/rpc/methods/bots-kickoff.ts`),
- * and that is not a view: under the Chat's lock it creates the Home Chat when the bot has none that
- * runs its agent (`bot-chat-session.ts` `open` -> `replace`: closes the old chat, creates one, moves
- * queued mail, drops unread mail), renames replaced Home Chats (`releaseReplacedHomes`), and may
- * *send* the bot its first kickoff again when the first one ended silent (`retryBotKickoff`, while the
- * bot is still `firstRun`). The other show-a-chat method, `agentSession.reveal`, marks the thread
- * seen, and the `orca://bot` link is `bots.chat.open`. So the key calls none of them: it reads the
- * Bot and its tabs (`bots.list`, `session.tabs.list`) and, only for a tab that is open, selects it
- * (`session.tabs.activate`, navigation `host`). No open tab, no chat session, an unreadable runtime
- * or a failed activation: Orca is only brought forward, as before.
+ * One Bot key. A press brings Orca forward and, when the Bot's Home Chat tab is already open, asks
+ * Orca to select it. Orca's window follows only while it already displays the Bot's workspace: from
+ * another workspace (a coding session, another Bot) the window keeps what it shows, and no runtime
+ * method changes that (Orca `main` e7f001a3: `worktree.activate` resolves through
+ * `resolveGitWorktreeSelector`, which never matches a folder workspace, `workspace-selectors.ts`;
+ * a folder workspace is switched only inside the window, `worktree-activation.ts`
+ * `activateAndRevealFolderWorkspaceWithOutcome`; the tab selection sent by `session.tabs.activate`
+ * is dropped for another workspace, `terminal-ui-routing-ipc-bridge.ts` `onFocusEditorTab`). Which
+ * workspace the window displays cannot be read either (`sidebarInputs.reportView` and
+ * `layout.reportView` are write-only per connection; `worktree.ps` rows carry `isActive: false`),
+ * so the key cannot tell「switched」from「not switched」and says nothing for either. It opens no
+ * chat and sends nothing: Orca's own path to a Bot's Home Chat is the runtime method
+ * `bots.chat.open` (fe6bd53a `src/main/runtime/rpc/methods/bots-kickoff.ts`), and that is not a
+ * view: under the Chat's lock it creates the Home Chat when the bot has none that runs its agent
+ * (`bot-chat-session.ts` `open` -> `replace`: closes the old chat, creates one, moves queued mail,
+ * drops unread mail), renames replaced Home Chats (`releaseReplacedHomes`), and may *send* the bot
+ * its first kickoff again when the first one ended silent (`retryBotKickoff`, while the bot is
+ * still `firstRun`). The other show-a-chat method, `agentSession.reveal`, marks the thread seen, and
+ * the `orca://bot` link is `bots.chat.open`. So the key calls none of them: it reads the Bot and
+ * its tabs (`bots.list`, `session.tabs.list`) and, only for a tab that is open, selects it
+ * (`session.tabs.activate`, navigation `host`). No open tab, no chat session: Orca is brought
+ * forward and the key says「開いていません」for a moment. An unreadable runtime or a failed
+ * activation: Orca is only brought forward, as before.
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.bot' })
 export class BotKey extends InfoKey<BotView> {
   private readonly settings = new Map<string, { bot: BotKeyId; image: string }>();
   /** The picture each key shows now (a data URL, or null: no picture or the file was unusable). */
   private readonly pictures = new Map<string, KeyPicture>();
+  /** The settings read in progress per key; an older read never overwrites a newer one. */
+  private readonly reading = new Map<string, object>();
   private readonly raiseWindow: (() => Promise<unknown>) | undefined;
   private readonly images: KeyPictures;
   private readonly show: BotChatShower | undefined;
@@ -124,12 +137,22 @@ export class BotKey extends InfoKey<BotView> {
     return this.settings.get(id) ?? { bot: 'orca', image: '' };
   }
 
-  /** Reads the key's picture when its path changed (or at start); a file that cannot be used gives the key's own mark. */
+  /**
+   * Reads the key's picture when its path changed (or at start, or when the last read found nothing:
+   * the file may have appeared since); a file that cannot be used gives the key's own mark. Two
+   * quick changes may read out of order: only the latest read sets the picture, and a key that
+   * disappeared meanwhile is forgotten.
+   */
   private async setSettings(id: string, s: { bot: BotKeyId; image: string }): Promise<void> {
     const before = this.settings.get(id)?.image;
     this.settings.set(id, s);
-    if (before === s.image && this.pictures.has(id)) return;
-    this.pictures.set(id, await this.images.get(s.image));
+    if (before === s.image && this.pictures.get(id)) return;
+    const ticket = {};
+    this.reading.set(id, ticket);
+    const picture = await this.images.get(s.image);
+    if (this.reading.get(id) !== ticket) return;
+    this.reading.delete(id);
+    this.pictures.set(id, picture);
   }
 
   view(id: string): BotView {
@@ -165,6 +188,7 @@ export class BotKey extends InfoKey<BotView> {
     super.onWillDisappear(ev);
     this.settings.delete(ev.action.id);
     this.pictures.delete(ev.action.id);
+    this.reading.delete(ev.action.id);
   }
 
   override async onDidReceiveSettings(ev: DidReceiveSettingsEvent): Promise<void> {
@@ -205,9 +229,9 @@ export class BotKey extends InfoKey<BotView> {
 
   protected async press(_c: DeckController, id: string): Promise<'ok' | 'failed'> {
     const bot = this.setting(id).bot;
-    await botCache().refresh(true);
-    // Orca comes forward whatever the chat: the two do not depend on each other, so both start now.
+    // Orca comes forward first: it does not depend on the runtime reads below, however slow they are.
     const raised = this.raiseWindow?.();
+    await botCache().refresh(true);
     const outcome = await this.showChat(bot);
     await raised;
     // Said only for what the runtime stated (no chat session, no open tab); an unreadable runtime

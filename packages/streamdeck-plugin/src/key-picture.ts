@@ -50,8 +50,9 @@ export async function loadKeyPicture(path: string): Promise<KeyPicture> {
 }
 
 /**
- * Pictures by path, read once per path for the life of the plugin: a key reads its picture when
- * its path changes and when the plugin starts, never on the periodic redraw.
+ * Pictures by path. A picture that was read is kept for the life of the plugin (it is never read
+ * again, even if the file changes); a path that gave nothing is not kept, so the next time the key's
+ * settings come (inspector opened, path sent again) the file is read again and may be found.
  */
 export class KeyPictures {
   private readonly cache = new Map<string, Promise<KeyPicture>>();
@@ -65,7 +66,13 @@ export class KeyPictures {
     const p = typeof path === 'string' ? path.trim() : '';
     if (!p) return Promise.resolve(null);
     let hit = this.cache.get(p);
-    if (!hit) this.cache.set(p, (hit = this.read(p)));
+    if (!hit) {
+      hit = this.read(p).then((picture) => {
+        if (!picture) this.cache.delete(p);
+        return picture;
+      });
+      this.cache.set(p, hit);
+    }
     return hit;
   }
 }

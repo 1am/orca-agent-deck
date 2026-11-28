@@ -86,19 +86,19 @@ describe('KeyPictures', () => {
     expect(await pics.get(undefined)).toBeNull();
     expect(await pics.get(7)).toBeNull();
     expect(await pics.get('/gone.txt')).toBeNull();
-    expect(await pics.get('/gone.txt')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('a failed read stays failed (a retry is a changed path or a plugin start)', async () => {
+  it('a failed read is tried again next time (the file may have appeared or been fixed)', async () => {
     let ok = false;
     const read = vi.fn(async () => (ok ? 'data:image/png;base64,AA==' : null));
     const pics = new KeyPictures(read);
     expect(await pics.get('/p.png')).toBeNull();
-    ok = true;
     expect(await pics.get('/p.png')).toBeNull();
-    expect(await pics.get('/q.png')).toBe('data:image/png;base64,AA==');
-    expect(read).toHaveBeenCalledTimes(2);
+    ok = true;
+    expect(await pics.get('/p.png')).toBe('data:image/png;base64,AA==');
+    expect(await pics.get('/p.png')).toBe('data:image/png;base64,AA=='); // kept once read
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });
 

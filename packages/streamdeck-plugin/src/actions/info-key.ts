@@ -22,8 +22,9 @@ interface Key {
 export abstract class InfoKey<M = InfoModel> extends SingletonAction {
   private readonly keys = new Map<string, Key>();
   private readonly sent = new Map<string, string>();
-  /** Keys showing a short mark, with the mark; a redraw in between leaves the mark alone. */
-  private readonly marks = new Map<string, string>();
+  /** Keys showing a short mark: the mark and the read that put it there; a redraw in between leaves the mark alone. */
+  private readonly marks = new Map<string, { svg: string; seq: number }>();
+  private markSeq = 0;
   protected readonly create: () => Promise<DeckController>;
 
   constructor(create: () => Promise<DeckController>) {
@@ -57,6 +58,7 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
   override onWillDisappear(ev: WillDisappearEvent): void {
     this.keys.delete(ev.action.id);
     this.sent.delete(ev.action.id);
+    this.marks.delete(ev.action.id);
   }
 
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
@@ -66,22 +68,33 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
 
   /**
    * Shows `svg` on key `id` for `ms`, then the key's own image again. The periodic redraw does not
-   * replace the mark; what changed meanwhile is drawn when the mark ends.
+   * replace the mark; what changed meanwhile is drawn when the mark ends. A second mark on the same
+   * key ends the first one: only the latest mark's timer puts the key's own image back.
    */
   protected async flash(id: string, svg: string, ms: number): Promise<void> {
     const k = this.keys.get(id);
     if (!k) return;
-    this.marks.set(id, svg);
-    await k.setImage(image(svg));
-    setTimeout(() => void this.endMark(id, svg), ms);
+    const seq = ++this.markSeq;
+    this.marks.set(id, { svg, seq });
+    await this.send(k, image(svg));
+    setTimeout(() => void this.endMark(id, seq), ms);
   }
 
-  private async endMark(id: string, svg: string): Promise<void> {
-    if (this.marks.get(id) !== svg) return;
+  private async endMark(id: string, seq: number): Promise<void> {
+    if (this.marks.get(id)?.seq !== seq) return;
     this.marks.delete(id);
     const k = this.keys.get(id);
     const img = this.sent.get(id);
-    if (k && img) await k.setImage(img);
+    if (k && img) await this.send(k, img);
+  }
+
+  /** One image to one key; a key that takes no image (gone from the deck, the app asleep) keeps the one it had. */
+  private async send(k: Key, img: string): Promise<void> {
+    try {
+      await k.setImage(img);
+    } catch {
+      // Stream Deck shows the last image it took.
+    }
   }
 
   /** What the keys read before they are drawn: the deck's panes (a key that reads elsewhere overrides this). */
@@ -100,7 +113,7 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
         const img = image(this.draw(id, this.model(c, id)));
         if (this.sent.get(id) === img || this.marks.has(id)) return;
         this.sent.set(id, img);
-        await k.setImage(img);
+        await this.send(k, img);
       }),
     );
   }
