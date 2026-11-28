@@ -594,6 +594,24 @@ describe('QuotaCache', () => {
     expect(h.cache.outcome).toBe('ok');
   });
 
+  it('nextReadInMs (0.3.12): what is left of the interval, 0 when a read is due or none ever ran', async () => {
+    const h = harness();
+    expect(h.cache.nextReadInMs).toBe(0); // nothing was read yet: a read is due now
+    await h.cache.refresh();
+    expect(h.cache.nextReadInMs).toBe(QUOTA_INTERVAL_MS);
+    h.advance(30_000);
+    expect(h.cache.nextReadInMs).toBe(QUOTA_INTERVAL_MS - 30_000);
+    h.advance(89_999);
+    expect(h.cache.nextReadInMs).toBe(1);
+    h.advance(1);
+    expect(h.cache.nextReadInMs).toBe(0);
+    h.advance(5000);
+    expect(h.cache.nextReadInMs).toBe(0); // never negative
+    h.fail();
+    await h.cache.refresh(); // a failed read also waits for the interval, like any other
+    expect(h.cache.nextReadInMs).toBe(QUOTA_INTERVAL_MS);
+  });
+
   it('keys that ask while a read is in flight wait for that read, not a second one', async () => {
     const h = harness();
     let release!: () => void;

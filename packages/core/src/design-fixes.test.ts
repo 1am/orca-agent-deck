@@ -12,6 +12,10 @@ import {
   renderKey,
   renderQuotaKey,
   textWidth,
+  TEXT_INK_SCALE,
+  keptWaitText,
+  renderQuotaKeptMark,
+  withKeptMark,
   type KeyModel,
 } from './render.ts';
 import type { QuotaLevel, QuotaView } from './quota.ts';
@@ -215,5 +219,80 @@ describe('Status key: health captions omit the Orca app version', () => {
   it('a caption that fits by wrapping alone is left alone', async () => {
     const { layoutInfoCaption } = await import('./render.ts');
     expect(layoutInfoCaption('Orca 停止中').lines).toEqual(['Orca', '停止中']);
+  });
+});
+
+describe('the kept mark (0.3.12): a press on AI の残り inside the shared interval is seen, neutrally', () => {
+  const base: QuotaView = {
+    index: 1,
+    name: 'secret',
+    active: true,
+    level: 'normal',
+    session: { remaining: 90, resetsAt: null },
+    weekly: { remaining: 60, resetsAt: null },
+    fable: { remaining: 70, resetsAt: null },
+    stale: false,
+    waiting: false,
+    footer: { kind: 'none', text: '' },
+    expression: 'neutral',
+  };
+
+  it('the wait text is what is left of the interval, never longer than two lines of a few characters', () => {
+    expect(keptWaitText(120_000)).toBe('あと2分');
+    expect(keptWaitText(90_000)).toBe('あと2分');
+    expect(keptWaitText(60_000)).toBe('あと1分');
+    expect(keptWaitText(58_001)).toBe('あと59秒');
+    expect(keptWaitText(1000)).toBe('あと1秒');
+    expect(keptWaitText(200)).toBe('あと1秒');
+    expect(keptWaitText(0)).toBe('2 分待ち');
+    expect(keptWaitText(null)).toBe('2 分待ち');
+    for (const t of [120_000, 61_000, 60_000, 59_999, 1000, 0]) {
+      const w = textWidth(keptWaitText(t), MIN_AUX_PX) * TEXT_INK_SCALE;
+      expect(w, keptWaitText(t)).toBeLessThanOrEqual(124);
+    }
+  });
+
+  it('is the key’s own image, with one band over its middle:「前の値」and the wait, inside the 136 px band', () => {
+    const svg = renderQuotaKeptMark(base, 90_000);
+    expect(svg.match(/<svg /g)).toHaveLength(1);
+    expect(svg).toContain('data-kept="band"');
+    expect(svg).toContain('>前の値<');
+    expect(svg).toContain('>あと2分<');
+    // The key's own content is still there (name, number, footer): the band is an overlay, not a new key.
+    expect(svg).toContain('data-label="secret"');
+    expect(svg).toContain('data-line2="60%"');
+    // Both lines are centred and at least the auxiliary size; each fits the band with its drawn ink.
+    const lines = [
+      ...svg.matchAll(/<text x="72" y="(70|98)" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
+    ];
+    expect(lines.map((m) => m[3])).toEqual(['前の値', 'あと2分']);
+    for (const [, , size, t] of lines) {
+      expect(Number(size)).toBeGreaterThanOrEqual(MIN_AUX_PX);
+      expect(textWidth(t!, Number(size)) * TEXT_INK_SCALE).toBeLessThanOrEqual(136 - 12);
+    }
+    // Nothing smaller than the rule anywhere on the marked key.
+    expect(
+      Math.min(...[...svg.matchAll(/font-size="(\d+)"/g)].map((m) => Number(m[1]))),
+    ).toBeGreaterThanOrEqual(MIN_AUX_PX);
+    expect(svg).not.toContain('example');
+  });
+
+  it('a stale key (the last read failed) says the same two things: the mark never claims OK or failure', () => {
+    const svg = renderQuotaKeptMark(
+      { ...base, stale: true, level: 'unknown', footer: { kind: 'last', text: '20:57' } },
+      45_000,
+    );
+    expect(svg).toContain('>前の値<');
+    expect(svg).toContain('>あと45秒<');
+    expect(svg).not.toContain('>OK<');
+  });
+
+  it('a line that is too long is shrunk, never let out of the band', () => {
+    const svg = withKeptMark(renderQuotaKey(base), '前の値', 'とても長い待ち時間の説明です');
+    const [, size, t] = [
+      ...svg.matchAll(/<text x="72" y="98" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g),
+    ][0]!;
+    expect(textWidth(t!, Number(size)) * TEXT_INK_SCALE).toBeLessThanOrEqual(124);
+    expect(Number(size)).toBeGreaterThanOrEqual(18);
   });
 });

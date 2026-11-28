@@ -638,6 +638,15 @@ export class QuotaCache {
     return this.lastOutcome;
   }
 
+  /**
+   * How long before a read is due again (0.3.12): the interval less the age of the last read, 0 when
+   * one is due now or never was. What a key says for a press inside the interval (`kept`).
+   */
+  get nextReadInMs(): number {
+    if (this.lastAt === 0) return 0;
+    return Math.max(0, this.intervalMs - (this.now() - this.lastAt));
+  }
+
   /** Resolves when a due read is done; reads nothing when one is not due. Keys that ask while a read is in flight wait for that same read. */
   async refresh(): Promise<void> {
     if (this.flight) return this.flight;

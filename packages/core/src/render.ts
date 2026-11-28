@@ -841,6 +841,43 @@ export function quotaFooterLayout(q: QuotaView): {
   return { text: full, x: Math.max(4, QUOTA_FOOTER_RIGHT_INK - width(full)), glyph: null };
 }
 
+/** What the kept mark says about the wait: the whole interval when it is not known, else what is left of it. */
+export function keptWaitText(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !(ms > 0)) return '2 分待ち';
+  const s = Math.ceil(ms / 1000);
+  return s >= 60 ? `あと${Math.ceil(s / 60)}分` : `あと${Math.max(1, s)}秒`;
+}
+
+/**
+ * The neutral mark of a press that kept its previous answer (0.3.12): `svg`, the key's own image,
+ * with a band over its middle that says so in two short lines (`what` in ink, `wait` dim). Neither
+ * the OK mark nor the alert: nothing was read, so nothing can be vouched for, but the press is
+ * seen. Shown for a moment by the key; the log says `kept` as before. The band is opaque and covers
+ * the rows between the name and number on top and the date line below (nothing shows through); its
+ * lines are kept inside it (136 px) whatever they are.
+ */
+export function withKeptMark(svg: string, what: string, wait: string): string {
+  const fit = (s: string): { text: string; size: number } => {
+    for (const size of [MIN_AUX_PX, 20, 18])
+      if (textWidth(s, size) * TEXT_INK_SCALE <= 124) return { text: s, size };
+    return { text: truncate(s, 18, 124), size: 18 };
+  };
+  const a = fit(what);
+  const b = fit(wait);
+  return svg.replace(
+    '</svg>',
+    `<rect x="4" y="38" width="136" height="80" rx="8" fill="${KEY_BG}" stroke="${TRACK}" stroke-width="1" data-kept="band"/>` +
+      `<text x="72" y="70" font-size="${a.size}" font-weight="700" text-anchor="middle" fill="${INK}">${esc(a.text)}</text>` +
+      `<text x="72" y="98" font-size="${b.size}" font-weight="600" text-anchor="middle" fill="${DIM}">${esc(b.text)}</text>` +
+      `</svg>`,
+  );
+}
+
+/** The AI の残り key's kept mark: its own image with「前の値」and how long a new read waits. */
+export function renderQuotaKeptMark(q: QuotaView, waitMs: number | null | undefined): string {
+  return withKeptMark(renderQuotaKey(q), '前の値', keptWaitText(waitMs));
+}
+
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
   const highContrast = o.highContrast === true;

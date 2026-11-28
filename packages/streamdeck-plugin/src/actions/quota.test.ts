@@ -12,6 +12,7 @@ vi.mock('@elgato/streamdeck', () => ({
 }));
 
 const load = async () => await import('./quota.ts');
+const { KEPT_MS } = await import('./info-key.ts');
 
 // Shape of `orca account list --json`; made-up values. The e-mail must never show up anywhere.
 const T = Date.UTC(2026, 10, 28, 12, 0);
@@ -88,6 +89,9 @@ const saved = (e: ReturnType<typeof ev>) =>
   (e.event as { action: { setSettings: Mock } }).action.setSettings;
 /** The SVG of the last image sent for an event. */
 const lastSvg = (e: ReturnType<typeof ev>) => decodeURIComponent(e.setImage.mock.calls.at(-1)![0]);
+/** The action's setImage (what a mark goes through; `e.setImage` is only the handler's copy). */
+const setImageOf = (e: ReturnType<typeof ev>) =>
+  (e.event as { action: { setImage: Mock } }).action.setImage;
 
 describe('quota key', () => {
   beforeEach(() => {
@@ -394,27 +398,55 @@ describe('quota key', () => {
     expect(img).not.toContain('sign-in expired');
   });
 
-  it('press: within the shared interval nothing is read, so no OK mark (kept); after it a fresh read is OK; the log has no address', async () => {
+  it('press: within the shared interval nothing is read, so neither OK nor alert, but the key says「前の値」for a moment (kept, 0.3.12); after it a fresh read is OK; the log has no address', async () => {
     const exec = vi.fn(async () => accountList());
     const { QuotaKey, accountListSource } = await load();
     const { default: sd } = await import('@elgato/streamdeck');
     const key = new QuotaKey(async () => ({}) as never, accountListSource(exec));
-    await key.onWillAppear(ev('K1').event);
+    // The key as the deck knows it (willAppear): a mark goes to this action, not to a press event's copy.
+    const shown = ev('K1');
+    await key.onWillAppear(shown.event);
     expect(exec).toHaveBeenCalledTimes(1);
     vi.mocked(sd.logger.info).mockClear(); // the appear line is not the press's
+    setImageOf(shown).mockClear(); // nor the image the key drew when it appeared
     const e = ev('K1');
     const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
     await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(1); // not before the interval
-    // 0.3.11: nothing new was read, so nothing can be vouched for: no OK mark (0.3.10 showed one), no alert.
+    // Nothing new was read, so nothing can be vouched for: no OK mark (0.3.10 showed one), no alert.
     expect(marks.showOk).not.toHaveBeenCalled();
     expect(marks.showAlert).not.toHaveBeenCalled();
+    // 0.3.12: the press is still seen. The key's own image with a neutral band over its middle for
+    // KEPT_MS: 「前の値」and how long a new read waits (never the OK or the alert).
+    expect(setImageOf(shown)).toHaveBeenCalledTimes(1);
+    const mark = decodeURIComponent(setImageOf(shown).mock.calls[0]![0]);
+    expect(mark).toContain('data-kept="band"');
+    expect(mark).toContain('>前の値<');
+    expect(mark).toContain('>あと2分<');
+    expect(mark).toContain('data-label="secret"'); // the key's own image stays around the band
+    expect(mark).not.toContain('example');
+    expect(mark).not.toContain('id-');
+    const before = setImageOf(shown).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(KEPT_MS + 10);
+    // After the mark the key's own image is back (no band), and nothing else was sent in between.
+    const sent = setImageOf(shown).mock.calls.map((c) => decodeURIComponent(String(c[0])));
+    expect(sent).toHaveLength(before + 1);
+    expect(sent.at(-1)).not.toContain('data-kept');
+    expect(sent.at(-1)).toContain('data-label="secret"');
+    // A second press 30 s later: the same neutral mark, with what is left of the wait.
+    vi.mocked(sd.logger.info).mockClear();
+    setImageOf(shown).mockClear();
+    vi.advanceTimersByTime(30_000);
+    await key.onKeyDown(e.event);
+    expect(exec).toHaveBeenCalledTimes(1);
+    const mark2 = decodeURIComponent(setImageOf(shown).mock.calls[0]![0]);
+    expect(mark2).toContain('>あと2分<'); // 90 s left is still「あと2分」rounded up
     const lines = vi.mocked(sd.logger.info).mock.calls.map((c) => String(c[0]));
     expect(lines[0]).toBe('press Quota key=K1');
     expect(lines[1]).toMatch(/^press Quota key=K1 -> kept \d+ms$/);
     expect(lines.join('\n')).not.toContain('example');
     expect(lines.join('\n')).not.toContain('id-');
-    vi.advanceTimersByTime(120_000);
+    vi.advanceTimersByTime(90_000);
     await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(2);
     expect(marks.showOk).toHaveBeenCalledTimes(1);

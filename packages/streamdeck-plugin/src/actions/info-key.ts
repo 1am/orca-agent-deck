@@ -21,12 +21,14 @@ interface Key {
 /**
  * What a press came to: it worked, it failed (the key shows the alert), there was nothing to do, or
  * the key keeps its previous answer: the read was not fresh (the shared pace was not due), so neither
- * an OK mark nor an alert would be true. Logged as `kept`.
+ * an OK mark nor an alert would be true. Logged as `kept`, and shown for a moment (`keptMark`).
  */
 export type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';
 
 /** How long a key says that a press had nothing to do. */
 export const NOTHING_MS = 1200;
+/** How long a key says that a press kept its previous answer (0.3.12). */
+export const KEPT_MS = 1300;
 
 /**
  * Base for the Status, Attention and Quota keys: shows `model()` on every key, redrawn every second.
@@ -88,9 +90,10 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
 
   /**
    * Every press is answered on the key and in the log: ok -> showOk, failed -> showAlert, nothing ->
-   * the key's `nothing` image for a moment (the key's own image when it gives none). A press that throws is a
-   * failure too, and its error name is logged (never its message: it may carry runtime text).
-   * `kept` (nothing new was read) puts no mark on the key: the key's image says what is shown.
+   * the key's `nothing` image for a moment, kept -> the key's `keptMark` image for a moment (a neutral
+   * mark: neither OK nor alert, since nothing new was read; 0.3.12. 0.3.11 showed nothing at all).
+   * A key that gives no such image keeps its own. A press that throws is a failure too, and its error
+   * name is logged (never its message: it may carry runtime text).
    */
   override async onKeyDown(ev: KeyDownEvent): Promise<void> {
     const id = ev.action.id;
@@ -128,6 +131,7 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
       if (r === 'ok') await k.showOk();
       else if (r === 'failed') await k.showAlert();
       else if (r === 'nothing' && this.nothing) await this.flash(id, this.nothing, NOTHING_MS);
+      else if (r === 'kept' && this.keptMark(id)) await this.flash(id, this.keptMark(id)!, KEPT_MS);
     } catch {
       // The key is gone or the host is asleep: the log has the result.
     }
@@ -135,6 +139,15 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
 
   /** The image of a press with nothing to do; none by default (the key keeps its image). */
   protected get nothing(): string | undefined {
+    return undefined;
+  }
+
+  /**
+   * The image of a press that keeps the key's previous answer (nothing new was read), shown for
+   * `KEPT_MS`; none by default (a key without a pace of its own never answers `kept`).
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a key that draws its own mark needs the key's id
+  protected keptMark(_id: string): string | undefined {
     return undefined;
   }
 

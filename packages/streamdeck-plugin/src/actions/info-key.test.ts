@@ -7,7 +7,7 @@ vi.mock('@elgato/streamdeck', () => ({
   SingletonAction: class {},
 }));
 
-const { InfoKey, NOTHING_MS } = await import('./info-key.ts');
+const { InfoKey, NOTHING_MS, KEPT_MS } = await import('./info-key.ts');
 type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';
 const { AttentionKey } = await import('./attention.ts');
 const { StatusKey } = await import('./status.ts');
@@ -92,10 +92,54 @@ describe('an info key answers every press on the key and in the log (0.3.10)', (
     const r: PressResult[] = ['ok', 'failed', 'nothing', 'kept'];
     expect(r).toHaveLength(4);
     expect(NOTHING_MS).toBeGreaterThan(0);
-    // The type is the implementation's, not a copy that may fall behind it again.
+    expect(KEPT_MS).toBeGreaterThanOrEqual(1000);
+    expect(KEPT_MS).toBeLessThanOrEqual(1500);
+    // The type is the implementation's: every value it names is one the implementation compares with.
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('./info-key.ts', import.meta.url), 'utf8');
     expect(src).toContain("export type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';");
+  });
+
+  it('a kept press (nothing new read): the key shows its kept mark for KEPT_MS, no OK, no alert, the key without a mark shows nothing', async () => {
+    class Keeping extends InfoKey {
+      protected readonly kind = 'Quota';
+      readonly keptMarks = vi.fn((id: string) => (id ? '<svg>kept mark</svg>' : ''));
+      protected override model() {
+        return { tone: 'idle' as const, value: '-', caption: '' };
+      }
+      protected async press(): Promise<PressResult> {
+        return 'kept';
+      }
+      protected override keptMark(id: string): string | undefined {
+        return this.keptMarks(id);
+      }
+    }
+    const k = key('K1');
+    const keeping = new Keeping(async () => ({ refresh: async () => {} }) as never);
+    await keeping.onWillAppear({ action: k, payload: {} } as never);
+    k.setImage.mockClear();
+    log.info.mockClear();
+    await keeping.onKeyDown({ action: k } as never);
+    expect(keeping.keptMarks).toHaveBeenCalledWith('K1');
+    expect(k.showOk).not.toHaveBeenCalled();
+    expect(k.showAlert).not.toHaveBeenCalled();
+    expect(k.setImage).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(String(k.setImage.mock.calls[0]![0]))).toContain('kept mark');
+    expect(lines()[1]).toMatch(/^press Quota key=K1 -> kept \d+ms$/); // the log line is unchanged
+    // The key's own image comes back after KEPT_MS, not before.
+    await vi.advanceTimersByTimeAsync(KEPT_MS - 100);
+    expect(k.setImage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(k.setImage).toHaveBeenCalledTimes(2);
+    expect(decodeURIComponent(String(k.setImage.mock.calls[1]![0]))).not.toContain('kept mark');
+    // A key that gives no kept mark keeps its image (nothing is sent).
+    class Bare extends Keeping {}
+    const b = key('K2');
+    const bare = new Bare(async () => ({ refresh: async () => {} }) as never);
+    await bare.onKeyDown({ action: b } as never);
+    expect(b.setImage).not.toHaveBeenCalled();
+    expect(b.showOk).not.toHaveBeenCalled();
+    expect(b.showAlert).not.toHaveBeenCalled();
   });
 
   it('a key that cannot take the alert (gone, host asleep) still has its log line', async () => {

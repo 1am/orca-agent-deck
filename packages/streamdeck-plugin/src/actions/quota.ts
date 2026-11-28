@@ -11,6 +11,7 @@ import {
   parseAccountList,
   quotaAccountChoices,
   renderQuotaKey,
+  renderQuotaKeptMark,
   resolveLegacyAccountId,
   type DeckController,
   type QuotaProvider,
@@ -241,9 +242,14 @@ export class QuotaKey extends InfoKey<QuotaView> {
    * Press: read again now, bounded by the shared interval (a tap cannot hammer Orca). The key says
    * what came of it (0.3.10 said OK whatever happened): a read that got new numbers is OK; a read that
    * failed (the key keeps its last good values) is the alert; within the interval nothing is read, so
-   * nothing new can be vouched for: no mark (`kept`), and the key's image already says「前の値」when
-   * the last read failed.
+   * nothing new can be vouched for: neither OK nor alert (`kept`), and since 0.3.12 the key says so
+   * for a moment (`keptMark`): its own image with「前の値」and how long a new read waits.
    */
+  /** The key's image with「前の値 · あとN秒」over its middle: the neutral answer to a press inside the interval. */
+  protected override keptMark(id: string): string {
+    return renderQuotaKeptMark(this.view(id), quotaCache().nextReadInMs);
+  }
+
   protected async press(): Promise<PressResult> {
     await quotaCache().refresh();
     const o = quotaCache().outcome;
