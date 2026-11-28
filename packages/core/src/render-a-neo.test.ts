@@ -3,7 +3,6 @@ import {
   MIN_AUX_PX,
   MIN_MAIN_PX,
   MIN_PANE_PX,
-  PALETTE,
   attentionInfo,
   layoutPaneName,
   renderInfoKey,
@@ -12,7 +11,7 @@ import {
   type KeyModel,
 } from './render.ts';
 import { renderQuotaKey } from './render.ts';
-import { formatReset, type QuotaView } from './quota.ts';
+import { type QuotaView } from './quota.ts';
 import type { DeckState } from './status.ts';
 
 const STATES: DeckState[] = [
@@ -32,14 +31,14 @@ const STATES: DeckState[] = [
 const fontSizes = (svg: string) =>
   [...svg.matchAll(/font-size="([\d.]+)"/g)].map((m) => Number(m[1]));
 
-describe('A-neo text minimums', () => {
-  it('declares the minimums of the page-1 rule: nothing under 22 px, main text 28, pane names 24–28', () => {
+describe('refine-3 text minimums', () => {
+  it('declares the minimums of the refine-3 rule: nothing under 22 px, main text 26', () => {
     expect(MIN_AUX_PX).toBe(22);
-    expect(MIN_MAIN_PX).toBe(28);
-    expect(MIN_PANE_PX).toBe(24);
+    expect(MIN_MAIN_PX).toBe(26);
+    expect(MIN_PANE_PX).toBe(26);
   });
 
-  it('pane name: 28 px when it fits in two lines, else smaller down to 24 px', () => {
+  it('pane name: 28 px when it fits in two lines, else smaller down to 26 px', () => {
     expect(layoutPaneName('5: main')).toEqual({ lines: ['main'], size: 28 });
     const long = layoutPaneName('3: a rather long pane title that needs more than two lines at 28');
     expect(long.size).toBeGreaterThanOrEqual(MIN_PANE_PX);
@@ -117,14 +116,14 @@ describe('quota key', () => {
     fable: w(85),
     stale: false,
     waiting: false,
-    footer: { kind: 'reset', text: '22:00', letter: 'S' },
+    footer: { kind: 'reset', text: 'あと1時間', letter: '週' },
     expression: 'neutral',
   };
   const variants: Record<string, QuotaView> = {
     normal: base,
     low: { ...base, level: 'warning', expression: 'surprised', weekly: w(12) },
     critical: { ...base, level: 'critical', expression: 'surprised', weekly: w(3) },
-    'low S only': { ...base, level: 'normal', session: w(2) },
+    'low S only': { ...base, level: 'critical', expression: 'surprised', session: w(2) },
     waiting: {
       ...base,
       level: 'unknown',
@@ -160,7 +159,7 @@ describe('quota key', () => {
         expect(svg).toContain(`data-state="quota"`);
         expect(svg).toContain(`data-expression="${q.expression}"`);
         expect(svg).toContain(`data-level="${q.level}"`);
-        expect(svg).toContain('data-character="claude"');
+        expect(svg).not.toContain('data-character');
         const sizes = fontSizes(svg);
         expect(sizes.length, kind).toBeGreaterThan(0);
         expect(Math.min(...sizes), `${kind} ${size}`).toBeGreaterThanOrEqual(MIN_AUX_PX);
@@ -172,37 +171,50 @@ describe('quota key', () => {
     const svg = renderQuotaKey(base);
     expect(svg).toContain('>A1<');
     expect(svg).toContain('data-number="1"');
-    // One number only: the lower of W (60) and F (85); S is not on the key.
-    expect(svg).toContain('>W<');
-    expect(svg).toContain('>60%<');
-    expect(svg).not.toContain('>84%<');
-    expect(svg).not.toContain('>85%<');
-    expect(svg).toContain('>22:00<');
-    // Name, letter and date 28 px; the number 44 px.
-    expect(fontSizes(svg)).toEqual(expect.arrayContaining([28, 44]));
+    // One big number only: the smallest share (weekly 60). Bars carry no numbers or one-letter names.
+    expect(svg).toContain('data-line2="60%"');
+    expect(svg).toContain('>60</text>');
+    expect(svg).toContain('>%</text>');
+    expect(svg).not.toContain('>W<');
+    expect(svg).not.toContain('>S<');
+    expect(svg).not.toContain('>F<');
+    expect(svg).toContain('>5時間</text>');
+    expect(svg).toContain('>週</text>');
+    expect(svg).toContain('>Fable</text>');
+    expect(svg).toContain('>あと1時間</text>');
+    // Account names are 26 px or less, the big digits up to 34 px, never below the minimums.
+    expect(fontSizes(svg)).toEqual(expect.arrayContaining([26, 34]));
     expect(svg).toContain('data-active="true"');
     const idle = renderQuotaKey({ ...base, active: false, name: '仕事' });
     expect(idle).toContain('data-active="false"');
     expect(idle).toContain('>仕事<');
   });
 
-  it('shows the other window when one is unknown, dashes when both are', () => {
-    expect(renderQuotaKey({ ...base, weekly: null })).toContain('>F<');
-    expect(renderQuotaKey({ ...base, weekly: null })).toContain('>85%<');
-    const none = renderQuotaKey({ ...base, weekly: null, fable: null });
-    expect(none.match(/<text[^>]*>—<\/text>/g)).toHaveLength(4); // letter and number, each with its outline copy; no date line
+  it('uses another window when one is unknown, and a dash when all three are', () => {
+    const noWeekly = renderQuotaKey({ ...base, weekly: null });
+    expect(noWeekly).toContain('data-window="session"');
+    expect(noWeekly).toContain('data-line2="84%"');
+    const none = renderQuotaKey({
+      ...base,
+      session: null,
+      weekly: null,
+      fable: null,
+      footer: { kind: 'none', text: '' },
+    });
+    expect(none.match(/<text[^>]*>—<\/text>/g)).toHaveLength(1);
+    expect(none).toContain('>未取得</text>');
     expect(none).not.toContain('>0%<');
   });
 
-  it('date line: the clock today, the date from tomorrow (JST)', () => {
-    const now = Date.UTC(2026, 10, 28, 12, 0); // 21:00 JST
-    const at = (ms: number): QuotaView => ({
+  it('footer kinds: relative reset, retry and last-read times', () => {
+    expect(renderQuotaKey(base)).toContain('>あと1時間</text>');
+    const retry = renderQuotaKey({
       ...base,
-      footer: { kind: 'reset', text: formatReset(ms, now)!, letter: 'W' },
+      waiting: true,
+      stale: true,
+      footer: { kind: 'retry', text: '22:05' },
     });
-    expect(renderQuotaKey(at(Date.UTC(2026, 10, 28, 14, 30)))).toContain('>23:30<');
-    expect(renderQuotaKey(at(Date.UTC(2026, 10, 30, 15, 0)))).toContain('>12/1<');
-    expect(renderQuotaKey(at(Date.UTC(2026, 10, 29, 15, 0)))).toContain('>11/30<');
+    expect(retry).toContain('>22:05</text>');
     const stale = renderQuotaKey({
       ...base,
       level: 'unknown',
@@ -210,29 +222,24 @@ describe('quota key', () => {
       expression: 'sleepy',
       footer: { kind: 'last', text: '19:50' },
     });
-    expect(stale).toContain('>19:50<');
+    expect(stale).toContain('>19:50</text>');
     expect(stale).not.toContain('最終');
   });
 
-  it('changes the background by level; the number stays white', () => {
-    // Fill of the last drawn (top) W number.
-
-    const ground = (q: QuotaView) =>
-      renderQuotaKey(q).match(/<stop offset="0" stop-color="(#[0-9a-f]{6})"/)![1];
-    expect(ground(variants.normal!)).toBe(PALETTE.working.from);
-    expect(ground(variants.low!)).toBe(PALETTE.needs_input.from);
+  it('keeps the ground black and changes only the minimum bar accent by level', () => {
+    const svg = (q: QuotaView) => renderQuotaKey(q);
+    for (const q of Object.values(variants))
+      expect(svg(q)).toContain('<rect width="144" height="144" fill="#0b0d10"/>');
+    expect(svg(variants.normal!)).toContain('fill="#43d68a" opacity="1"');
+    expect(svg(variants.low!)).toContain('fill="#ffb02e" opacity="1"');
+    expect(svg(variants.critical!)).toContain('fill="#ff5267" opacity="1"');
+    expect(svg(variants['low S only']!)).toContain('fill="#ff5267" opacity="1"');
+    expect(svg(variants['no value']!)).not.toContain('opacity="1"');
     const ink = (q: QuotaView) =>
-      [...renderQuotaKey(q).matchAll(/text-anchor="end" fill="(#[0-9a-f]{6})">\d+%<\/text>/g)].map(
-        (m) => m[1],
-      );
-    expect(ink(variants.normal!)).toEqual(['#ffffff']);
-    expect(ink(variants.low!)).toEqual(['#ffffff']);
-    expect(ink(variants.critical!)).toEqual(['#ffffff']);
-    // S is not shown: a low S alone neither colours the number nor the ground.
-    expect(ink(variants['low S only']!)).toEqual(['#ffffff']);
-    expect(ground(variants['low S only']!)).toBe(PALETTE.working.from);
-    expect(ground(variants.critical!)).toBe(PALETTE.error.from);
-    expect(ground(variants['no value']!)).toBe(PALETTE.unmapped.from);
+      [...svg(q).matchAll(/text-anchor="end" fill="(#[0-9a-f]{6})">\d+<\/text>/g)].map((m) => m[1]);
+    expect(ink(variants.normal!)).toEqual(['#f6f7f4']);
+    expect(ink(variants.low!)).toEqual(['#f6f7f4']);
+    expect(ink(variants.critical!)).toEqual(['#f6f7f4']);
   });
 
   it('the expression follows the state', () => {

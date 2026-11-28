@@ -4,14 +4,26 @@
 // Never log tokens or terminal content.
 import net from 'node:net';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
+import { URL } from 'node:url';
 
 export const PROTOCOL_VERSION = 1;
 /** Additive features of this major: 1 = the deck grid for the sidebar panel, 2 = B opens that panel for us, 3 = a deck press selects the key in that panel (see docs/bridge-protocol.md). */
 export const PROTOCOL_MINOR = 5;
-export const PLUGIN_VERSION = '0.3.3';
+const pluginVersion = () => {
+  try {
+    const manifest = JSON.parse(readFileSync(new URL('orca-plugin.json', import.meta.url), 'utf8'));
+    return typeof manifest.version === 'string' && manifest.version ? manifest.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+};
+// Read the version beside this file at startup: the number reported in the bridge log cannot drift
+// from orca-plugin.json when a release is repacked or the version bump script misses a literal.
+export const PLUGIN_VERSION = pluginVersion();
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const here = () => ({ platform: process.platform, env: process.env, homedir: homedir() });

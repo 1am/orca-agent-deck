@@ -25,7 +25,7 @@ const transpile = {
 export default {
   context: 'globalThis',
   input: 'src/plugin.ts',
-  output: { file: 'pl.1am.orca-agent-deck.sdPlugin/bin/plugin.js', format: 'es', sourcemap: true },
+  output: { file: 'pl.1am.orca-agent-deck.sdPlugin/bin/plugin.js', format: 'es', sourcemap: false },
   plugins: [
     transpile,
     commonjs(),

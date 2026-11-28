@@ -1,8 +1,7 @@
 import type { DeckState } from './status.ts';
-import { naturalMode, orcaIconArt, type IconMode } from './agent-icon-art.ts';
+import { orcaIconArt, type IconMode } from './agent-icon-art.ts';
 import { ORCA_ICONS } from './agent-icons.generated.ts';
-import { claudeCharacter } from './claude-character.ts';
-import { quotaName, quotaPick, type QuotaLevel, type QuotaView } from './quota.ts';
+import { quotaPickWindow, type QuotaLevel, type QuotaView } from './quota.ts';
 
 /** Everything the key renderer needs; produced by DeckController. */
 export interface KeyModel {
@@ -51,58 +50,36 @@ export interface RenderOptions {
 }
 
 /**
- * A-neo ground: diagonal two-stop gradient per state, darker top-left (behind the white marks),
- * lighter bottom-right, hue shifting like Elgato's Utility Icons (N1). Grey-purple for the states
- * that carry no colour meaning. `HIGH_CONTRAST` keeps flat, stronger colours.
+ * Key ground in the exported legacy shape. Refine-3 uses the same near-black ground for every
+ * state; state is told by `STATE_ACCENT` in the segmented rail, never by the ground.
  */
 export const PALETTE: Record<DeckState, { from: string; to: string }> = {
-  unmapped: { from: '#2a2a36', to: '#5c5c6e' },
-  offline: { from: '#33303f', to: '#6a6878' },
-  unreachable: { from: '#3a2f55', to: '#786e94' },
-  idle: { from: '#2f3a66', to: '#6a86aa' },
-  working: { from: '#3b30f5', to: '#12a8f0' },
-  needs_input: { from: '#a84a04', to: '#e89c10' },
-  awaiting_reply: { from: '#b0300c', to: '#f2762a' },
-  completed: { from: '#0b6e5c', to: '#2bb85a' },
-  error: { from: '#8a0c55', to: '#e3363c' },
-  cancelled: { from: '#4a3866', to: '#85769c' },
+  unmapped: { from: '#0b0d10', to: '#0b0d10' },
+  offline: { from: '#0b0d10', to: '#0b0d10' },
+  unreachable: { from: '#0b0d10', to: '#0b0d10' },
+  idle: { from: '#0b0d10', to: '#0b0d10' },
+  working: { from: '#0b0d10', to: '#0b0d10' },
+  needs_input: { from: '#0b0d10', to: '#0b0d10' },
+  awaiting_reply: { from: '#0b0d10', to: '#0b0d10' },
+  completed: { from: '#0b0d10', to: '#0b0d10' },
+  error: { from: '#0b0d10', to: '#0b0d10' },
+  cancelled: { from: '#0b0d10', to: '#0b0d10' },
 };
 
-const FOCUS_BG = '#f4f4f4';
-/** Ink on the focused (light) key. */
-const FOCUS_INK = '#16181d';
-
-const HIGH_CONTRAST: Partial<Record<DeckState, { bg: string; fg: string }>> = {
-  idle: { bg: '#000000', fg: '#ffffff' },
-  working: { bg: '#0000cc', fg: '#ffffff' },
-  needs_input: { bg: '#ffd400', fg: '#000000' },
-  awaiting_reply: { bg: '#ff8c00', fg: '#000000' },
-  completed: { bg: '#006400', fg: '#ffffff' },
-  error: { bg: '#cc0000', fg: '#ffffff' },
-};
+const KEY_BG = '#0b0d10';
+const INK = '#f6f7f4';
+const DIM = '#a7adb6';
+const TRACK = '#293039';
 
 /**
  * Smallest text on a 144 px key (the page-1 rule: nothing under 22 px): `MIN_AUX_PX`. Main text is
  * `MIN_MAIN_PX` (names, values, dates); a pane name may shrink to `MIN_PANE_PX` to fit.
  */
 export const MIN_AUX_PX = 22;
-export const MIN_PANE_PX = 24;
-export const MIN_MAIN_PX = 28;
+export const MIN_PANE_PX = 26;
+export const MIN_MAIN_PX = 26;
 
-/** NEO-style depth: a black copy 2 px down-right at 28 % behind the white marks (N2). */
-function shadowed(inner: string): string {
-  return (
-    `<g transform="translate(2 2)" opacity=".28">${inner.replace(/#ffffff/g, '#000000')}</g>` +
-    inner
-  );
-}
-
-/** Outline width of a text: 3 for 18..39 px, else 2 (N3). */
-function outlineWidth(fs: number): number {
-  return fs >= 18 && fs <= 39 ? 3 : 2;
-}
-
-/** One line of text with the key's ink; on a dark ground a black outline copy sits under it. */
+/** One flat line of text with the key's ink: refine-3 has no outline, shadow or glow. */
 function text(
   x: number | string,
   y: number | string,
@@ -111,13 +88,7 @@ function text(
   o: { anchor?: string; weight?: number; ink?: string; outline?: boolean } = {},
 ): string {
   const attrs = `x="${x}" y="${y}" font-size="${fs}" font-weight="${o.weight ?? 600}"${o.anchor ? ` text-anchor="${o.anchor}"` : ''}`;
-  const t = esc(str);
-  const outline = o.outline ?? o.ink === undefined;
-  return (
-    (outline
-      ? `<text ${attrs} fill="#000" stroke="#000" stroke-width="${outlineWidth(fs)}" stroke-linejoin="round" opacity=".45">${t}</text>`
-      : '') + `<text ${attrs}${o.ink ? ` fill="${o.ink}"` : ''}>${t}</text>`
-  );
+  return `<text ${attrs} fill="${o.ink ?? INK}">${esc(str)}</text>`;
 }
 
 /**
@@ -210,6 +181,7 @@ const ellipsis = (s: string, max: number) => (s.length > max ? `${s.slice(0, max
 
 /** Approximate glyph width in em for a medium-weight sans font (Helvetica/Arial class). */
 function glyphWidth(c: string): number {
+  if (c === '%') return 0.89;
   if (c === 'm' || c === 'M') return 0.86;
   if (c === 'W') return 0.98;
   if (c === 'w') return 0.74;
@@ -387,8 +359,8 @@ export function paneTitle(label: string): string {
 export function layoutPaneName(label: string): { lines: string[]; size: number } {
   const width = PANE_NAME_WIDTH;
   const title = ellipsis(paneTitle(label), 160);
-  // 28 px when it fits in two lines, else as large as fits down to 24 px.
-  for (let size = MIN_MAIN_PX; size >= MIN_PANE_PX; size--) {
+  // 28 px when it fits in two lines, else as large as fits down to the 26 px lower bound.
+  for (let size = MIN_MAIN_PX + 2; size >= MIN_PANE_PX; size--) {
     const lines = wrap(title, size, width);
     if (lines.length <= 2) return { lines, size };
   }
@@ -417,6 +389,10 @@ export function layoutInfoCaption(caption: string): { lines: string[]; size: num
   const at = text.lastIndexOf(' ');
   if (at > 0 && lines.at(-1) !== (text.split(' ').pop() ?? text)) {
     const head = text.slice(0, at);
+    // 「slow updates <version>」cannot keep its first two words together inside the refine-3
+    // 4 px ink margin at 22 px. Break after「slow」instead and truncate only an overlong version.
+    if (head === 'slow updates')
+      return { lines: ['slow', truncate(`updates ${text.slice(at + 1)}`, size, width)], size };
     if (textWidth(head, size) <= WIDE_CAPTION_WIDTH)
       return { lines: [head, truncate(text.slice(at + 1), size, width)], size };
   }
@@ -452,8 +428,8 @@ function deckMap(ink: string, keyNumber: string, unfilled: number): string {
   const n = pm ? Number(pm[2]) : Number(s);
   if (!Number.isFinite(n) || n < 1) return '';
   const rows = Math.max(2, Math.ceil(n / 4));
-  const cell = 6;
-  const gap = 2;
+  const cell = 5;
+  const gap = 3;
   let out = '';
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < 4; c++) {
@@ -484,34 +460,71 @@ function hostChip(host: string, ink: string, chip: string, chipOpacity: number):
   );
 }
 
-/** A key, A-neo: gradient ground, white marks with an offset shadow and thick lines, outlined text. */
+/** Accent colour of each pane state. It appears in the segmented rail only. */
+export const STATE_ACCENT: Record<DeckState, string> = {
+  unmapped: '#5f6873',
+  offline: '#5f6873',
+  unreachable: '#5f6873',
+  idle: '#858f9d',
+  working: '#4da3ff',
+  needs_input: '#ffb02e',
+  awaiting_reply: '#ff8a3d',
+  completed: '#43d68a',
+  error: '#ff5267',
+  cancelled: '#5f6873',
+};
+
+const HC_ACCENT: Partial<Record<DeckState, string>> = {
+  idle: '#c8d0da',
+  working: '#37b7ff',
+  needs_input: '#ffd400',
+  awaiting_reply: '#ff8c00',
+  completed: '#00d364',
+  error: '#ff3344',
+};
+
+const accent = (state: DeckState, highContrast = false) =>
+  (highContrast ? HC_ACCENT[state] : undefined) ?? STATE_ACCENT[state];
+
+/** Three short segments: the single coloured status mark of refine-3. */
+function rail(
+  x: number,
+  y: number,
+  segment: number,
+  gap: number,
+  height: number,
+  color: string,
+): string {
+  return [0, 1, 2]
+    .map(
+      (i) =>
+        `<rect x="${x + i * (segment + gap)}" y="${y}" width="${segment}" height="${height}" rx="2" fill="${color}"/>`,
+    )
+    .join('');
+}
+
+/** A pane key, refine-3: flat near-black ground, white icon and label, one segmented colour rail. */
 export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
-  const hc = o.highContrast ? HIGH_CONTRAST[m.state] : undefined;
-  const pal = PALETTE[m.state];
-  const gid = `ga-${m.state}`;
+  const highContrast = o.highContrast === true;
   const focused = !!m.focused;
-  // Light key when focused: dark ink, no outline, state colour in the frame.
-  const ink = focused ? FOCUS_INK : '#ffffff';
-  const cut = focused ? FOCUS_BG : pal.from;
-  const fg = focused ? FOCUS_INK : (hc?.fg ?? '#ffffff');
+  const ink = INK;
+  const cut = KEY_BG;
+  const color = accent(m.state, highContrast);
   const { lines, size: fs } = layoutPaneName(m.label);
-  const nameTop = 58;
-  const pitch = fs * 1.2;
-  const first = nameTop + fs * 0.72;
+  const one = lines.length === 1;
+  const pitch = fs * 1.16;
+  const first = one ? 101 : 58 + fs * 0.72;
   const name = lines
     .map((l, i) =>
       text(MX, (first + i * pitch).toFixed(1), fs, l, {
-        weight: focused ? 700 : 600,
-        ink: fg,
-        outline: !focused,
+        weight: focused ? 700 : 650,
+        ink,
       }),
     )
     .join('');
   // A pane with no detected agent but a live mapping is a plain shell.
-  // Orca's agent type, lower-cased once here for the pictogram and letter lookups.
   const kind = (m.agent ? m.agent : m.state === 'unmapped' ? '' : 'shell').toLowerCase();
-  // Lookup: an own pictogram where the override table says so, else Orca's icon, else our pictogram, else a letter.
   const override = ICON_OVERRIDES[kind];
   const orca = kind && override !== 'own' ? ORCA_ICONS[kind] : undefined;
   const glyph = orca
@@ -520,54 +533,42 @@ export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
       ? (PICTOGRAM[kind] ??
         `<text x="12" y="${12 + MIN_AUX_PX * 0.36}" font-size="${MIN_AUX_PX}" font-weight="600" text-anchor="middle" fill="${cut}" stroke="none">${esc(harnessLabel(kind))}</text>`)
       : '';
-  const mode: IconMode | null = orca
-    ? override === 'mask' || override === 'chip'
-      ? override
-      : naturalMode(orca)
-    : null;
+  // Orca's artwork is always reduced to a dark-on-white mark here: the rail is the only coloured element.
   const badge = orca
-    ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="12" fill="${ink}" fill-opacity=".9"/><g transform="translate(${MX} ${MY})">${orcaIconArt(orca, mode!, cut)}</g>`
+    ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="12" fill="${INK}" fill-opacity=".94"/><g transform="translate(${MX} ${MY})">${orcaIconArt(orca, 'mask', cut)}</g>`
     : glyph
-      ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="${MIN_AUX_PX * 0.62}" fill="${ink}" fill-opacity=".9"/><g transform="translate(${MX} ${MY})" fill="none" stroke="${cut}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>`
+      ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="${MIN_AUX_PX * 0.62}" fill="${INK}" fill-opacity=".94"/><g transform="translate(${MX} ${MY})" fill="none" stroke="${cut}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>`
       : '';
-  // State icon: 34 px, spinning when working, dotted when unmapped; NEO depth on the white lines.
   const art = stateIcon(m.state, ink, cut);
   const icon =
     m.state === 'working'
       ? `<g transform="rotate(${(((o.spin ?? 0) % SPIN_STEPS) * 360) / SPIN_STEPS} 20 20)">${art}</g>`
       : art;
   const iconG = `<g transform="translate(${MX} ${MY}) scale(.85)" opacity="${m.state === 'unmapped' ? 0.7 : 1}">${icon}</g>`;
-  // Top line: agent badge, then the state icon; the key map and host chip on the right.
-  const unfilled = focused ? 0.3 : 0.35;
   let topRight = '';
-  let bottomRight = '';
+  let middleRight = '';
   if (m.keyNumber) {
-    const map = deckMap(ink, m.keyNumber, unfilled);
+    const map = deckMap(ink, m.keyNumber, 0.35);
     if (m.host) {
-      topRight = hostChip(m.host, ink, focused ? FOCUS_INK : '#ffffff', focused ? 0.12 : 0.22);
-      bottomRight = `<g transform="translate(${(RIGHT - 30 * 0.8).toFixed(1)} 118) scale(.8)">${map}</g>`;
+      topRight = hostChip(m.host, ink, TRACK, 1);
+      middleRight = `<g transform="translate(${(RIGHT - 23 * 0.8).toFixed(1)} 44) scale(.8)">${map}</g>`;
     } else topRight = `<g transform="translate(102 ${MY})">${map}</g>`;
   } else if (m.host) {
-    topRight = hostChip(m.host, ink, focused ? FOCUS_INK : '#ffffff', focused ? 0.12 : 0.22);
+    topRight = hostChip(m.host, ink, TRACK, 1);
   }
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +
     markers(m.state, m.label, m.line2, kind, m.keyNumber) +
-    `style="--bg:${hc?.bg ?? pal.from}" font-family="${FONT_STACK}" font-weight="600" color="${hc?.fg ?? '#ffffff'}" fill="${hc?.fg ?? '#ffffff'}">` +
-    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${pal.from}"/><stop offset="1" stop-color="${pal.to}"/></linearGradient></defs>` +
-    // Flat colour under the gradient (the high-contrast theme shows it alone) keeps a plain ground readable.
-    (hc
-      ? `<rect width="144" height="144" fill="${hc.bg}"/>`
-      : focused
-        ? `<rect width="144" height="144" fill="${FOCUS_BG}"/>`
-        : `<rect width="144" height="144" fill="${pal.from}"/><rect width="144" height="144" fill="url(#${gid})"/>`) +
+    `style="--bg:${KEY_BG}" font-family="${FONT_STACK}" font-weight="600" color="${INK}" fill="${INK}">` +
+    `<rect width="144" height="144" fill="${KEY_BG}"/>` +
     badge +
-    (focused ? iconG : shadowed(iconG)) +
+    iconG +
     topRight +
+    middleRight +
     name +
-    bottomRight +
-    (m.focused
-      ? `<rect data-focus="1" x="4" y="4" width="136" height="136" rx="10" fill="none" stroke="${pal.from}" stroke-width="10"/>`
+    rail(12, 124, 36, 6, highContrast ? 9 : 7, color) +
+    (focused
+      ? `<rect data-focus="1" x="4" y="4" width="136" height="136" rx="10" fill="none" stroke="${INK}" stroke-width="3"/>`
       : '') +
     `</svg>`
   );
@@ -582,58 +583,41 @@ export interface InfoModel {
 
 export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
-  const hc = o.highContrast ? HIGH_CONTRAST[m.tone] : undefined;
-  const pal = PALETTE[m.tone];
-  const gid = `ga-${m.tone}`;
-  const fg = hc?.fg ?? '#ffffff';
-  const cut = hc?.bg ?? pal.from;
+  const highContrast = o.highContrast === true;
+  const color = accent(m.tone, highContrast);
   const { lines, size: cs } = layoutInfoCaption(m.caption);
-  // One line sits at the bottom (y 132); two lines are stacked above it (pitch 1.15, both inside the key).
-  const captionTop = lines.length === 1 ? 132 : 132 - cs * 1.15;
+  const two = lines.length > 1;
+  // One-line captions use the sample's roomy grid. Two 22 px lines cannot fit below that rail, so
+  // long captions use a compact grid: value and rail move up, the two baselines sit at 112/135.
+  const captionTop = two ? 112 : 130;
+  const captionPitch = two ? 23 : cs * 1.15;
   const caption = lines
     .map((l, i) =>
-      text(72, (captionTop + i * cs * 1.15).toFixed(1), cs, l, {
+      text(72, (captionTop + i * captionPitch).toFixed(1), cs, l, {
         anchor: 'middle',
-        ink: fg,
-        outline: !hc,
+        ink: DIM,
       }),
     )
     .join('');
-  const vs = m.value.length > 3 ? 40 : 56;
-  // Value above the caption block; the two never touch (page-1 sheet).
+  const vs = m.value.length > 3 ? 40 : /\d/.test(m.value) ? 56 : 50;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +
     markers(m.tone, m.caption, m.value) +
-    `font-family="${FONT_STACK}" font-weight="600" fill="${fg}">` +
-    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${pal.from}"/><stop offset="1" stop-color="${pal.to}"/></linearGradient></defs>` +
-    (hc
-      ? `<rect width="144" height="144" fill="${hc.bg}"/>`
-      : `<rect width="144" height="144" fill="${pal.from}"/><rect width="144" height="144" fill="url(#${gid})"/>`) +
-    (hc
-      ? `<g transform="translate(${MX} ${MY}) scale(.72)" opacity=".9">${stateIcon(m.tone, fg, cut)}</g>`
-      : shadowed(
-          `<g transform="translate(${MX} ${MY}) scale(.72)" opacity=".9">${stateIcon(m.tone, '#ffffff', cut)}</g>`,
-        )) +
-    text(72, (captionTop - cs * 0.78 - 8).toFixed(1), vs, m.value, {
-      anchor: 'middle',
-      ink: fg,
-      outline: !hc,
-    }) +
+    `font-family="${FONT_STACK}" font-weight="600" fill="${INK}">` +
+    `<rect width="144" height="144" fill="${KEY_BG}"/>` +
+    text(72, two ? 70 : 76, vs, m.value, { anchor: 'middle', ink: INK, weight: 700 }) +
+    rail(22, two ? 82 : 96, 28, 8, highContrast ? 9 : 7, color) +
     caption +
     `</svg>`
   );
 }
 
-/**
- * Ground of a quota key by level: the `from` colour of the matching state (the level is told by
- * the ground), with a light end darkened just enough that white reads on it at 4.5:1 or better
- * (the number and the name are white on every level); unknown = unmapped.
- */
+/** The flat quota ground. The level is no longer told by the ground at all; this stays exported for callers measuring contrast. */
 export const QUOTA_GROUND: Record<QuotaLevel, { from: string; to: string }> = {
-  normal: { from: PALETTE.working.from, to: '#0d7cb2' },
-  warning: { from: PALETTE.needs_input.from, to: '#9e6a0b' },
-  critical: { from: PALETTE.error.from, to: '#da343a' },
-  unknown: PALETTE.unmapped,
+  normal: { from: KEY_BG, to: KEY_BG },
+  warning: { from: KEY_BG, to: KEY_BG },
+  critical: { from: KEY_BG, to: KEY_BG },
+  unknown: { from: KEY_BG, to: KEY_BG },
 };
 
 /** Relative luminance of a `#rrggbb` colour (WCAG). */
@@ -650,104 +634,200 @@ export function contrastRatio(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+const QUOTA_ACCENT: Record<QuotaLevel, string> = {
+  normal: '#43d68a',
+  warning: '#ffb02e',
+  critical: '#ff5267',
+  unknown: '#858f9d',
+};
+const QUOTA_WAITING = '#ffb02e';
+const QUOTA_NONE = '#5f6873';
+
 /** Clock glyph on a 16 grid, drawn in `ink`, scaled to `size`. */
 function clockGlyph(ink: string, size: number): string {
-  return `<g transform="scale(${(size / 16).toFixed(4)})" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5 A6.5 6.5 0 1 1 7.99 1.5"/><path d="M8 4 V8 L11 10"/></g>`;
+  return `<g transform="scale(${(size / 16).toFixed(4)})" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5 A6.5 6.5 0 1 1 7.99 1.5"/><path d="M8 4 V8 L11 10"/></g>`;
 }
 
 /** Circular-arrow reset glyph on a 16 grid, drawn in `ink`, scaled to `size`. */
 function resetGlyph(ink: string, size: number): string {
-  return `<g transform="scale(${(size / 16).toFixed(4)})" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8 A5.5 5.5 0 1 1 8 2.5"/><path d="M8 0.5 L11 2.5 L8 4.5" fill="${ink}" stroke="none"/></g>`;
+  return `<g transform="scale(${(size / 16).toFixed(4)})" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8 A5.5 5.5 0 1 1 8 2.5"/><path d="M8 0.5 L11 2.5 L8 4.5" fill="${ink}" stroke="none"/></g>`;
 }
 
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 
-/** Width of the quota character on the key (16 x 12 grid: 44 x 33 px). */
+/** Width of the retired quota character, kept for compatibility with older callers. Never drawn in refine-3. */
 export const QUOTA_CHARACTER_PX = 44;
 
 /**
- * The account name beside the character in a box `width` wide: `MIN_MAIN_PX` when it fits, else
- * smaller down to `MIN_AUX_PX`, else cut with an ellipsis at `MIN_AUX_PX`.
+ * Account name at 26/24/22 px, then ellipsized at 22 px. The width passed by the renderer accounts
+ * for the big number, so a six-letter name such as `renota` is not cut merely because it is six letters.
  */
 export function fitQuotaName(name: string, width: number): { text: string; size: number } {
-  for (let size = MIN_MAIN_PX; size > MIN_AUX_PX; size--)
+  for (const size of [26, 24, MIN_AUX_PX])
     if (textWidth(name, size) <= width) return { text: name, size };
   return { text: truncate(name, MIN_AUX_PX, width), size: MIN_AUX_PX };
 }
 
+/** Width of digits plus percent sign at the given sizes. */
+function pctWidth(value: number, digitSize: number, percentSize: number): number {
+  return textWidth(String(Math.round(value)), digitSize) + 2 + textWidth('%', percentSize);
+}
+
+/** Largest digit size (never below the main-text minimum) whose percent group fits `maxWidth`. */
+function fitDigitSize(
+  value: number | null,
+  maxWidth: number,
+  start = 34,
+  percentSize = MIN_AUX_PX,
+): number {
+  if (value === null) return start;
+  for (let size = start; size >= MIN_MAIN_PX; size--)
+    if (pctWidth(value, size, percentSize) <= maxWidth) return size;
+  return MIN_MAIN_PX;
+}
+
+function quotaAccent(q: QuotaView, value: number | null, highContrast: boolean): string {
+  if (value === null) return QUOTA_NONE;
+  if (q.waiting || value === 0) return highContrast ? '#ffd400' : QUOTA_WAITING;
+  if (q.stale) return QUOTA_ACCENT.unknown;
+  const base = QUOTA_ACCENT[q.level];
+  if (!highContrast) return base;
+  if (q.level === 'normal') return '#00d364';
+  if (q.level === 'warning') return '#ffd400';
+  if (q.level === 'critical') return '#ff3344';
+  return base;
+}
+
+function meter(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fraction: number | null,
+  color: string,
+  o: { opacity?: number; emptyMark?: boolean } = {},
+): string {
+  const track = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${TRACK}"/>`;
+  if (fraction === null) return track;
+  const f = Math.max(0, Math.min(1, fraction));
+  if (f <= 0)
+    return (
+      track +
+      (o.emptyMark
+        ? `<rect x="${x}" y="${y}" width="${Math.max(8, h * 2)}" height="${h}" rx="${h / 2}" fill="none" stroke="${color}" stroke-width="2"/>`
+        : '')
+    );
+  const fw = Math.max(h, w * f);
+  return (
+    track +
+    `<rect x="${x}" y="${y}" width="${fw.toFixed(1)}" height="${h}" rx="${h / 2}" fill="${color}"${o.opacity !== undefined ? ` opacity="${o.opacity}"` : ''}/>`
+  );
+}
+
+function quotaBarRow(
+  q: QuotaView,
+  key: 'session' | 'weekly' | 'fable',
+  label: string,
+  y: number,
+  minKey: string | null,
+  color: string,
+): string {
+  const value = q[key]?.remaining ?? null;
+  const isMin = key === minKey && value !== null;
+  const fill = isMin ? color : INK;
+  const opacity = q.stale ? 0.72 : isMin ? 1 : 0.78;
+  return (
+    text(12, y, MIN_AUX_PX, label, { ink: isMin ? INK : DIM, weight: isMin ? 700 : 600 }) +
+    meter(80, y - 15, 52, 6.5, value === null ? null : value / 100, fill, {
+      opacity,
+      emptyMark: value === 0,
+    })
+  );
+}
+
+/** Defensive display name: never a whole e-mail address, even when a caller hand-builds a model. */
+function displayQuotaName(index: number, name: string): string {
+  const raw = name.trim();
+  const local = raw.includes('@') ? (raw.split('@', 1)[0] ?? '') : raw;
+  return local && !/\s/.test(local) ? local : `A${index}`;
+}
+
 /**
- * "Claude の残り" key, one account: the Claude character (its face follows the quota), the account's
- * name, a ring when it is the account in use, the remaining share of session / weekly / Fable with
- * bars, and the next reset (or the age of the values, or when Orca retries) as the footer.
- * Every text on the key is white; the level is told by the ground alone.
+ * "Claude の残り" key, refine-3: flat black ground, the account name, the smallest remaining share
+ * as the big number, three thin bars labelled 5時間 / 週 / Fable, and the selected window's reset.
  */
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
-  const hc = o.highContrast ? HIGH_CONTRAST[QUOTA_STATE[q.level]] : undefined;
-  const pal = QUOTA_GROUND[q.level];
-  const gid = 'ga-quota';
-  const fg = hc?.fg ?? '#ffffff';
-  const ink = hc ? fg : '#ffffff';
-  // Layout of the page-1 sheet (案 3): character and name on top, the lower of W and F as one big number,
-  // the date line at the bottom. Letter and date 28 px; the number 44 px.
-  // The character is 44 px wide (33 tall) so the face reads at 1x; the name sits beside it, inside the ring
-  // with it, and shrinks from 28 px to 22 px (then is cut) to stay 8 px short of the right edge.
-  const chSize = QUOTA_CHARACTER_PX;
-  const chY = 3;
-  const name = quotaName(q.index, q.name);
-  const fs = MIN_MAIN_PX;
-  const pick = quotaPick(q.weekly, q.fable);
-  const character = `<g transform="translate(${MX} ${chY})">${claudeCharacter(q.expression, { size: chSize, shadow: !hc })}</g>`;
-  const nameX = MX + chSize + 6;
-  const nameBox = 144 - EDGE_PX - 10 - nameX;
-  const fitted = fitQuotaName(name, nameBox);
-  const nameY = chY + (chSize * 12) / 16 / 2 + fitted.size * 0.36;
-  const ringW = nameX + textWidth(fitted.text, fitted.size) + 10 - (MX - 5);
-  const activeRing = q.active
-    ? `<rect x="${MX - 5}" y="1" width="${ringW.toFixed(1)}" height="40" rx="20" fill="none" stroke="${ink}" stroke-width="2.5"/>`
-    : '';
-  const letter = pick.window ? pick.letter : '—';
+  const highContrast = o.highContrast === true;
+  const pick = quotaPickWindow(q);
   const value = pick.window?.remaining ?? null;
-  const body =
-    text(MX, 68, fs, letter, { ink: fg, outline: !hc }) +
-    text(RIGHT, 107, 44, pct(value), { anchor: 'end', ink: fg, outline: !hc });
-  // Date line: the reset of the shown window; or, when the values are not fresh, a clock and the time.
-  const fY = 133;
-  const footerInk = q.footer.kind === 'reset' || q.footer.kind === 'none' ? fg : '#ffd27a';
+  const color = quotaAccent(q, value, highContrast);
+  const numberRight = 136;
+  let digitSize = 34;
+  let fitted = { text: displayQuotaName(q.index, q.name), size: 26 };
+  let numberLeft = numberRight - 44;
+  const rawName = displayQuotaName(q.index, q.name);
+  // Give a long name room by reducing only the digit size (never below 26 px). A short name keeps
+  // the sample's 34 px number; a six-letter name such as renota remains unellipsized.
+  for (const start of [34, 32, 30, 28, 26]) {
+    digitSize = fitDigitSize(value, 68, start, MIN_AUX_PX);
+    const nw = value === null ? textWidth('—', digitSize) : pctWidth(value, digitSize, MIN_AUX_PX);
+    numberLeft = numberRight - nw;
+    const available = Math.max(24, numberLeft - MX - 8 - (q.active ? 16 : 0));
+    fitted = fitQuotaName(rawName, available);
+    if (fitted.text === rawName || start === 26) break;
+  }
+  const nameX = q.active ? 20 : MX;
+  const nameY = 28;
+  const activeRing = q.active
+    ? `<rect x="8" y="5" width="${(textWidth(fitted.text, fitted.size) + 16).toFixed(1)}" height="30" rx="15" fill="none" stroke="${INK}" stroke-width="2"/>`
+    : '';
+  let number = '';
+  if (value === null) {
+    number = text(numberRight, 34, digitSize, '—', { anchor: 'end', ink: INK, weight: 650 });
+  } else {
+    const percentW = textWidth('%', MIN_AUX_PX);
+    const percentX = numberRight - percentW;
+    const digits = String(Math.round(value));
+    number =
+      text((percentX - 2).toFixed(1), 34, digitSize, digits, {
+        anchor: 'end',
+        ink: INK,
+        weight: 700,
+      }) + text(percentX.toFixed(1), 34, MIN_AUX_PX, '%', { ink: DIM, weight: 650 });
+  }
+  const bars =
+    quotaBarRow(q, 'session', '5時間', 59, pick.key, color) +
+    quotaBarRow(q, 'weekly', '週', 84, pick.key, color) +
+    quotaBarRow(q, 'fable', 'Fable', 109, pick.key, color);
+  const footerText = q.footer.text || (q.footer.kind === 'none' ? '未取得' : '');
+  const staleFooter = q.footer.kind === 'last' || q.footer.kind === 'retry';
+  const footerInk = staleFooter ? DIM : INK;
   const glyph =
     q.footer.kind === 'reset'
-      ? resetGlyph(footerInk, 24)
-      : q.footer.kind === 'none'
-        ? ''
-        : clockGlyph(footerInk, 24);
+      ? resetGlyph(footerInk, 18)
+      : staleFooter
+        ? clockGlyph(footerInk, 18)
+        : '';
   const footer =
-    (glyph ? `<g transform="translate(${MX} ${fY - 22})">${glyph}</g>` : '') +
-    text(glyph ? MX + 28 : MX, fY, fs, q.footer.text, { ink: footerInk, outline: !hc });
+    (glyph ? `<g transform="translate(${MX} 115)">${glyph}</g>` : '') +
+    (footerText
+      ? text(glyph ? 35 : MX, 134, MIN_AUX_PX, footerText, { ink: footerInk, weight: 600 })
+      : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +
-    markers('quota', name, pct(value), undefined, String(q.index)) +
-    `data-level="${q.level}" data-expression="${q.expression}" data-active="${q.active}" ` +
-    `font-family="${FONT_STACK}" font-weight="600" fill="${fg}">` +
-    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${pal.from}"/><stop offset="1" stop-color="${pal.to}"/></linearGradient></defs>` +
-    (hc
-      ? `<rect width="144" height="144" fill="${hc.bg}"/>`
-      : `<rect width="144" height="144" fill="${pal.from}"/><rect width="144" height="144" fill="url(#${gid})"/>`) +
+    markers('quota', fitted.text, pct(value), undefined, String(q.index)) +
+    `data-level="${q.level}" data-expression="${q.expression}" data-active="${q.active}" data-window="${pick.key ?? 'none'}" ` +
+    `font-family="${FONT_STACK}" font-weight="600" fill="${INK}">` +
+    `<rect width="144" height="144" fill="${KEY_BG}"/>` +
     activeRing +
-    character +
-    text(nameX, nameY.toFixed(1), fitted.size, fitted.text, { ink: fg, outline: !hc }) +
-    body +
+    text(nameX, nameY, fitted.size, fitted.text, { ink: INK, weight: q.active ? 700 : 650 }) +
+    number +
+    bars +
     footer +
     `</svg>`
   );
 }
-
-/** State whose high-contrast colour a quota level borrows. */
-const QUOTA_STATE: Record<QuotaLevel, DeckState> = {
-  normal: 'working',
-  warning: 'needs_input',
-  critical: 'error',
-  unknown: 'unmapped',
-};
 
 /** Status key content: health mode and the worst problem. */
 export function statusInfo(o: {

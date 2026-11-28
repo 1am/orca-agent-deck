@@ -4,11 +4,13 @@ import {
   QUOTA_LEVELS,
   QuotaCache,
   formatReset,
+  formatResetRelative,
   parseAccountList,
   quotaExpression,
   quotaLevel,
   quotaName,
   quotaPick,
+  quotaPickWindow,
   quotaView,
   type QuotaAccount,
 } from './quota.ts';
@@ -82,9 +84,11 @@ describe('parseAccountList', () => {
     });
   });
 
-  it('keeps the ids, e-mails and other fields out of what it returns', () => {
-    const text = JSON.stringify(parseAccountList(json(), T));
-    for (const secret of ['acc-1', 'someone', 'example.test', 'email'])
+  it('keeps ids, whole e-mail addresses and other fields out; the local part is the safe default name', () => {
+    const parsed = parseAccountList(json(), T)!;
+    expect(parsed.accounts[0]!.defaultName).toBe('someone');
+    const text = JSON.stringify(parsed);
+    for (const secret of ['acc-1', 'someone@example.test', 'example.test', '@', 'email'])
       expect(text).not.toContain(secret);
   });
 
@@ -134,6 +138,26 @@ describe('formatReset (JST, the page-1 rule)', () => {
   });
 });
 
+describe('formatResetRelative', () => {
+  it('uses days at and above 24 hours, hours at and above one hour, then minutes', () => {
+    expect(formatResetRelative(T + 3 * 86_400_000, T)).toBe('あと3日');
+    expect(formatResetRelative(T + 86_400_000, T)).toBe('あと1日');
+    expect(formatResetRelative(T + 86_400_000 - 1, T)).toBe('あと23時間');
+    expect(formatResetRelative(T + 5 * 3_600_000, T)).toBe('あと5時間');
+    expect(formatResetRelative(T + 3_600_000, T)).toBe('あと1時間');
+    expect(formatResetRelative(T + 3_600_000 - 1, T)).toBe('あと59分');
+    expect(formatResetRelative(T + 40 * 60_000, T)).toBe('あと40分');
+    expect(formatResetRelative(T + 1, T)).toBe('あと1分');
+    expect(formatResetRelative(T, T)).toBe('あと0分');
+  });
+
+  it('is independent of the JST calendar because it compares absolute instants', () => {
+    // 2026-11-28 21:00 JST and a reset after midnight JST still differ by only four hours.
+    expect(formatResetRelative(Date.UTC(2026, 10, 28, 16, 0), T)).toBe('あと4時間');
+    expect(formatResetRelative(null, T)).toBeNull();
+  });
+});
+
 describe('quotaPick', () => {
   it('is the lower of W and F, whichever is known; a dash when neither', () => {
     expect(
@@ -145,6 +169,31 @@ describe('quotaPick', () => {
     expect(quotaPick({ remaining: 40, resetsAt: null }, null)).toMatchObject({ letter: 'W' });
     expect(quotaPick(null, { remaining: 40, resetsAt: null })).toMatchObject({ letter: 'F' });
     expect(quotaPick(null, null)).toEqual({ letter: '—', window: null });
+  });
+});
+
+describe('quotaPickWindow', () => {
+  const w = (remaining: number) => ({ remaining, resetsAt: null });
+  it('chooses the smallest of session, weekly and Fable; ties prefer session then weekly', () => {
+    expect(quotaPickWindow({ session: w(30), weekly: w(18), fable: w(40) })).toMatchObject({
+      key: 'weekly',
+      label: '週',
+    });
+    expect(quotaPickWindow({ session: w(7), weekly: w(18), fable: w(40) })).toMatchObject({
+      key: 'session',
+      label: '5時間',
+    });
+    expect(quotaPickWindow({ session: w(30), weekly: w(18), fable: w(4) })).toMatchObject({
+      key: 'fable',
+      label: 'Fable',
+    });
+    expect(quotaPickWindow({ session: w(10), weekly: w(10), fable: w(10) })!.key).toBe('session');
+    expect(quotaPickWindow({ session: null, weekly: w(10), fable: w(10) })!.key).toBe('weekly');
+    expect(quotaPickWindow({ session: null, weekly: null, fable: null })).toEqual({
+      key: null,
+      label: '—',
+      window: null,
+    });
   });
 });
 
@@ -165,11 +214,19 @@ describe('quotaName', () => {
     expect(quotaName(4, '  ')).toBe('A4');
   });
 
-  it('refuses an e-mail-like or secret-like name', () => {
+  it('refuses an e-mail-like or secret-like configured name', () => {
     expect(quotaName(1, 'me@example.test')).toBe('A1');
     expect(quotaName(1, 'a b')).toBe('A1');
     expect(quotaName(1, 'deadbeef01')).toBe('A1');
     expect(quotaName(1, 'longname')).toBe('A1');
+  });
+
+  it('uses the safe local-part fallback, without ever accepting whitespace or @ in it', () => {
+    expect(quotaName(1, null, 'someone')).toBe('someone');
+    expect(quotaName(1, null, 'longlocalpart')).toBe('longlocalpart');
+    expect(quotaName(1, 'dev', 'someone')).toBe('dev');
+    expect(quotaName(1, null, 'has space')).toBe('A1');
+    expect(quotaName(1, null, 'me@example.test')).toBe('A1');
   });
 });
 
@@ -203,17 +260,53 @@ describe('quotaView', () => {
       stale: false,
       waiting: false,
       expression: 'surprised',
-      footer: { kind: 'reset', text: '22:00', letter: 'W' },
+      footer: { kind: 'reset', text: 'あと1時間', letter: '週' },
     });
     expect(v.weekly).toEqual(win2(18, T + 3_600_000));
-    // S is not shown: a low S alone does not colour the key (page-1 rule).
+    // S is part of the minimum now: a low S alone colours the key.
     expect(
       quotaView(1, {
         last: null,
         fresh: { accounts: [read('ok', { session: win2(2) })], at: T },
         now: T,
       }).level,
-    ).toBe('normal');
+    ).toBe('critical');
+  });
+
+  it('uses the reset of the selected minimum window, not another window', () => {
+    const v = quotaView(1, {
+      last: null,
+      fresh: {
+        accounts: [
+          read('ok', {
+            session: win2(12, T + 40 * 60_000),
+            weekly: win2(50, T + 3_600_000),
+            fable: win2(85, T + 30 * 60_000),
+          }),
+        ],
+        at: T,
+      },
+      now: T,
+    });
+    expect(v.footer).toMatchObject({ kind: 'reset', letter: '5時間', text: 'あと40分' });
+  });
+
+  it('shows no reset when the selected minimum window has resetsAt null', () => {
+    const v = quotaView(1, {
+      last: null,
+      fresh: {
+        accounts: [
+          read('ok', {
+            session: win2(0, null),
+            weekly: win2(50, T + 3_600_000),
+            fable: win2(85, T + 30 * 60_000),
+          }),
+        ],
+        at: T,
+      },
+      now: T,
+    });
+    expect(v.footer).toEqual({ kind: 'none', text: '' });
   });
 
   it('waiting: the fresh read is an error, the last good values are shown as stale with the retry time', () => {
@@ -243,7 +336,7 @@ describe('quotaView', () => {
       stale: false,
       waiting: false,
       expression: 'sleepy',
-      footer: { kind: 'none', text: '' },
+      footer: { kind: 'none', text: '未取得' },
     });
     expect([v.session, v.weekly, v.fable]).toEqual([null, null, null]);
   });

@@ -97,8 +97,8 @@
         if (document.activeElement !== $('name'))
           $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
         const rows = [
-          ['Session', m.windows.S],
-          ['Weekly', m.windows.W],
+          ['5時間', m.windows.S],
+          ['週', m.windows.W],
           ['Fable', m.windows.F],
         ];
         $('values').innerHTML = '';
@@ -134,7 +134,7 @@
               ? '上限に当たって待っています'
               : '更新 ' + new Date().toLocaleTimeString());
         $('hint').textContent =
-          'キーには W と F のうち少ない方と更新日 (今日なら時刻、明日以降なら日付) を出します。読み取りは 2 分に 1 回、4 つのキーで共有します。アカウントの切り替えはしません (表示だけ)。';
+          '空なら、メールアドレスの @ より前を出します。キーには 5時間・週・Fable のうち残りがいちばん少ない窓の % と、その窓のリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。読み取りは 2 分に 1 回、4 つのキーで共有します。アカウントの切り替えはしません (表示だけ)。';
       }
       let settings = { account: 1, name: '' };
       const send = connectPi('quota', (m) => {

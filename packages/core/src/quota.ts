@@ -26,6 +26,8 @@ export interface QuotaAccount {
   /** Position in Orca's account list, 1..4. */
   index: number;
   active: boolean;
+  /** Default display name: only the part before @ of the account's e-mail address (never the address itself). */
+  defaultName?: string | null;
   /** Orca's read of this account: 'ok', or 'error' (waiting: rate limited, retried at `retryAt`). */
   status: 'ok' | 'error' | 'missing';
   retryAt: number | null;
@@ -63,12 +65,30 @@ export interface QuotaView {
   expression: ClaudeExpression;
 }
 
-/** Short name for a key: a configured name (e-mail-like names are refused), else `A` + index. */
-export function quotaName(index: number, configured?: string | null): string {
+/**
+ * Short name for a key: a configured name (e-mail-like names are refused), else the part of the
+ * account's e-mail address before @ when Orca gave one, else `A` + index. The fallback is already
+ * only the local part when it reaches this module; even so, anything with whitespace or @ is refused.
+ */
+export function quotaName(
+  index: number,
+  configured?: string | null,
+  fallback?: string | null,
+): string {
   const c = (configured ?? '').trim();
   // An e-mail address never reaches a key, whatever the setting says.
   if (c && !/[@\s]/.test(c) && !/^[0-9a-f]{8,}$/i.test(c) && c.length <= 6) return c;
+  const f = (fallback ?? '').trim();
+  if (f && !/[@\s]/.test(f)) return f;
   return `A${index}`;
+}
+
+/** Only the local part of an e-mail address, bounded so no whole address can survive this module. */
+function emailLocalPart(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const local = value.split('@', 1)[0]?.trim() ?? '';
+  if (!local || /[@\s]/.test(local)) return null;
+  return local.slice(0, 32);
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -148,7 +168,12 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
     const id = (a as { id?: unknown } | null)?.id;
     const isActive = typeof id === 'string' && id === activeId;
     const rec = isActive ? limits['claude'] : typeof id === 'string' ? byId.get(id) : undefined;
-    accounts.push({ index: i + 1, active: isActive, ...account(rec) });
+    accounts.push({
+      index: i + 1,
+      active: isActive,
+      defaultName: emailLocalPart((a as { email?: unknown } | null)?.email),
+      ...account(rec),
+    });
   });
   return { accounts, at: now };
 }
@@ -189,6 +214,22 @@ export function formatReset(epochMs: number | null | undefined, now = Date.now()
   return jst({ month: 'numeric', day: 'numeric' }).format(t).replace(',', '');
 }
 
+/**
+ * Relative reset time for the key: days at 24 hours or more, hours at one hour or more, then minutes.
+ * The comparison is on the absolute instant, so the JST clock/date rules cannot shift the result.
+ */
+export function formatResetRelative(
+  epochMs: number | null | undefined,
+  now = Date.now(),
+): string | null {
+  if (epochMs === null || epochMs === undefined || !Number.isFinite(epochMs)) return null;
+  const diff = epochMs - now;
+  if (diff >= 86_400_000) return `あと${Math.floor(diff / 86_400_000)}日`;
+  if (diff >= 3_600_000) return `あと${Math.floor(diff / 3_600_000)}時間`;
+  if (diff > 0) return `あと${Math.max(1, Math.floor(diff / 60_000))}分`;
+  return 'あと0分';
+}
+
 /** The letter of the window the key shows: the lower (earlier to run out) of W and F; `—` when neither is known. */
 export function quotaPick(
   w: QuotaWindow | null,
@@ -200,26 +241,45 @@ export function quotaPick(
   return w.remaining <= f.remaining ? { letter: 'W', window: w } : { letter: 'F', window: f };
 }
 
-/** The earliest reset of the known windows, with the letter of its window; null when none. */
+export type QuotaWindowKey = 'session' | 'weekly' | 'fable';
+
+/** User-visible names of the three windows on the key (never the one-letter abbreviations). */
+export const QUOTA_WINDOW_LABEL: Record<QuotaWindowKey, string> = {
+  session: '5時間',
+  weekly: '週',
+  fable: 'Fable',
+};
+
+/** The window with the smallest remaining share; ties choose session, then weekly, then Fable. */
+export function quotaPickWindow(a: Pick<QuotaAccount, 'session' | 'weekly' | 'fable'>): {
+  key: QuotaWindowKey | null;
+  label: string;
+  window: QuotaWindow | null;
+} {
+  const rows: [QuotaWindowKey, QuotaWindow | null][] = [
+    ['session', a.session],
+    ['weekly', a.weekly],
+    ['fable', a.fable],
+  ];
+  let best: [QuotaWindowKey, QuotaWindow] | null = null;
+  for (const [key, w] of rows) {
+    if (w === null) continue;
+    if (best === null || w.remaining < best[1].remaining) best = [key, w];
+  }
+  return best
+    ? { key: best[0], label: QUOTA_WINDOW_LABEL[best[0]], window: best[1] }
+    : { key: null, label: '—', window: null };
+}
+
+/** The reset of the window the key shows (the smallest share), in relative form; null when none. */
 export function nextReset(
   a: Pick<QuotaAccount, 'session' | 'weekly' | 'fable'>,
   now = Date.now(),
 ): { letter: string; text: string } | null {
-  // The shown windows only: S is not on the key (案 3), so its reset does not either.
-  const rows: [string, QuotaWindow | null][] = [
-    ['W', a.weekly],
-    ['F', a.fable],
-  ];
-  let best: { letter: string; at: number } | null = null;
-  for (const [letter, w] of rows)
-    if (
-      w?.resetsAt !== null &&
-      w?.resetsAt !== undefined &&
-      (best === null || w.resetsAt < best.at)
-    )
-      best = { letter, at: w.resetsAt };
-  const text = best ? formatReset(best.at, now) : null;
-  return best && text ? { letter: best.letter, text } : null;
+  const pick = quotaPickWindow(a);
+  if (!pick.window || pick.window.resetsAt === null) return null;
+  const text = formatResetRelative(pick.window.resetsAt, now);
+  return text ? { letter: pick.label, text } : null;
 }
 
 /** Expression from the sheet: sleepy when error or no value, surprised under the warning share, else neutral. */
@@ -244,12 +304,13 @@ export function quotaView(
   // Values: the fresh account when it read ok, else the last good ones (stale).
   const freshOk = fresh !== null && fresh.status === 'ok';
   const a = freshOk ? fresh : last;
+  const identity = fresh ?? last;
   const stale = !freshOk && a !== null && a !== fresh;
   const waiting = fresh !== null && fresh.status === 'error';
-  // The ground colour follows the values the key shows (W and F); S is read but not shown.
-  const ws = a ? [a.weekly, a.fable] : [null, null];
+  // The key shows all three windows; its tone follows the smallest remaining share.
+  const ws = a ? [a.session, a.weekly, a.fable] : [null, null, null];
   const known = ws.some((w) => w !== null);
-  const pick = a ? quotaPick(a.weekly, a.fable) : { letter: '—', window: null };
+  const pick = a ? quotaPickWindow(a) : { key: null, label: '—', window: null };
   const level = stale || !known || !pick.window ? 'unknown' : quotaLevel(pick.window.remaining);
   const reset = a ? nextReset(a, now) : null;
   const footer =
@@ -259,10 +320,10 @@ export function quotaView(
         ? { kind: 'last' as const, text: formatReset(o.last.at, now) ?? '' }
         : reset
           ? { kind: 'reset' as const, text: reset.text, letter: reset.letter }
-          : { kind: 'none' as const, text: '' };
+          : { kind: 'none' as const, text: known ? '' : '未取得' };
   return {
     index,
-    name: quotaName(index, o.name),
+    name: quotaName(index, o.name, identity?.defaultName ?? a?.defaultName ?? null),
     active: (fresh ?? last)?.active ?? false,
     level,
     session: a?.session ?? null,

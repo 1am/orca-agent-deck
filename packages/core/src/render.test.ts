@@ -37,7 +37,10 @@ it('renders every state at both sizes with its label', () => {
 });
 
 it('uses a different icon shape per attention state, not only colour', () => {
-  const icon = (state: DeckState) => renderKey({ state, label: 'x', line2: 'y' }).split('<g ')[1];
+  const icon = (state: DeckState) =>
+    /<g transform="translate\(12 12\) scale\(\.85\)" opacity="1">([\s\S]*?)<\/g><text/.exec(
+      renderKey({ state, label: 'x', line2: 'y' }),
+    )?.[1];
   const shapes = new Set(
     ['needs_input', 'awaiting_reply', 'completed', 'error', 'working'].map((s) =>
       icon(s as DeckState),
@@ -46,14 +49,18 @@ it('uses a different icon shape per attention state, not only colour', () => {
   expect(shapes.size).toBe(5);
 });
 
-it('awaiting_reply has its own colour, distinct from needs_input, in both palettes', () => {
-  const bg = (state: DeckState, highContrast = false) =>
-    /<rect[^>]*fill="(#[0-9a-f]{6})"/i.exec(
+it('awaiting_reply has its own accent colour, distinct from needs_input, in both themes', () => {
+  const rail = (state: DeckState, highContrast = false) =>
+    /<rect x="12" y="124" width="36" height="[79]" rx="2" fill="(#[0-9a-f]{6})"/i.exec(
       renderKey({ state, label: 'x', line2: 'asks you' }, { highContrast }),
     )?.[1];
-  expect(bg('awaiting_reply')).toBeDefined();
-  expect(bg('awaiting_reply')).not.toBe(bg('needs_input'));
-  expect(bg('awaiting_reply', true)).not.toBe(bg('needs_input', true));
+  expect(rail('awaiting_reply')).toBeDefined();
+  expect(rail('awaiting_reply')).not.toBe(rail('needs_input'));
+  expect(rail('awaiting_reply', true)).not.toBe(rail('needs_input', true));
+  const bg = /<rect width="144" height="144" fill="([^"]+)"/.exec(
+    renderKey({ state: 'needs_input', label: 'x', line2: '' }),
+  )?.[1];
+  expect(bg).toBe('#0b0d10');
 });
 
 it('escapes label text', () => {
@@ -166,16 +173,16 @@ it('status and attention info keys', async () => {
   expect(renderInfoKey(attentionInfo(0, null))).toContain('all calm');
 });
 
-it('draws the focused pane light, with a state-coloured frame and a bold label', () => {
+it('draws the focused pane with a white frame and a bold label on the same black ground', () => {
   for (const state of STATES) {
     const m: KeyModel = { state, label: 'main', line2: '' };
     const plain = renderKey(m);
     const framed = renderKey({ ...m, focused: true });
     const bg = (svg: string) => /<rect width="144" height="144" fill="([^"]+)"/.exec(svg)?.[1];
     const fg = (svg: string) => /color="([^"]+)"/.exec(svg)?.[1];
-    expect(bg(framed)).toBe('#f4f4f4');
+    expect(bg(framed)).toBe('#0b0d10');
     expect(fg(framed)).toBe(fg(plain));
-    expect(framed).toContain(`stroke="${bg(plain)}" stroke-width="10"`);
+    expect(framed).toContain('stroke="#f6f7f4" stroke-width="3"');
     expect(plain).not.toContain('data-focus');
     expect(framed).toContain('data-focus');
     expect(framed).toContain('font-weight="700"');
@@ -218,10 +225,11 @@ describe('decodeKey', () => {
 describe('Orca agent icons', () => {
   const m: KeyModel = { state: 'idle', label: 'a', line2: 'b' };
 
-  it('draws a solid favicon as it is on the badge disc (chip)', () => {
+  it('reduces even a solid favicon to a monochrome mark so the rail is the only colour', () => {
     const svg = renderKey({ ...m, agent: 'cursor' });
-    expect(svg).toContain('clip-path="url(#chip)"');
-    expect(svg).not.toContain('filter="url(#tint)"');
+    expect(svg).toContain('filter="url(#tint)"');
+    expect(svg).toContain('flood-color="#0b0d10"');
+    expect(svg).not.toContain('clip-path="url(#chip)"');
   });
 
   it('tints a logo on a transparent background with the key colour (mask)', () => {
@@ -231,10 +239,11 @@ describe('Orca agent icons', () => {
     expect(svg).not.toContain('url(#chip)');
   });
 
-  it('an override picks the mode, an SVG glyph is filled with the key colour', () => {
-    expect(renderKey({ ...m, agent: 'goose' })).toContain('url(#chip)');
+  it('an SVG glyph is still present, but monochrome rather than in the state colour', () => {
+    expect(renderKey({ ...m, agent: 'goose' })).toContain('filter="url(#tint)"');
     const codex = renderKey({ ...m, agent: 'codex' });
     expect(codex).toContain('fill-rule="evenodd"');
+    expect(codex).toContain('fill="#0b0d10"');
     expect(codex).not.toContain('<image');
   });
 

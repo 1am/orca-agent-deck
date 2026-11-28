@@ -8,7 +8,7 @@
  * Order: 1-1 unmapped, 1-2 offline, 1-3 unreachable, 1-4 idle, 2-1 working, 2-2 needs_input,
  * 2-3 awaiting_reply, 2-4 completed, 3-1 error, 3-2 cancelled, 3-3 focused, 3-4 host,
  * 4-1 stale, 4-2 long pane name, 4-3 status live, 4-4 status degraded, 5-1 status down,
- * 5-2 attention 0, 5-3 attention 3, 5-4 attention 12, 6-1..7-4 quota keys.
+ * 5-2 attention 0, 5-3 attention 3, 5-4 attention 12, 6-1..7-4 quota keys (refine-3 states).
  */
 import {
   attentionInfo,
@@ -38,7 +38,7 @@ const quota = (o: Partial<QuotaView>): string =>
     fable: w(85),
     stale: false,
     waiting: false,
-    footer: { kind: 'reset', text: '12/1', letter: 'W' },
+    footer: { kind: 'reset', text: 'あと3日', letter: '週' },
     expression: 'neutral',
     ...o,
   });
@@ -58,41 +58,76 @@ const keys: string[] = [
   pane('needs_input', '3: agent', { agent: 'claude', keyNumber: '3', host: 'host-a1' }),
   pane('error', '7: main', { agent: 'shell', keyNumber: '7', stale: true }),
   pane('idle', '日本語の長い名前のペイン', { agent: 'pi' }),
-  renderInfoKey(statusInfo({ mode: 'live', version: '0.3.3', unsupported: false, hostsDown: 0 })),
+  renderInfoKey(statusInfo({ mode: 'live', version: '0.3.4', unsupported: false, hostsDown: 0 })),
   renderInfoKey(
-    statusInfo({ mode: 'degraded', version: '0.3.3', unsupported: false, hostsDown: 0 }),
+    statusInfo({ mode: 'degraded', version: '0.3.4', unsupported: false, hostsDown: 0 }),
   ),
   renderInfoKey(statusInfo({ mode: 'down', version: null, unsupported: false, hostsDown: 0 })),
   renderInfoKey(attentionInfo(0, null)),
   renderInfoKey(attentionInfo(3, 'error', 2)),
   renderInfoKey(attentionInfo(12, 'awaiting_reply')),
-  quota({}),
-  quota({ level: 'warning', expression: 'surprised', weekly: w(12) }),
-  quota({ level: 'critical', expression: 'surprised', weekly: w(3) }),
+  quota({ name: 'flux' }),
   quota({
-    level: 'unknown',
-    stale: true,
-    waiting: true,
-    expression: 'sleepy',
-    footer: { kind: 'retry', text: '22:05' },
+    name: 'dev',
+    active: false,
+    level: 'warning',
+    expression: 'surprised',
+    session: w(70),
+    weekly: w(12),
+    fable: w(35),
+    footer: { kind: 'reset', text: 'あと5時間', letter: '週' },
   }),
   quota({
+    name: 'masa',
+    active: false,
+    level: 'critical',
+    expression: 'surprised',
+    session: w(90),
+    weekly: w(3),
+    fable: w(18),
+    footer: { kind: 'reset', text: 'あと40分', letter: '週' },
+  }),
+  quota({
+    name: 'renota',
+    active: false,
+    level: 'critical',
+    waiting: true,
+    expression: 'surprised',
+    session: w(4),
+    weekly: w(0),
+    fable: w(8),
+    footer: { kind: 'reset', text: 'あと40分', letter: '週' },
+  }),
+  quota({
+    name: 'flux',
+    active: false,
     level: 'unknown',
     stale: true,
     expression: 'sleepy',
+    session: w(70),
+    weekly: w(55),
+    fable: w(42),
     footer: { kind: 'last', text: '19:50' },
   }),
   quota({
+    name: 'masa',
     active: false,
     level: 'unknown',
     expression: 'sleepy',
     session: null,
     weekly: null,
     fable: null,
-    footer: { kind: 'none', text: '' },
+    footer: { kind: 'none', text: '未取得' },
   }),
-  quota({ index: 2, name: 'A2', active: false }),
-  quota({ name: '仕事' }),
+  quota({
+    index: 2,
+    name: 'dev',
+    session: w(35),
+    weekly: w(45),
+    fable: w(58),
+    footer: { kind: 'reset', text: 'あと2日', letter: '5時間' },
+  }),
+  quota({ index: 3, name: 'renotaa', active: false }),
 ];
 
 const COLS = 4;
@@ -106,5 +141,5 @@ const body = keys
   .join('');
 
 process.stdout.write(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${COLS * PITCH}" height="${rows * PITCH}" viewBox="0 0 ${COLS * PITCH} ${rows * PITCH}"><rect width="100%" height="100%" fill="#111"/>${body}</svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${COLS * PITCH}" height="${rows * PITCH}" viewBox="0 0 ${COLS * PITCH} ${rows * PITCH}"><rect width="100%" height="100%" fill="#050607"/>${body}</svg>`,
 );

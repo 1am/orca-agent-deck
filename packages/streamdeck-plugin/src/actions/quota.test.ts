@@ -107,7 +107,12 @@ describe('quota key', () => {
       images.push(lastSvg(e));
     }
     expect(exec).toHaveBeenCalledTimes(1);
-    expect(key.view('K1')).toMatchObject({ index: 1, name: 'A1', active: false, level: 'normal' });
+    expect(key.view('K1')).toMatchObject({
+      index: 1,
+      name: 'secret',
+      active: false,
+      level: 'normal',
+    });
     expect(key.view('K2')).toMatchObject({
       index: 2,
       name: 'A2',
@@ -125,7 +130,7 @@ describe('quota key', () => {
     for (const img of images) expect(img).not.toContain('example');
   });
 
-  it('an e-mail-like name from the settings never reaches the image nor the PI', async () => {
+  it('an e-mail-like name from the settings falls back to the safe local part, never the address', async () => {
     const { QuotaKey, accountListSource } = await load();
     const key = new QuotaKey(
       async () => ({}) as never,
@@ -134,11 +139,11 @@ describe('quota key', () => {
     const e = ev('K1', {}, { account: 1, name: 'who@example.test' });
     await key.onWillAppear(e.event);
     const img = lastSvg(e);
-    expect(img).toContain('data-label="A1"');
+    expect(img).toContain('data-label="secret"');
     expect(img).not.toContain('example');
     await key.onSendToPlugin(ev('K1', { type: 'load' }).event);
     const reply = ui.sendToPropertyInspector.mock.calls[0]![0] as { name: string };
-    expect(reply.name).toBe('A1');
+    expect(reply.name).toBe('secret');
     expect(JSON.stringify(reply)).not.toContain('example');
     expect(JSON.stringify(reply)).not.toContain('id-');
   });

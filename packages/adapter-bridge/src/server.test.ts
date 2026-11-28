@@ -695,6 +695,21 @@ describe('plugin A against a hostile peer on the bridge port', () => {
   });
 });
 
+describe('plugin A version', () => {
+  it('reports the version of the adjacent orca-plugin.json, not a hard-coded literal', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../../../orca-plugin/orca-plugin.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    expect(plugin.PLUGIN_VERSION).toBe(manifest.version);
+    const source = await readFile(
+      new URL('../../../orca-plugin/main.mjs', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain("new URL('orca-plugin.json', import.meta.url)");
+    expect(source).not.toMatch(/export const PLUGIN_VERSION = '[0-9]+\.[0-9]+\.[0-9]+'/);
+  });
+});
+
 describe('plugin A client against the real server', () => {
   it('reads the discovery file, says hello and gets the ack', async () => {
     await server.start();

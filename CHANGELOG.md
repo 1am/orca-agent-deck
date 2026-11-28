@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.4] - unreleased
+
+The approved black refine-3 key artwork, with the quota key reading all three Claude windows.
+
+### Changed
+
+- **Every key redrawn (refine-3):** a flat near-black ground, white text and marks, and one segmented colour rail for the state. Gradients and the quota key's dot-matrix character are gone.
+- **「Claude の残り」keys:** 5時間, 週 and Fable each get a thin bar; the big number is the smallest remaining share, and the reset line is that window's relative reset (「あと3日」「あと5時間」「あと40分」).
+- **Account names:** an empty short-name setting falls back to the part of the account's e-mail address before @. The address itself is never drawn or sent to the property inspector.
+- **Version reporting:** the Orca plugin reads its version from its own `orca-plugin.json`, so the bridge log cannot drift from the installed manifest.
+
 ## [0.3.3] - unreleased
 
 A new look for the keys, and a key for Claude's remaining use. Version 0.3.3.0, so a Stream Deck that still has 0.3.2 can tell them apart.
