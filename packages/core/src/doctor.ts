@@ -126,7 +126,7 @@ export function runChecks(f: DoctorFacts): Check[] {
           label: 'Orca running',
           result: 'fail',
           reason: 'Orca is not running or its runtime is not ready',
-          caption: 'Orca not running',
+          caption: 'Orca 停止中',
           hint: 'Open Orca',
         },
   );
@@ -139,7 +139,7 @@ export function runChecks(f: DoctorFacts): Check[] {
             label: 'Orca version',
             result: 'fail',
             reason: `Orca ${f.orcaVersion ?? '?'} is older than Agent Deck for Orca supports`,
-            caption: `Orca ${f.orcaVersion ?? ''} too old`.trim(),
+            caption: `Orca ${f.orcaVersion ?? ''} は古い`.trim(),
             hint: 'Update Orca',
           }
         : {
@@ -159,7 +159,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       result: 'fail',
       reason:
         'Orca answered, but a listing did not match what Agent Deck for Orca expects; the keys show the last good read (the plugin log names the field)',
-      caption: 'unexpected Orca response',
+      caption: 'Orca 応答エラー',
       hint: 'Update Agent Deck for Orca, or report the plugin log line',
     });
   }
@@ -170,7 +170,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       label: 'orca binary',
       result: 'warn',
       reason: f.binReason ?? 'orca binary not found; relying on PATH',
-      caption: 'orca CLI not found',
+      caption: 'orca CLI なし',
       hint: 'Set ORCA_BIN or install the Orca CLI',
     });
   } else if (f.binSource) {
@@ -190,7 +190,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       result: 'warn',
       reason:
         'Reading Orca through the orca CLI, which is slow (the runtime socket is not answering); see the plugin log for the reason',
-      caption: 'slow link (CLI)',
+      caption: 'CLI で更新',
       hint: 'Restart Orca, or check that Orca 1.4.248+ is running as the same user',
     });
   } else if (f.liveLink === 'socket') {
@@ -217,7 +217,7 @@ export function runChecks(f: DoctorFacts): Check[] {
           label: 'Pane slots',
           result: 'warn',
           reason: 'No pane slot is mapped to a pane yet',
-          caption: 'no panes mapped',
+          caption: 'キー未割当',
           hint: 'Hold a Pane slot key while a pane is focused in Orca, or use the picker',
         },
   );
@@ -229,7 +229,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       result: 'warn',
       reason:
         'The Orca plugin and the Stream Deck plugin do not speak the same bridge version, so the Orca plugin cannot connect; the deck works with slower, polled status',
-      caption: 'Update Agent Deck for Orca',
+      caption: 'デッキを更新',
       hint: 'Update Agent Deck for Orca: both plugins must come from the same release (the older one needs the update)',
     });
   } else if (f.orcaPlugin === 'missing') {
@@ -239,7 +239,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       result: 'warn',
       reason:
         'The Agent Deck for Orca plugin is not installed (or is disabled) in Orca; the deck works with slower, polled status',
-      caption: 'Install the Orca plugin',
+      caption: 'Orca 側未導入',
       hint: 'Install it in Orca with the link, accept its access consent, then run "Agent Deck: Show status"',
       fix: { action: 'open-url', label: 'Install the Orca plugin', url: ORCA_PLUGIN_INSTALL_URL },
     });
@@ -262,7 +262,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       label: 'tmux',
       result: 'warn',
       reason: `tmux does not pass ${f.tmuxMissing.join(', ')} to sessions, so agents inside tmux report no status`,
-      caption: 'tmux env missing',
+      caption: 'tmux 変数なし',
       hint: `Add to ~/.tmux.conf: set -ga update-environment "${TMUX_HOOK_VARS.join(' ')}", then start a new tmux server (tmux kill-server). Full setup: docs/assets/tmux-example.conf`,
     });
   } else if (f.tmuxMissing) {
@@ -283,7 +283,7 @@ export function runChecks(f: DoctorFacts): Check[] {
         label: `${harness} hooks`,
         result: 'warn',
         reason: `Orca's ${harness} status hooks are not installed, so ${harness} panes report no status`,
-        caption: `${harness} hooks off`,
+        caption: `${harness} フックなし`,
         hint: 'Enable the hooks in Orca',
         fix: { action: 'enable-hooks', label: 'Enable', harness },
       });
@@ -314,7 +314,7 @@ export function runChecks(f: DoctorFacts): Check[] {
             label: 'Stream Deck app',
             result: 'warn',
             reason: `${seen}${node}: older than Node ${MIN_NODE_MAJOR}`,
-            caption: 'Node too old',
+            caption: 'Node が古い',
             hint:
               f.host.host === 'elgato'
                 ? `Update the Elgato Stream Deck app (it brings Node ${MIN_NODE_MAJOR})`
@@ -338,7 +338,7 @@ export function runChecks(f: DoctorFacts): Check[] {
             label: 'Stream Deck',
             result: 'fail',
             reason: 'No Stream Deck device is connected',
-            caption: 'no deck',
+            caption: 'デッキなし',
             hint: 'Connect a device, or quit the other Stream Deck host that holds it',
             ...(!f.host || f.host.host === 'unknown'
               ? {}
@@ -350,7 +350,7 @@ export function runChecks(f: DoctorFacts): Check[] {
               label: 'Stream Deck',
               result: 'warn',
               reason: 'No connected device has a Pane slot key on its page',
-              caption: 'no pane slots',
+              caption: 'ペインキーなし',
               hint: 'Install the Agent Deck for Orca profile, or drag Pane slot keys onto a page',
               fix: { action: 'install-profile', label: 'Install profile' },
             }
@@ -370,7 +370,7 @@ export function runChecks(f: DoctorFacts): Check[] {
       label: 'Remote hosts',
       result: 'warn',
       reason: `Not reachable: ${f.hostsDown.join(', ')}. Their keys show the last known state`,
-      caption: f.hostsDown.length === 1 ? 'host down' : `${f.hostsDown.length} hosts down`,
+      caption: `ホスト停止 ${f.hostsDown.length}`,
       hint: 'Check the host in Orca settings',
       fix: { action: 'open-orca-hosts', label: 'Open Orca hosts' },
     });
@@ -419,12 +419,12 @@ export function doctorInfo(
     return {
       tone: 'idle',
       value: String(ok.hostsDown),
-      caption: ok.hostsDown === 1 ? 'host down' : 'hosts down',
+      caption: 'ホスト停止',
     };
   }
   // An installed plugin A that has not connected yet is not a degraded link: Orca starts it on the
   // next agent event and the runtime socket already serves the data.
   return ok.mode === 'live' || ok.orcaPlugin === 'asleep'
-    ? { tone: 'completed', value: 'OK', caption: `live ${ok.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `slow updates ${ok.version ?? ''}`.trim() };
+    ? { tone: 'completed', value: 'OK', caption: `即時更新 ${ok.version ?? ''}`.trim() }
+    : { tone: 'idle', value: 'OK', caption: `更新おそめ ${ok.version ?? ''}`.trim() };
 }

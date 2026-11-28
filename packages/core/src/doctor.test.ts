@@ -42,7 +42,7 @@ describe('runChecks', () => {
       runChecks({ ...good, host, nodeVersion }).find((c) => c.id === 'deck-host');
     expect(row('v18.19.0')).toMatchObject({
       result: 'warn',
-      caption: 'Node too old',
+      caption: 'Node が古い',
       hint: 'OpenDeck uses your system Node: install Node 20+',
     });
     expect(row('v18.19.0', { ...od, host: 'elgato' })?.hint).toMatch(/Update the Elgato/);
@@ -65,7 +65,7 @@ describe('runChecks', () => {
     expect(checks.find((c) => c.id === 'orca-version')).toBeUndefined();
     expect(worstCheck(checks)).toMatchObject({
       id: 'orca-running',
-      caption: 'Orca not running',
+      caption: 'Orca 停止中',
       hint: 'Open Orca',
     });
   });
@@ -74,13 +74,13 @@ describe('runChecks', () => {
     expect(worstCheck(runChecks({ ...good, orcaResponseBad: true }))).toMatchObject({
       id: 'orca-response',
       result: 'fail',
-      caption: 'unexpected Orca response',
+      caption: 'Orca 応答エラー',
     });
   });
 
   it('fails on an unsupported Orca version', () => {
     const w = worstCheck(runChecks({ ...good, orcaVersion: '1.0.0', orcaUnsupported: true }));
-    expect(w).toMatchObject({ id: 'orca-version', result: 'fail', caption: 'Orca 1.0.0 too old' });
+    expect(w).toMatchObject({ id: 'orca-version', result: 'fail', caption: 'Orca 1.0.0 は古い' });
   });
 
   it('warns when the orca binary was not found', () => {
@@ -118,7 +118,7 @@ describe('runChecks', () => {
     expect(plugin('asleep')?.reason).toMatch(/installed and connects on the next agent event/);
     expect(plugin('missing')).toMatchObject({
       result: 'warn',
-      caption: 'Install the Orca plugin',
+      caption: 'Orca 側未導入',
       fix: { action: 'open-url', url: ORCA_PLUGIN_INSTALL_URL },
     });
     expect(plugin(null)).toBeUndefined();
@@ -140,24 +140,24 @@ describe('doctorInfo', () => {
     expect(doctorInfo(runChecks({ ...good, orcaRunning: false }), ok)).toEqual({
       tone: 'offline',
       value: 'OFF',
-      caption: 'Orca not running',
+      caption: 'Orca 停止中',
     });
   });
 
   it('shows the worst reason for other failures', () => {
     const m = doctorInfo(runChecks({ ...good, binSource: 'path' }), ok);
-    expect(m).toMatchObject({ tone: 'idle', value: '!', caption: 'orca CLI not found' });
+    expect(m).toMatchObject({ tone: 'idle', value: '!', caption: 'orca CLI なし' });
   });
 
   it('shows a green tick with the mode when all is well', () => {
     expect(doctorInfo(runChecks(good), ok)).toMatchObject({
       tone: 'completed',
       value: 'OK',
-      caption: 'live 1.4.2',
+      caption: '即時更新 1.4.2',
     });
     expect(doctorInfo(runChecks(good), { ...ok, mode: 'degraded' })).toMatchObject({
       tone: 'idle',
-      caption: 'slow updates 1.4.2',
+      caption: '更新おそめ 1.4.2',
     });
   });
 
@@ -165,10 +165,10 @@ describe('doctorInfo', () => {
     const degraded = { ...ok, mode: 'degraded' as const };
     expect(doctorInfo(runChecks(good), { ...degraded, orcaPlugin: 'asleep' })).toMatchObject({
       tone: 'completed',
-      caption: 'live 1.4.2',
+      caption: '即時更新 1.4.2',
     });
     expect(doctorInfo(runChecks(good), { ...degraded, orcaPlugin: null })).toMatchObject({
-      caption: 'slow updates 1.4.2',
+      caption: '更新おそめ 1.4.2',
     });
   });
 
@@ -178,13 +178,13 @@ describe('doctorInfo', () => {
       mode: 'degraded',
       orcaPlugin: 'missing',
     });
-    expect(m).toMatchObject({ value: '!', caption: 'Install the Orca plugin' });
+    expect(m).toMatchObject({ value: '!', caption: 'Orca 側未導入' });
   });
 
   it('reports hosts down after setup checks pass', () => {
     expect(doctorInfo(runChecks(good), { ...ok, hostsDown: 2 })).toMatchObject({
       value: '2',
-      caption: 'hosts down',
+      caption: 'ホスト停止',
     });
   });
 });
@@ -194,7 +194,7 @@ describe('outdated Orca plugin', () => {
     expect(worstCheck(runChecks({ ...good, orcaPlugin: 'outdated' }))).toMatchObject({
       id: 'orca-plugin',
       result: 'warn',
-      caption: 'Update Agent Deck for Orca',
+      caption: 'デッキを更新',
     });
   });
 });
@@ -228,7 +228,7 @@ describe('tmux env check', () => {
 
   it('warns with the fix when variables are missing, skips when tmux was not checked', () => {
     const w = worstCheck(runChecks({ ...good, tmuxMissing: ['ORCA_PANE_KEY'] }));
-    expect(w).toMatchObject({ id: 'tmux-env', result: 'warn', caption: 'tmux env missing' });
+    expect(w).toMatchObject({ id: 'tmux-env', result: 'warn', caption: 'tmux 変数なし' });
     expect(w?.hint).toContain('set -ga update-environment');
     expect(runChecks({ ...good, tmuxMissing: [] }).find((c) => c.id === 'tmux-env')?.result).toBe(
       'ok',
@@ -278,7 +278,7 @@ describe('doctor v2 checks', () => {
   it('remote hosts: lists the unreachable ones, ok when all are up, silent when unchecked', () => {
     expect(by({ hostsDown: ['build-1', 'nas'] }, 'remote-hosts')[0]).toMatchObject({
       result: 'warn',
-      caption: '2 hosts down',
+      caption: 'ホスト停止 2',
     });
     expect(by({ hostsDown: [] }, 'remote-hosts')[0]?.result).toBe('ok');
     expect(by({}, 'remote-hosts')).toEqual([]);
@@ -288,7 +288,7 @@ describe('doctor v2 checks', () => {
     const checks = runChecks({ ...good, hostsDown: ['build-1', 'nas'] });
     expect(doctorInfo(checks, { ...ok, hostsDown: 2 })).toMatchObject({
       value: '2',
-      caption: '2 hosts down',
+      caption: 'ホスト停止 2',
     });
     expect(worstCheck(checks)?.reason).toContain('build-1, nas');
   });

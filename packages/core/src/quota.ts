@@ -1,8 +1,9 @@
 /**
- * Claude account quota for the "Claude の残り" keys, read from `orca account list --json`.
+ * AI usage quota for the "AI の残り" keys, read from `orca account list --json`.
  *
  * Only numbers and times leave this module: no e-mail address, token, key or account id is kept,
- * logged or drawn. An account is known by its position (1..4) in Orca's account list.
+ * logged or drawn. A Claude account is known by its position (1..4) in Orca's account list;
+ * Codex and Grok are provider-wide reads.
  */
 import type { ClaudeExpression } from './claude-character.ts';
 
@@ -14,6 +15,18 @@ export const QUOTA_INTERVAL_MS = 120_000;
 export const QUOTA_TZ = 'Asia/Tokyo';
 
 export type QuotaLevel = 'normal' | 'warning' | 'critical' | 'unknown';
+/** The AI a quota key shows. Claude keeps the per-account keys; Codex and Grok are provider-wide. */
+export type QuotaProvider = 'claude' | 'codex' | 'grok';
+/** Providers with one provider-wide read (rather than Claude's account list). */
+export type QuotaProviderKey = Exclude<QuotaProvider, 'claude'>;
+/** What kind of failure the provider reported, without keeping its message. */
+export type QuotaProviderError = 'signin' | 'other';
+
+export const QUOTA_PROVIDER_LABEL: Record<QuotaProvider, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  grok: 'Grok',
+};
 
 export interface QuotaWindow {
   /** Remaining share in percent (100 - usedPercent), rounded to an integer. */
@@ -23,8 +36,12 @@ export interface QuotaWindow {
 }
 
 export interface QuotaAccount {
-  /** Position in Orca's account list, 1..4. */
+  /** Stable position for legacy number-only keys: createdAt order, 1..4 (never Orca's updatedAt order). */
   index: number;
+  /** Orca's stable account id. It stays inside the local settings/PI path and is never drawn on a key. */
+  id: string | null;
+  /** When the account was added (epoch ms); missing values sort after dated accounts. */
+  createdAt: number | null;
   active: boolean;
   /** Default display name: only the part before @ of the account's e-mail address (never the address itself). */
   defaultName?: string | null;
@@ -38,8 +55,22 @@ export interface QuotaAccount {
   updatedAt: number | null;
 }
 
+/** Orca's provider-wide quota record (Codex or Grok), reduced to numbers, times and an error kind. */
+export interface ProviderQuota {
+  status: 'ok' | 'error' | 'missing';
+  retryAt: number | null;
+  session: QuotaWindow | null;
+  weekly: QuotaWindow | null;
+  monthly: QuotaWindow | null;
+  updatedAt: number | null;
+  /** `signin` when the provider says its sign-in expired; the message itself is dropped. */
+  errorKind: QuotaProviderError | null;
+}
+
 export interface QuotaRead {
   accounts: QuotaAccount[];
+  /** Provider-wide reads. Optional so fixtures written for 0.3.4 remain valid Claude-only reads. */
+  providers?: Partial<Record<QuotaProviderKey, ProviderQuota>>;
   /** When this read was taken (epoch ms). */
   at: number;
 }
@@ -47,6 +78,8 @@ export interface QuotaRead {
 /** What a key shows: one account, with the age of the numbers when they are not fresh. */
 export interface QuotaView {
   index: number;
+  /** The AI shown. Undefined means Claude, so callers and fixtures written for 0.3.4 are unchanged. */
+  provider?: QuotaProvider;
   /** Short name: the configured one, else `A` + index. Never an e-mail address (see `quotaName`). */
   name: string;
   active: boolean;
@@ -55,11 +88,18 @@ export interface QuotaView {
   session: QuotaWindow | null;
   weekly: QuotaWindow | null;
   fable: QuotaWindow | null;
+  /** Provider-wide monthly window when Orca reports one (Codex/Grok only). */
+  monthly?: QuotaWindow | null;
+  /** A provider sign-in failure that replaces the number; other failures use the stale/waiting rules. */
+  providerError?: QuotaProviderError | null;
+  /** The configured account id is no longer in Orca's list. */
+  accountMissing?: boolean;
+  /** The configured short name differs from the account's current local-part name. */
+  nameMismatch?: boolean;
   /** Values are the last good ones: the latest read failed. Shown with a clock and the time they were read. */
   stale: boolean;
   /** Orca is waiting (rate limited) for this account: a clock and the retry time are shown. */
   waiting: boolean;
-  /** Time of the last good read (stale) or of the coming retry (waiting), formatted; else the next reset. */
   /** The date line: the next reset of the shown window, the clock of the last good read (stale), the retry clock (waiting), or nothing. */
   footer: { kind: 'reset' | 'last' | 'retry' | 'none'; text: string; letter?: string };
   expression: ClaudeExpression;
@@ -132,10 +172,43 @@ function account(
   };
 }
 
+/** Classify a provider error without keeping its text (auth messages can name the sign-in route). */
+function providerErrorKind(error: unknown): QuotaProviderError {
+  const text = typeof error === 'string' ? error : '';
+  return /sign[- ]?in|log[- ]?in|auth|expired|unauthori[sz]ed|401/i.test(text) ? 'signin' : 'other';
+}
+
+/** Orca's provider-wide record of Codex or Grok. Values are kept only when the read is ok. */
+function provider(r: unknown): ProviderQuota {
+  if (!r || typeof r !== 'object')
+    return {
+      status: 'missing',
+      retryAt: null,
+      session: null,
+      weekly: null,
+      monthly: null,
+      updatedAt: null,
+      errorKind: null,
+    };
+  const o = r as Record<string, unknown>;
+  const meta = (o['usageMetadata'] ?? {}) as Record<string, unknown>;
+  const status = o['status'] === 'error' ? 'error' : o['status'] === 'ok' ? 'ok' : 'missing';
+  return {
+    status,
+    retryAt: num(meta['retryAtMs']),
+    session: status === 'ok' ? window(o['session']) : null,
+    weekly: status === 'ok' ? window(o['weekly']) : null,
+    monthly: status === 'ok' ? window(o['monthly']) : null,
+    updatedAt: num(o['updatedAt']),
+    errorKind: status === 'error' ? providerErrorKind(o['error']) : null,
+  };
+}
+
 /**
- * Parses the stdout of `orca account list --json`. Accounts are numbered as Orca lists them (1..4);
+ * Parses the stdout of `orca account list --json`. Legacy key numbers are Orca's current list order (the 0.3.4 meaning);
  * the quota of the active one comes from `rateLimits.claude`, the others from
- * `rateLimits.inactiveClaudeAccounts[]` by account id. Ids, e-mails and every other field are dropped.
+ * `rateLimits.inactiveClaudeAccounts[]` by account id. Codex and Grok come from the provider-wide
+ * `rateLimits.codex` and `rateLimits.grok`. Ids, e-mails, error text and every other field are dropped.
  * Null when the output is not what we expect (then the caller keeps its last good read).
  */
 export function parseAccountList(json: string, now = Date.now()): QuotaRead | null {
@@ -164,18 +237,26 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
   }
   const activeId = typeof c['activeAccountId'] === 'string' ? c['activeAccountId'] : null;
   const accounts: QuotaAccount[] = [];
+  // Keep Orca's current list order here: it is the 0.3.4 meaning of legacy number-only keys.
+  // The fixed order shown in the PI is derived from createdAt when the choices are built.
   list.slice(0, 4).forEach((a, i) => {
     const id = (a as { id?: unknown } | null)?.id;
     const isActive = typeof id === 'string' && id === activeId;
     const rec = isActive ? limits['claude'] : typeof id === 'string' ? byId.get(id) : undefined;
     accounts.push({
       index: i + 1,
+      id: typeof id === 'string' ? id : null,
+      createdAt: num((a as { createdAt?: unknown } | null)?.createdAt),
       active: isActive,
       defaultName: emailLocalPart((a as { email?: unknown } | null)?.email),
       ...account(rec),
     });
   });
-  return { accounts, at: now };
+  return {
+    accounts,
+    providers: { codex: provider(limits['codex']), grok: provider(limits['grok']) },
+    at: now,
+  };
 }
 
 /** Level of one remaining share: thresholds are constants (`QUOTA_LEVELS`). */
@@ -241,26 +322,35 @@ export function quotaPick(
   return w.remaining <= f.remaining ? { letter: 'W', window: w } : { letter: 'F', window: f };
 }
 
-export type QuotaWindowKey = 'session' | 'weekly' | 'fable';
+export type QuotaWindowKey = 'session' | 'weekly' | 'fable' | 'monthly';
 
-/** User-visible names of the three windows on the key (never the one-letter abbreviations). */
+/** User-visible names of the windows on the key (never the one-letter abbreviations). */
 export const QUOTA_WINDOW_LABEL: Record<QuotaWindowKey, string> = {
   session: '5時間',
   weekly: '週',
   fable: 'Fable',
+  monthly: '月',
 };
 
-/** The window with the smallest remaining share; ties choose session, then weekly, then Fable. */
-export function quotaPickWindow(a: Pick<QuotaAccount, 'session' | 'weekly' | 'fable'>): {
+/** Windows relevant to one provider, in display order and tie-break order. */
+export function quotaWindowKeys(provider: QuotaProvider = 'claude'): QuotaWindowKey[] {
+  return provider === 'claude' ? ['session', 'weekly', 'fable'] : ['session', 'weekly', 'monthly'];
+}
+
+type Windows = Partial<Record<QuotaWindowKey, QuotaWindow | null>>;
+
+/** The window with the smallest remaining share; ties choose the display order of its provider. */
+export function quotaPickWindow(
+  a: Windows,
+  provider: QuotaProvider = 'claude',
+): {
   key: QuotaWindowKey | null;
   label: string;
   window: QuotaWindow | null;
 } {
-  const rows: [QuotaWindowKey, QuotaWindow | null][] = [
-    ['session', a.session],
-    ['weekly', a.weekly],
-    ['fable', a.fable],
-  ];
+  const rows = quotaWindowKeys(provider).map(
+    (key) => [key, a[key] ?? null] as [QuotaWindowKey, QuotaWindow | null],
+  );
   let best: [QuotaWindowKey, QuotaWindow] | null = null;
   for (const [key, w] of rows) {
     if (w === null) continue;
@@ -273,13 +363,22 @@ export function quotaPickWindow(a: Pick<QuotaAccount, 'session' | 'weekly' | 'fa
 
 /** The reset of the window the key shows (the smallest share), in relative form; null when none. */
 export function nextReset(
-  a: Pick<QuotaAccount, 'session' | 'weekly' | 'fable'>,
+  a: Windows,
   now = Date.now(),
+  provider: QuotaProvider = 'claude',
 ): { letter: string; text: string } | null {
-  const pick = quotaPickWindow(a);
+  const pick = quotaPickWindow(a, provider);
   if (!pick.window || pick.window.resetsAt === null) return null;
   const text = formatResetRelative(pick.window.resetsAt, now);
   return text ? { letter: pick.label, text } : null;
+}
+
+/** 0.3.5's big number is always the weekly (all-model) window. No weekly value means no big number. */
+export function weeklyReset(a: Windows, now = Date.now()): { letter: string; text: string } | null {
+  const w = a['weekly'] ?? null;
+  if (!w || w.resetsAt === null) return null;
+  const text = formatResetRelative(w.resetsAt, now);
+  return text ? { letter: QUOTA_WINDOW_LABEL.weekly, text } : null;
 }
 
 /** Expression from the sheet: sleepy when error or no value, surprised under the warning share, else neutral. */
@@ -296,11 +395,39 @@ export function quotaExpression(o: {
 /** Builds what one key shows. `last` is the last good read (null: never read), `fresh` the latest one. */
 export function quotaView(
   index: number,
-  o: { last: QuotaRead | null; fresh: QuotaRead | null; name?: string | null; now?: number },
+  o: {
+    last: QuotaRead | null;
+    fresh: QuotaRead | null;
+    name?: string | null;
+    accountId?: string | null;
+    now?: number;
+  },
 ): QuotaView {
   const now = o.now ?? Date.now();
-  const last = o.last?.accounts.find((a) => a.index === index) ?? null;
-  const fresh = o.fresh?.accounts.find((a) => a.index === index) ?? null;
+  const find = (read: QuotaRead | null): QuotaAccount | null =>
+    o.accountId
+      ? (read?.accounts.find((a) => a.id === o.accountId) ?? null)
+      : (read?.accounts.find((a) => a.index === index) ?? null);
+  const last = find(o.last);
+  const fresh = find(o.fresh);
+  // A configured id that disappeared from a successful list is missing: never fall onto another account.
+  if (o.accountId && o.fresh !== null && fresh === null) {
+    return {
+      index,
+      provider: 'claude',
+      name: quotaName(index, o.name, null),
+      active: false,
+      level: 'unknown',
+      session: null,
+      weekly: null,
+      fable: null,
+      accountMissing: true,
+      stale: false,
+      waiting: false,
+      footer: { kind: 'none', text: '' },
+      expression: 'sleepy',
+    };
+  }
   // Values: the fresh account when it read ok, else the last good ones (stale).
   const freshOk = fresh !== null && fresh.status === 'ok';
   const a = freshOk ? fresh : last;
@@ -310,9 +437,8 @@ export function quotaView(
   // The key shows all three windows; its tone follows the smallest remaining share.
   const ws = a ? [a.session, a.weekly, a.fable] : [null, null, null];
   const known = ws.some((w) => w !== null);
-  const pick = a ? quotaPickWindow(a) : { key: null, label: '—', window: null };
-  const level = stale || !known || !pick.window ? 'unknown' : quotaLevel(pick.window.remaining);
-  const reset = a ? nextReset(a, now) : null;
+  const level = stale || !a?.weekly ? 'unknown' : quotaLevel(a.weekly.remaining);
+  const reset = a ? weeklyReset(a, now) : null;
   const footer =
     waiting && fresh?.retryAt
       ? { kind: 'retry' as const, text: formatReset(fresh.retryAt, now) ?? '' }
@@ -321,19 +447,102 @@ export function quotaView(
         : reset
           ? { kind: 'reset' as const, text: reset.text, letter: reset.letter }
           : { kind: 'none' as const, text: known ? '' : '未取得' };
+  const configured = (o.name ?? '').trim();
+  const shownIndex = identity?.index ?? a?.index ?? index;
   return {
-    index,
-    name: quotaName(index, o.name, identity?.defaultName ?? a?.defaultName ?? null),
+    index: shownIndex,
+    provider: 'claude',
+    name: quotaName(shownIndex, o.name, identity?.defaultName ?? a?.defaultName ?? null),
     active: (fresh ?? last)?.active ?? false,
     level,
     session: a?.session ?? null,
     weekly: a?.weekly ?? null,
     fable: a?.fable ?? null,
+    nameMismatch:
+      configured !== '' && identity?.defaultName != null && configured !== identity.defaultName,
     stale,
     waiting,
     footer,
     expression: quotaExpression({ waiting, level, known: known && !stale }),
   };
+}
+
+/**
+ * Builds what a Codex or Grok key shows. The stale/waiting rules are the same as Claude's;
+ * a current sign-in expiry is marked separately so the renderer can replace the number.
+ */
+export function providerQuotaView(
+  provider: QuotaProviderKey,
+  o: { last: QuotaRead | null; fresh: QuotaRead | null; now?: number },
+): QuotaView {
+  const now = o.now ?? Date.now();
+  const last = o.last?.providers?.[provider] ?? null;
+  const fresh = o.fresh?.providers?.[provider] ?? null;
+  const freshOk = fresh !== null && fresh.status === 'ok';
+  const a = freshOk ? fresh : last;
+  const stale = !freshOk && a !== null && a !== fresh;
+  const waiting = fresh !== null && fresh.status === 'error';
+  const ws = a ? [a.session, a.weekly, a.monthly] : [null, null, null];
+  const known = ws.some((w) => w !== null);
+  const windows = a
+    ? { session: a.session, weekly: a.weekly, monthly: a.monthly }
+    : { session: null, weekly: null, monthly: null };
+  const level = stale || !windows.weekly ? 'unknown' : quotaLevel(windows.weekly.remaining);
+  const reset = a ? weeklyReset(windows, now) : null;
+  const signin = waiting && fresh?.errorKind === 'signin';
+  const footer =
+    signin || (waiting && fresh?.retryAt)
+      ? signin
+        ? { kind: 'none' as const, text: '' }
+        : { kind: 'retry' as const, text: formatReset(fresh!.retryAt!, now) ?? '' }
+      : stale && o.last
+        ? { kind: 'last' as const, text: formatReset(o.last.at, now) ?? '' }
+        : reset
+          ? { kind: 'reset' as const, text: reset.text, letter: reset.letter }
+          : { kind: 'none' as const, text: known ? '' : '未取得' };
+  return {
+    index: 1,
+    provider,
+    name: QUOTA_PROVIDER_LABEL[provider],
+    active: false,
+    level,
+    session: a?.session ?? null,
+    weekly: a?.weekly ?? null,
+    fable: null,
+    monthly: a?.monthly ?? null,
+    providerError: signin ? 'signin' : null,
+    stale,
+    waiting,
+    footer,
+    expression: quotaExpression({ waiting, level, known: known && !stale }),
+  };
+}
+
+/** Migrate a 0.3.4 number-only key: a unique exact local-part name wins; otherwise use the number in Orca's current order. */
+export function resolveLegacyAccountId(
+  read: QuotaRead | null,
+  account: number,
+  name?: string | null,
+): string | null {
+  if (!read) return null;
+  const wanted = (name ?? '').trim();
+  if (wanted) {
+    const matches = read.accounts.filter((a) => a.defaultName === wanted && a.id !== null);
+    if (matches.length === 1) return matches[0]!.id;
+  }
+  return read.accounts[account - 1]?.id ?? null;
+}
+
+/** Account choices for the PI, fixed in createdAt order; labels are local parts only. */
+export function quotaAccountChoices(
+  read: QuotaRead | null,
+): { id: string; label: string; index: number }[] {
+  return [...(read?.accounts ?? [])]
+    .filter((a) => a.id !== null)
+    .sort(
+      (a, b) => (a.createdAt ?? Number.MAX_SAFE_INTEGER) - (b.createdAt ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map((a) => ({ id: a.id!, label: a.defaultName ?? `A${a.index}`, index: a.index }));
 }
 
 export type QuotaFetcher = () => Promise<QuotaRead | null>;
@@ -391,11 +600,26 @@ export class QuotaCache {
     return this.flight;
   }
 
+  /** The freshest parsed account list available to local migration/PI code (never logged). */
+  get current(): QuotaRead | null {
+    return this.fresh ?? this.last;
+  }
+
   /** What the keys show now: the latest read and the last good one. */
   views(names: (string | null | undefined)[], now = this.now()): QuotaView[] {
     return names.map((name, i) =>
       quotaView(i + 1, { last: this.last, fresh: this.fresh, name, now }),
     );
+  }
+
+  /** What one id-selected Claude key shows from the same shared read. */
+  viewById(accountId: string, name?: string | null, now = this.now()): QuotaView {
+    return quotaView(1, { last: this.last, fresh: this.fresh, name, accountId, now });
+  }
+
+  /** What one provider-wide key (Codex or Grok) shows from the same shared read. */
+  providerView(provider: QuotaProviderKey, now = this.now()): QuotaView {
+    return providerQuotaView(provider, { last: this.last, fresh: this.fresh, now });
   }
 
   /** True while the latest read failed and the last good values are shown. */

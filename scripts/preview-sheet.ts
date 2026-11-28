@@ -1,6 +1,6 @@
 /**
- * Preview sheet of every key kind: 28 keys in the order of the design sheet's README
- * (7 rows x 4 columns, 150 px pitch on a #111 ground), as one SVG on stdout.
+ * Preview sheet of every key kind: 31 keys in the order of the design sheet's README
+ * (8 rows x 4 columns, 150 px pitch on a #111 ground), as one SVG on stdout.
  *
  *   node --experimental-strip-types scripts/preview-sheet.ts > sheet.svg
  *   rsvg-convert sheet.svg -o sheet-1x.png && rsvg-convert -z 3 sheet.svg -o sheet-3x.png
@@ -8,7 +8,7 @@
  * Order: 1-1 unmapped, 1-2 offline, 1-3 unreachable, 1-4 idle, 2-1 working, 2-2 needs_input,
  * 2-3 awaiting_reply, 2-4 completed, 3-1 error, 3-2 cancelled, 3-3 focused, 3-4 host,
  * 4-1 stale, 4-2 long pane name, 4-3 status live, 4-4 status degraded, 5-1 status down,
- * 5-2 attention 0, 5-3 attention 3, 5-4 attention 12, 6-1..7-4 quota keys (refine-3 states).
+ * 5-2 attention 0, 5-3 attention 3, 5-4 attention 12, 6-1..8-3 quota keys (refine-3 states).
  */
 import {
   attentionInfo,

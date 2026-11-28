@@ -84,12 +84,20 @@ describe('parseAccountList', () => {
     });
   });
 
-  it('keeps ids, whole e-mail addresses and other fields out; the local part is the safe default name', () => {
+  it('keeps whole e-mail addresses and other fields out; ids stay local, and the local part is the safe default name', () => {
     const parsed = parseAccountList(json(), T)!;
     expect(parsed.accounts[0]!.defaultName).toBe('someone');
     const text = JSON.stringify(parsed);
-    for (const secret of ['acc-1', 'someone@example.test', 'example.test', '@', 'email'])
+    for (const secret of ['someone@example.test', 'example.test', '@', 'email'])
       expect(text).not.toContain(secret);
+  });
+
+  it('migrates legacy numbers by a unique exact name first, then by the current list position', async () => {
+    const { resolveLegacyAccountId } = await import('./quota.ts');
+    const r = parseAccountList(json(), T)!;
+    expect(resolveLegacyAccountId(r, 4, 'someone')).toBe('acc-1');
+    expect(resolveLegacyAccountId(r, 2, 'no-such-name')).toBe('acc-2');
+    expect(resolveLegacyAccountId(r, 2, null)).toBe('acc-2');
   });
 
   it('returns null for output that is not the expected shape', () => {
@@ -97,6 +105,32 @@ describe('parseAccountList', () => {
     expect(parseAccountList('{}', T)).toBeNull();
     expect(parseAccountList(JSON.stringify({ result: { claude: {} } }), T)).toBeNull();
     expect(parseAccountList(JSON.stringify({ error: 'not signed in' }), T)).toBeNull();
+  });
+
+  it('reads Codex and Grok provider records, classifying sign-in errors without keeping the message', () => {
+    const data = list() as { result: { rateLimits: Record<string, unknown> } };
+    data.result.rateLimits['codex'] = {
+      status: 'ok',
+      session: null,
+      weekly: win(40, T + 3 * 86_400_000),
+      monthly: null,
+      updatedAt: T,
+    };
+    data.result.rateLimits['grok'] = {
+      status: 'error',
+      error: 'Grok sign-in expired — secret details stay here',
+      session: null,
+      weekly: null,
+      updatedAt: T,
+    };
+    const r = parseAccountList(JSON.stringify(data), T)!;
+    expect(r.providers?.codex).toMatchObject({
+      status: 'ok',
+      weekly: { remaining: 60, resetsAt: T + 3 * 86_400_000 },
+      monthly: null,
+    });
+    expect(r.providers?.grok).toMatchObject({ status: 'error', errorKind: 'signin', weekly: null });
+    expect(JSON.stringify(r)).not.toContain('secret details');
   });
 
   it('ignores a used share outside 0..100', () => {
@@ -237,6 +271,8 @@ describe('quotaView', () => {
   });
   const read = (status: QuotaAccount['status'], o: Partial<QuotaAccount> = {}): QuotaAccount => ({
     index: 1,
+    id: 'fixture-account',
+    createdAt: T,
     active: false,
     status,
     retryAt: null,
@@ -263,17 +299,17 @@ describe('quotaView', () => {
       footer: { kind: 'reset', text: 'あと1時間', letter: '週' },
     });
     expect(v.weekly).toEqual(win2(18, T + 3_600_000));
-    // S is part of the minimum now: a low S alone colours the key.
+    // The big number and tone are the weekly total; a low session alone no longer colours the key.
     expect(
       quotaView(1, {
         last: null,
         fresh: { accounts: [read('ok', { session: win2(2) })], at: T },
         now: T,
       }).level,
-    ).toBe('critical');
+    ).toBe('normal');
   });
 
-  it('uses the reset of the selected minimum window, not another window', () => {
+  it('uses the weekly reset for the big weekly number, not another window', () => {
     const v = quotaView(1, {
       last: null,
       fresh: {
@@ -288,17 +324,17 @@ describe('quotaView', () => {
       },
       now: T,
     });
-    expect(v.footer).toMatchObject({ kind: 'reset', letter: '5時間', text: 'あと40分' });
+    expect(v.footer).toMatchObject({ kind: 'reset', letter: '週', text: 'あと1時間' });
   });
 
-  it('shows no reset when the selected minimum window has resetsAt null', () => {
+  it('shows no reset when the weekly window has resetsAt null', () => {
     const v = quotaView(1, {
       last: null,
       fresh: {
         accounts: [
           read('ok', {
-            session: win2(0, null),
-            weekly: win2(50, T + 3_600_000),
+            session: win2(0, T + 40 * 60_000),
+            weekly: win2(50, null),
             fable: win2(85, T + 30 * 60_000),
           }),
         ],
@@ -364,9 +400,72 @@ describe('quotaView', () => {
   });
 });
 
+describe('providerQuotaView', () => {
+  it('formats Codex: fixed provider name, smallest window, Japanese relative reset', async () => {
+    const { providerQuotaView } = await import('./quota.ts');
+    const v = providerQuotaView('codex', {
+      last: null,
+      fresh: {
+        accounts: [],
+        providers: {
+          codex: {
+            status: 'ok',
+            retryAt: null,
+            session: null,
+            weekly: { remaining: 37, resetsAt: T + 3 * 86_400_000 },
+            monthly: null,
+            updatedAt: T,
+            errorKind: null,
+          },
+        },
+        at: T,
+      },
+      now: T,
+    });
+    expect(v).toMatchObject({
+      provider: 'codex',
+      name: 'Codex',
+      level: 'normal',
+      weekly: { remaining: 37, resetsAt: T + 3 * 86_400_000 },
+      footer: { kind: 'reset', text: 'あと3日', letter: '週' },
+    });
+  });
+
+  it('marks a Grok sign-in expiry separately from missing or stale values', async () => {
+    const { providerQuotaView } = await import('./quota.ts');
+    const rec = {
+      status: 'error' as const,
+      retryAt: null,
+      session: null,
+      weekly: null,
+      monthly: null,
+      updatedAt: T,
+      errorKind: 'signin' as const,
+    };
+    const v = providerQuotaView('grok', {
+      last: null,
+      fresh: { accounts: [], providers: { grok: rec }, at: T },
+      now: T,
+    });
+    expect(v).toMatchObject({
+      provider: 'grok',
+      name: 'Grok',
+      providerError: 'signin',
+      waiting: true,
+      footer: { kind: 'none', text: '' },
+    });
+    expect(providerQuotaView('grok', { last: null, fresh: null, now: T })).toMatchObject({
+      providerError: null,
+      footer: { kind: 'none', text: '未取得' },
+    });
+  });
+});
+
 describe('QuotaCache', () => {
   const read = (at: number): QuotaAccount => ({
     index: 1,
+    id: 'fixture-account',
+    createdAt: T,
     active: true,
     status: 'ok',
     retryAt: null,

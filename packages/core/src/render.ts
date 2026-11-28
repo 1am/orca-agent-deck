@@ -1,7 +1,14 @@
 import type { DeckState } from './status.ts';
 import { orcaIconArt, type IconMode } from './agent-icon-art.ts';
 import { ORCA_ICONS } from './agent-icons.generated.ts';
-import { quotaPickWindow, type QuotaLevel, type QuotaView } from './quota.ts';
+import {
+  QUOTA_WINDOW_LABEL,
+  quotaWindowKeys,
+  type QuotaLevel,
+  type QuotaProvider,
+  type QuotaView,
+  type QuotaWindowKey,
+} from './quota.ts';
 
 /** Everything the key renderer needs; produced by DeckController. */
 export interface KeyModel {
@@ -382,17 +389,11 @@ export function layoutInfoCaption(caption: string): { lines: string[]; size: num
   for (const size of [26, 24]) if (textWidth(text, size) <= width) return { lines: [text], size };
   const size = MIN_AUX_PX;
   const lines = wrap(text, size, width);
-  // The last word (the version after「slow updates」) broken over lines or cut: break before it
-  // instead, when the words before it fit the key on one line. The first line may then come
-  // nearer the edge than the usual 8 px (「slow updates」at 22 px leaves 3 px), never off the key;
-  // the last word keeps the usual margin and ends in an ellipsis only when it is too long.
+  // The last word (usually the version) broken over lines or cut: break before it instead, when
+  // the words before it fit the key on one line. The last word ends in an ellipsis only when it is too long.
   const at = text.lastIndexOf(' ');
   if (at > 0 && lines.at(-1) !== (text.split(' ').pop() ?? text)) {
     const head = text.slice(0, at);
-    // 「slow updates <version>」cannot keep its first two words together inside the refine-3
-    // 4 px ink margin at 22 px. Break after「slow」instead and truncate only an overlong version.
-    if (head === 'slow updates')
-      return { lines: ['slow', truncate(`updates ${text.slice(at + 1)}`, size, width)], size };
     if (textWidth(head, size) <= WIDE_CAPTION_WIDTH)
       return { lines: [head, truncate(text.slice(at + 1), size, width)], size };
   }
@@ -739,7 +740,7 @@ function meter(
 
 function quotaBarRow(
   q: QuotaView,
-  key: 'session' | 'weekly' | 'fable',
+  key: QuotaWindowKey,
   label: string,
   y: number,
   minKey: string | null,
@@ -766,15 +767,36 @@ function displayQuotaName(index: number, name: string): string {
 }
 
 /**
- * "Claude の残り" key, refine-3: flat black ground, the account name, the smallest remaining share
- * as the big number, three thin bars labelled 5時間 / 週 / Fable, and the selected window's reset.
+ * Rows of quota bars. Claude keeps the three rows of 0.3.4 exactly; provider-wide keys show the
+ * windows Orca actually reports (or session/weekly placeholders before the first read).
+ */
+function quotaRows(
+  q: QuotaView,
+  provider: QuotaProvider,
+): { key: QuotaWindowKey; label: string; window: NonNullable<QuotaView['session']> | null }[] {
+  const all = quotaWindowKeys(provider).map((key) => ({
+    key,
+    label: QUOTA_WINDOW_LABEL[key],
+    window: q[key] ?? null,
+  }));
+  if (provider === 'claude') return all;
+  const present = all.filter((row) => row.window !== null);
+  return present.length > 0 ? present : all.filter((row) => row.key !== 'monthly');
+}
+
+/**
+ * "AI の残り" key, refine-3: flat black ground, the account or provider name, the smallest
+ * remaining share as the big number, thin bars with readable window names, and the selected
+ * window's reset. A provider sign-in failure replaces the number with a short Japanese notice.
  */
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
   const highContrast = o.highContrast === true;
-  const pick = quotaPickWindow(q);
-  const value = pick.window?.remaining ?? null;
-  const color = quotaAccent(q, value, highContrast);
+  const provider = q.provider ?? 'claude';
+  const signin = q.providerError === 'signin';
+  const missing = q.accountMissing === true;
+  const value = signin || missing ? null : (q.weekly?.remaining ?? null);
+  const color = signin || missing ? QUOTA_WAITING : quotaAccent(q, value, highContrast);
   let digitSize = 34;
   let fitted = { text: displayQuotaName(q.index, q.name), size: 26 };
   let numberLeft = NUMBER_RIGHT_INK - 44;
@@ -806,7 +828,16 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
     ? `<rect x="8" y="5" width="${(textWidth(fitted.text, fitted.size) + 16).toFixed(1)}" height="30" rx="15" fill="none" stroke="${INK}" stroke-width="2"/>`
     : '';
   let number = '';
-  if (value === null) {
+  if (signin || missing) {
+    // The notice is too wide to share the name row, so it takes the centre of the key; the
+    // segmented warning rail is the single coloured element of this error state.
+    number = missing
+      ? text(72, 68, MIN_MAIN_PX, 'アカウント', { anchor: 'middle', ink: INK, weight: 700 }) +
+        text(72, 96, MIN_MAIN_PX, 'なし', { anchor: 'middle', ink: INK, weight: 700 }) +
+        rail(22, 108, 28, 8, 7, color)
+      : text(72, 78, MIN_MAIN_PX, '再サインイン', { anchor: 'middle', ink: INK, weight: 700 }) +
+        rail(22, 92, 28, 8, 7, color);
+  } else if (value === null) {
     number = text(NUMBER_RIGHT_INK, 34, digitSize, '—', { anchor: 'end', ink: INK, weight: 650 });
   } else {
     const percentX = NUMBER_RIGHT_INK - textWidth('%', MIN_AUX_PX) * TEXT_INK_SCALE;
@@ -816,13 +847,28 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
         anchor: 'end',
         ink: INK,
         weight: 700,
-      }) + text(percentX.toFixed(1), 34, MIN_AUX_PX, '%', { ink: DIM, weight: 650 });
+      }) +
+      text(percentX.toFixed(1), 34, MIN_AUX_PX, '%', { ink: DIM, weight: 650 }) +
+      text(NUMBER_RIGHT_INK, 57, MIN_AUX_PX, '週', { anchor: 'end', ink: DIM, weight: 650 });
   }
+  const rows = quotaRows(q, provider);
+  const ys = rows.length === 1 ? [84] : rows.length === 2 ? [69, 104] : [59, 84, 109];
   const bars =
-    quotaBarRow(q, 'session', '5時間', 59, pick.key, color) +
-    quotaBarRow(q, 'weekly', '週', 84, pick.key, color) +
-    quotaBarRow(q, 'fable', 'Fable', 109, pick.key, color);
-  const footerText = q.footer.text || (q.footer.kind === 'none' ? '未取得' : '');
+    signin || missing
+      ? ''
+      : rows
+          .map((row, i) => quotaBarRow(q, row.key, row.label, ys[i] ?? 109, 'weekly', color))
+          .join('');
+  const footerText =
+    signin || missing
+      ? ''
+      : q.footer.text
+        ? q.footer.kind === 'reset' && q.footer.letter
+          ? `${q.footer.letter} ${q.footer.text}`
+          : q.footer.text
+        : q.footer.kind === 'none'
+          ? '未取得'
+          : '';
   const staleFooter = q.footer.kind === 'last' || q.footer.kind === 'retry';
   const footerInk = staleFooter ? DIM : INK;
   const glyph =
@@ -838,8 +884,14 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +
-    markers('quota', fitted.text, pct(value), undefined, String(q.index)) +
-    `data-level="${q.level}" data-expression="${q.expression}" data-active="${q.active}" data-window="${pick.key ?? 'none'}" ` +
+    markers(
+      'quota',
+      fitted.text,
+      signin ? '再サインイン' : missing ? 'アカウントなし' : pct(value),
+      undefined,
+      provider === 'claude' ? String(q.index) : null,
+    ) +
+    `data-level="${q.level}" data-expression="${q.expression}" data-active="${q.active}" data-window="weekly" data-provider="${provider}" data-provider-error="${q.providerError ?? ''}" data-account-missing="${missing}" ` +
     `font-family="${FONT_STACK}" font-weight="600" fill="${INK}">` +
     `<rect width="144" height="144" fill="${KEY_BG}"/>` +
     activeRing +
@@ -859,19 +911,19 @@ export function statusInfo(o: {
   badResponse?: boolean;
   hostsDown: number;
 }): InfoModel {
-  if (o.mode === 'down') return { tone: 'offline', value: 'OFF', caption: 'Orca not running' };
-  if (o.unsupported) return { tone: 'error', value: '!', caption: `Orca ${o.version} too old` };
-  if (o.badResponse) return { tone: 'error', value: '!', caption: 'unexpected Orca response' };
+  if (o.mode === 'down') return { tone: 'offline', value: 'OFF', caption: 'Orca 停止中' };
+  if (o.unsupported) return { tone: 'error', value: '!', caption: `Orca ${o.version} は古い` };
+  if (o.badResponse) return { tone: 'error', value: '!', caption: 'Orca 応答エラー' };
   if (o.hostsDown > 0) {
     return {
       tone: 'idle',
       value: String(o.hostsDown),
-      caption: o.hostsDown === 1 ? 'host down' : 'hosts down',
+      caption: 'ホスト停止',
     };
   }
   return o.mode === 'live'
-    ? { tone: 'completed', value: 'OK', caption: `live ${o.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `slow updates ${o.version ?? ''}`.trim() };
+    ? { tone: 'completed', value: 'OK', caption: `即時更新 ${o.version ?? ''}`.trim() }
+    : { tone: 'idle', value: 'OK', caption: `更新おそめ ${o.version ?? ''}`.trim() };
 }
 
 /**
@@ -879,8 +931,8 @@ export function statusInfo(o: {
  * the ones that are on no key.
  */
 export function attentionInfo(urgent: number, top: DeckState | null, offDeck = 0): InfoModel {
-  if (urgent === 0 || !top) return { tone: 'unmapped', value: '0', caption: 'all calm' };
-  const caption = top === 'error' ? 'errors' : 'need you';
+  if (urgent === 0 || !top) return { tone: 'unmapped', value: '0', caption: '待ちなし' };
+  const caption = top === 'error' ? 'エラー' : '手待ち';
   return {
     tone: top,
     value: String(urgent),

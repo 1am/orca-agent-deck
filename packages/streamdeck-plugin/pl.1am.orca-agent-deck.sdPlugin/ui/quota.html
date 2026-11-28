@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>Claude の残り</title>
+    <title>AI の残り</title>
     <style>
       *,
       *::before,
@@ -67,16 +67,21 @@
     </style>
   </head>
   <body>
-    <h1>Claude の残り</h1>
-    <label for="account">アカウント (Orca の一覧の順)</label>
-    <select id="account">
-      <option value="1">1</option>
-      <option value="2">2</option>
-      <option value="3">3</option>
-      <option value="4">4</option>
+    <h1>AI の残り</h1>
+    <label for="provider">AI</label>
+    <select id="provider">
+      <option value="claude">Claude</option>
+      <option value="codex">Codex</option>
+      <option value="grok">Grok</option>
     </select>
-    <label for="name">キーに出す短い名前 (任意・6 字まで。メールアドレスは出せません)</label>
-    <input id="name" maxlength="6" placeholder="A1" />
+    <div id="accountRow">
+      <label for="account">アカウント (追加した順)</label>
+      <select id="account"></select>
+    </div>
+    <div id="nameRow">
+      <label for="name">キーに出す短い名前 (任意・6 字まで。メールアドレスは出せません)</label>
+      <input id="name" maxlength="6" placeholder="A1" />
+    </div>
     <table id="values"></table>
     <div id="stamp" role="status"></div>
     <div id="hint"></div>
@@ -93,14 +98,41 @@
               ? 'warn'
               : '';
       function render(m) {
-        $('account').value = String(m.account);
+        const provider = m.provider || 'claude';
+        $('provider').value = provider;
+        $('account').innerHTML = '';
+        const choices = Array.isArray(m.accounts) ? m.accounts : [];
+        let present = false;
+        for (const a of choices) {
+          const op = document.createElement('option');
+          op.value = a.id;
+          op.textContent = a.label;
+          if (a.id === m.accountId) present = true;
+          $('account').appendChild(op);
+        }
+        if (m.accountId && !present) {
+          const op = document.createElement('option');
+          op.value = m.accountId;
+          op.textContent = 'アカウントが見つからない';
+          $('account').appendChild(op);
+        }
+        $('account').value = m.accountId || (choices[0] && choices[0].id) || '';
+        $('accountRow').style.display = provider === 'claude' ? '' : 'none';
+        $('nameRow').style.display = provider === 'claude' ? '' : 'none';
         if (document.activeElement !== $('name'))
           $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
-        const rows = [
-          ['5時間', m.windows.S],
-          ['週', m.windows.W],
-          ['Fable', m.windows.F],
-        ];
+        const rows =
+          provider === 'claude'
+            ? [
+                ['5時間', m.windows.S],
+                ['週', m.windows.W],
+                ['Fable', m.windows.F],
+              ]
+            : [
+                ['5時間', m.windows.S],
+                ['週', m.windows.W],
+                ['月', m.windows.M],
+              ];
         $('values').innerHTML = '';
         for (const [label, w] of rows) {
           const tr = document.createElement('tr');
@@ -115,30 +147,47 @@
         }
         const tr = document.createElement('tr');
         const td1 = document.createElement('td');
-        td1.textContent = m.waiting
-          ? 'Orca の再試行'
-          : m.stale
-            ? '最後に読めた時刻'
-            : '次のリセット';
+        td1.textContent = m.providerError
+          ? '状態'
+          : m.waiting
+            ? 'Orca の再試行'
+            : m.stale
+              ? '最後に読めた時刻'
+              : '次のリセット';
         const td2 = document.createElement('td');
-        td2.textContent = m.footer.text || '—';
-        td2.className = m.waiting || m.stale ? 'warn' : '';
+        td2.textContent = m.providerError ? 'サインイン' : m.footer.text || '—';
+        td2.className = m.providerError || m.waiting || m.stale ? 'warn' : '';
         tr.appendChild(td1);
         tr.appendChild(td2);
         $('values').appendChild(tr);
         $('stamp').textContent =
-          (m.active ? '使用中のアカウント · ' : '') +
-          (m.stale
-            ? '読めなかったので前の値を表示しています'
-            : m.waiting
-              ? '上限に当たって待っています'
-              : '更新 ' + new Date().toLocaleTimeString());
+          (m.accountMissing
+            ? 'アカウントが見つかりません。設定で選び直してください · '
+            : m.nameMismatch
+              ? '名前とアカウントが食い違っています。設定で選び直してください · '
+              : '') +
+          (provider === 'claude' && m.active ? '使用中のアカウント · ' : '') +
+          (m.providerError
+            ? 'サインインが切れています'
+            : m.stale
+              ? '読めなかったので前の値を表示しています'
+              : m.waiting
+                ? '上限に当たって待っています'
+                : '更新 ' + new Date().toLocaleTimeString());
         $('hint').textContent =
-          '空なら、メールアドレスの @ より前を出します。キーには 5時間・週・Fable のうち残りがいちばん少ない窓の % と、その窓のリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。読み取りは 2 分に 1 回、4 つのキーで共有します。アカウントの切り替えはしません (表示だけ)。';
+          provider === 'claude'
+            ? '空なら、メールアドレスの @ より前を出します。キーには 5時間・週・Fable のうち残りがいちばん少ない窓の % と、その窓のリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。読み取りは 2 分に 1 回、すべてのキーで共有します。アカウントの切り替えはしません (表示だけ)。'
+            : provider +
+              ' の使用量を出します。キーには読めた窓 (5時間・週・月) のうち残りがいちばん少ない窓の % と、その窓のリセットまでの時間を出します。Claude と同じ 1 回の読み取りを分け合います。アカウント番号は使いません。';
       }
-      let settings = { account: 1, name: '' };
+      let settings = { provider: 'claude', account: 1, accountId: '', name: '' };
       const send = connectPi('quota', (m) => {
-        settings = { account: m.account, name: m.name && !/^A[1-4]$/.test(m.name) ? m.name : '' };
+        settings = {
+          provider: m.provider || 'claude',
+          account: m.account,
+          accountId: m.accountId || '',
+          name: m.name && !/^A[1-4]$/.test(m.name) ? m.name : '',
+        };
         render(m);
       });
       const save = () => {
@@ -146,8 +195,12 @@
         send.setSettings(settings);
         send({ type: 'configure', settings });
       };
+      $('provider').onchange = () => {
+        settings.provider = $('provider').value;
+        save();
+      };
       $('account').onchange = () => {
-        settings.account = Number($('account').value);
+        settings.accountId = $('account').value;
         save();
       };
       $('name').onchange = () => {

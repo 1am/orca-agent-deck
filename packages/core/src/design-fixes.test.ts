@@ -113,7 +113,7 @@ describe('quota key: white text on every ground', () => {
       const ink = [...svg.matchAll(/text-anchor="end" fill="(#[0-9a-f]{6})">[^<]*<\/text>/g)].map(
         (m) => m[1],
       );
-      expect(ink, level).toEqual(['#f6f7f4']);
+      expect(ink, level).toEqual(['#f6f7f4', '#a7adb6']);
     }
   });
 });
@@ -196,16 +196,16 @@ describe('Status key: a long caption breaks before its last word', () => {
 
   it('the caption is unchanged, with the version', async () => {
     const { statusInfo } = await import('./render.ts');
-    expect(statusInfo(degraded).caption).toBe('slow updates 0.3.3');
-    expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('live 0.3.3');
+    expect(statusInfo(degraded).caption).toBe('更新おそめ 0.3.3');
+    expect(statusInfo({ ...degraded, mode: 'live' }).caption).toBe('即時更新 0.3.3');
   });
 
   it('wraps as「slow updates」then the version, both lines whole and at least 22 px', async () => {
     const { layoutInfoCaption, statusInfo } = await import('./render.ts');
     for (const version of ['1.4.245', '0.3.3', '1.4.2', '1.10.123']) {
       const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
-      expect(lines[0], version).toBe('slow');
-      expect(lines[1], version).toMatch(/^updates /);
+      expect(lines[0], version).toBe('更新おそめ');
+      expect(lines[1], version).toBe(version);
       expect(size).toBeGreaterThanOrEqual(22);
     }
   });
@@ -227,15 +227,15 @@ describe('Status key: a long caption breaks before its last word', () => {
     const version = `1.4.245-preview-${'1234567890'.repeat(3)}`;
     const { lines, size } = layoutInfoCaption(statusInfo({ ...degraded, version }).caption);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe('slow');
-    expect(lines[1]!.startsWith('updates ')).toBe(true);
+    expect(lines[0]).toBe('更新おそめ');
+    expect(lines[1]!.startsWith(version.slice(0, 8))).toBe(true);
     expect(lines[1]!.endsWith('…')).toBe(true);
-    expect(lines[1]!.length).toBeLessThan(`updates ${version}`.length);
+    expect(lines[1]!.length).toBeLessThan(version.length);
     expect(textWidth(lines[1]!, size)).toBeLessThanOrEqual(124);
   });
 
   it('a caption that fits by wrapping alone is left alone', async () => {
     const { layoutInfoCaption } = await import('./render.ts');
-    expect(layoutInfoCaption('Orca not running').lines).toEqual(['Orca not', 'running']);
+    expect(layoutInfoCaption('Orca 停止中').lines).toEqual(['Orca', '停止中']);
   });
 });

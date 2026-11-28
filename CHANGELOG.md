@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.5] - 2026-11-28
+
+Codex and Grok usage keys, and Japanese zero-state copy on the Status and Attention keys.
+
+### Added
+
+- **Codex and Grok in「AI の残り」:** the quota action now has an AI selector. Claude remains the default; Codex and Grok use Orca's provider-wide read and hide the account control. The large number is now the weekly all-model total, labelled「週」, and its reset line is the weekly reset. When the weekly value is missing the key shows a dash rather than falling back to another window.
+- **Stable Claude account keys:** number-only 0.3.4 keys are migrated once to the matching account id (a unique exact short-name match first, then the old number in Orca's current order). Keys whose id disappears show a missing-account warning instead of falling onto another account, and the property inspector lists accounts in creation order by their local-part names.
+- **Grok sign-in expiry:** a current Grok sign-in error replaces the digits with「再サインイン」and one warning-coloured rail instead of pretending the quota is zero or unknown.
+
+### Changed
+
+- **Attention key Japanese copy:**「all calm」is now「待ちなし」,「need you」is「手待ち」, and「errors」is「エラー」.
+- **Status key Japanese copy:** common health captions now use Japanese such as「即時更新」「更新おそめ」「Orca 停止中」and「ホスト停止」.
+
 ## [0.3.4] - unreleased
 
 The approved black refine-3 key artwork, with the quota key reading all three Claude windows.

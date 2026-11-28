@@ -33,6 +33,20 @@ const accountList = (status = 'ok') =>
       },
       rateLimits: {
         claude: { status, session: win(10), weekly: win(96), fableWeekly: win(30), updatedAt: T },
+        codex: {
+          status: 'ok',
+          session: null,
+          weekly: win(42, T + 3 * 86_400_000),
+          monthly: null,
+          updatedAt: T,
+        },
+        grok: {
+          status: 'error',
+          error: 'sign-in expired',
+          session: null,
+          weekly: null,
+          updatedAt: T,
+        },
         inactiveClaudeAccounts: [
           {
             accountId: 'id-1',
@@ -74,11 +88,44 @@ describe('quota key', () => {
 
   it('settings: account 1..4 (else 1) and an optional name', async () => {
     const { quotaSettings } = await load();
-    expect(quotaSettings({})).toEqual({ account: 1, name: null });
-    expect(quotaSettings({ account: 3, name: ' 仕事 ' })).toEqual({ account: 3, name: '仕事' });
-    expect(quotaSettings({ account: 9 })).toEqual({ account: 4, name: null });
-    expect(quotaSettings({ account: 0 })).toEqual({ account: 1, name: null });
-    expect(quotaSettings({ account: '2', name: 7 })).toEqual({ account: 2, name: null });
+    expect(quotaSettings({})).toEqual({
+      provider: 'claude',
+      account: 1,
+      accountId: null,
+      name: null,
+    });
+    expect(quotaSettings({ account: 3, name: ' 仕事 ' })).toEqual({
+      provider: 'claude',
+      account: 3,
+      accountId: null,
+      name: '仕事',
+    });
+    expect(quotaSettings({ account: 9 })).toEqual({
+      provider: 'claude',
+      account: 4,
+      accountId: null,
+      name: null,
+    });
+    expect(quotaSettings({ account: 0 })).toEqual({
+      provider: 'claude',
+      account: 1,
+      accountId: null,
+      name: null,
+    });
+    expect(quotaSettings({ account: '2', name: 7 })).toEqual({
+      provider: 'claude',
+      account: 2,
+      accountId: null,
+      name: null,
+    });
+    expect(quotaSettings({ provider: 'codex', account: 4, name: 'x' })).toEqual({
+      provider: 'codex',
+      account: 4,
+      accountId: null,
+      name: 'x',
+    });
+    expect(quotaSettings({ provider: 'grok' }).provider).toBe('grok');
+    expect(quotaSettings({ provider: 'other' }).provider).toBe('claude');
   });
 
   it('source: reads `account list --json` only, and parses it', async () => {
@@ -145,7 +192,7 @@ describe('quota key', () => {
     const reply = ui.sendToPropertyInspector.mock.calls[0]![0] as { name: string };
     expect(reply.name).toBe('secret');
     expect(JSON.stringify(reply)).not.toContain('example');
-    expect(JSON.stringify(reply)).not.toContain('id-');
+    expect(JSON.stringify(reply)).not.toContain('accountId-id-');
   });
 
   it('the PI reply carries numbers, times and flags only', async () => {
@@ -165,9 +212,15 @@ describe('quota key', () => {
       S: { remaining: 90, resetsAt: T + 3_600_000 },
       W: { remaining: 4, resetsAt: T + 3_600_000 },
       F: { remaining: 70, resetsAt: T + 3_600_000 },
+      M: null,
     });
-    expect(m['accounts']).toEqual([1, 2, 3, 4]);
-    for (const k of Object.keys(m)) expect(k).not.toMatch(/mail|token|key|id$/i);
+    expect(m['accounts']).toEqual([
+      { id: 'id-1', label: 'secret', index: 1 },
+      { id: 'id-2', label: 'A2', index: 2 },
+      { id: 'id-3', label: 'A3', index: 3 },
+      { id: 'id-4', label: 'A4', index: 4 },
+    ]);
+    for (const k of Object.keys(m)) expect(k).not.toMatch(/mail|token|key/i);
   });
 
   it('`configure` from the PI sets the account and name of that key only', async () => {
@@ -179,12 +232,81 @@ describe('quota key', () => {
     await key.onWillAppear(ev('K1').event);
     await key.onWillAppear(ev('K2').event);
     await key.onSendToPlugin(
-      ev('K2', { type: 'configure', settings: { account: 3, name: '仕事' } }).event,
+      ev('K2', { type: 'configure', settings: { provider: 'claude', account: 3, name: '仕事' } })
+        .event,
     );
-    expect(key.setting('K1')).toEqual({ account: 1, name: null });
-    expect(key.setting('K2')).toEqual({ account: 3, name: '仕事' });
+    expect(key.setting('K1')).toMatchObject({ provider: 'claude', account: 1, name: null });
+    expect(key.setting('K2')).toMatchObject({
+      provider: 'claude',
+      account: 3,
+      accountId: null,
+      name: '仕事',
+    });
     expect(key.view('K2').name).toBe('仕事');
     expect(key.view('K2').index).toBe(3);
+  });
+
+  it('migrates number-only keys by their unique short names and keeps the id stable', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    await key.onWillAppear(ev('F', {}, { account: 4, name: 'secret' }).event);
+    expect(key.setting('F')).toMatchObject({ account: 4, accountId: 'id-1', name: 'secret' });
+    expect(key.view('F')).toMatchObject({ index: 1, name: 'secret', weekly: { remaining: 50 } });
+  });
+
+  it('an id whose account disappeared shows the missing-account state instead of another account', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    const e = ev('G', {}, { accountId: 'gone-id', name: 'flux' });
+    await key.onWillAppear(e.event);
+    expect(key.view('G')).toMatchObject({ accountMissing: true, level: 'unknown', name: 'flux' });
+    expect(lastSvg(e)).toContain('アカウント');
+  });
+
+  it('Codex uses the provider-wide weekly value and the fixed Codex name, not the account setting', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    const e = ev('K1', {}, { provider: 'codex', account: 4, name: '仕事' });
+    await key.onWillAppear(e.event);
+    expect(key.view('K1')).toMatchObject({
+      provider: 'codex',
+      name: 'Codex',
+      weekly: { remaining: 58, resetsAt: T + 3 * 86_400_000 },
+      footer: { kind: 'reset', text: 'あと3日', letter: '週' },
+    });
+    const img = lastSvg(e);
+    expect(img).toContain('data-provider="codex"');
+    expect(img).toContain('data-line2="58%"');
+    expect(img).not.toContain('data-number=');
+  });
+
+  it('Grok sign-in expiry is drawn as short Japanese instead of digits', async () => {
+    const { QuotaKey, accountListSource } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(async () => accountList()),
+    );
+    const e = ev('K1', {}, { provider: 'grok' });
+    await key.onWillAppear(e.event);
+    expect(key.view('K1')).toMatchObject({
+      provider: 'grok',
+      name: 'Grok',
+      providerError: 'signin',
+    });
+    const img = lastSvg(e);
+    expect(img).toContain('サインイン');
+    expect(img).toContain('data-provider-error="signin"');
+    expect(img).not.toContain('data-line2="%');
+    expect(img).not.toContain('sign-in expired');
   });
 
   it('press reads again (within the shared interval) and reports ok', async () => {

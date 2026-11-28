@@ -5,6 +5,7 @@ import {
   layoutLabel,
   renderInfoKey,
   renderKey,
+  renderQuotaKey,
   spinnerAdvances,
   textWidth,
   type KeyModel,
@@ -164,13 +165,13 @@ it('status and attention info keys', async () => {
   const { statusInfo, attentionInfo, renderInfoKey } = await import('./render.ts');
   expect(
     statusInfo({ mode: 'down', version: null, unsupported: false, hostsDown: 0 }).caption,
-  ).toBe('Orca not running');
+  ).toBe('Orca 停止中');
   expect(
     statusInfo({ mode: 'degraded', version: '1.4.0', unsupported: false, hostsDown: 0 }).caption,
-  ).toBe('slow updates 1.4.0');
-  expect(attentionInfo(3, 'error')).toMatchObject({ tone: 'error', value: '3', caption: 'errors' });
-  expect(attentionInfo(3, 'needs_input', 2).caption).toBe('need you +2');
-  expect(renderInfoKey(attentionInfo(0, null))).toContain('all calm');
+  ).toBe('更新おそめ 1.4.0');
+  expect(attentionInfo(3, 'error')).toMatchObject({ tone: 'error', value: '3', caption: 'エラー' });
+  expect(attentionInfo(3, 'needs_input', 2).caption).toBe('手待ち +2');
+  expect(renderInfoKey(attentionInfo(0, null))).toContain('待ちなし');
 });
 
 it('draws the focused pane with a white frame and a bold label on the same black ground', () => {
@@ -196,6 +197,43 @@ it('draws the host badge for a remote pane, ellipsized to 7 characters', () => {
   expect(renderKey({ state: 'working', label: 'x', line2: '' })).not.toContain('text-anchor="end"');
 });
 
+it('renders Codex usage with readable window names and Grok sign-in expiry as Japanese', async () => {
+  const w = (remaining: number) => ({ remaining, resetsAt: Date.UTC(2026, 11, 1, 15, 0) });
+  const base = {
+    index: 1,
+    active: false,
+    level: 'normal' as const,
+    session: null,
+    weekly: w(42),
+    fable: null,
+    monthly: null,
+    stale: false,
+    waiting: false,
+    footer: { kind: 'reset' as const, text: 'あと3日', letter: '週' },
+    expression: 'neutral' as const,
+  };
+  const codex = renderQuotaKey({ ...base, provider: 'codex', name: 'Codex' });
+  expect(codex).toContain('data-provider="codex"');
+  expect(codex).toContain('>Codex</text>');
+  expect(codex).toContain('>週</text>');
+  expect(codex).toContain('>週 あと3日</text>');
+  expect(codex).not.toContain('>Fable</text>');
+  const grok = renderQuotaKey({
+    ...base,
+    provider: 'grok',
+    name: 'Grok',
+    weekly: null,
+    level: 'unknown',
+    waiting: true,
+    providerError: 'signin',
+    footer: { kind: 'none', text: '' },
+    expression: 'sleepy',
+  });
+  expect(grok).toContain('サインイン');
+  expect(grok).toContain('data-provider-error="signin"');
+  expect(grok).not.toContain('data-number=');
+});
+
 describe('decodeKey', () => {
   it('reads back what the key says, including escaped text and the info key mapping', () => {
     const svg = renderKey({
@@ -216,8 +254,8 @@ describe('decodeKey', () => {
       'needs_input',
     );
     expect(
-      decodeKey(renderInfoKey({ tone: 'completed', value: 'OK', caption: 'live 1.4' })),
-    ).toEqual({ state: 'completed', label: 'live 1.4', line2: 'OK' });
+      decodeKey(renderInfoKey({ tone: 'completed', value: 'OK', caption: '即時更新 1.4' })),
+    ).toEqual({ state: 'completed', label: '即時更新 1.4', line2: 'OK' });
     expect(decodeKey('<svg xmlns="x"></svg>')).toBeNull();
   });
 });
@@ -263,7 +301,7 @@ it('statusInfo says the Orca response was unexpected, not that Orca is down', as
       badResponse: true,
       hostsDown: 0,
     }),
-  ).toEqual({ tone: 'error', value: '!', caption: 'unexpected Orca response' });
+  ).toEqual({ tone: 'error', value: '!', caption: 'Orca 応答エラー' });
 });
 
 it('statusInfo says the Orca response was unexpected, not that Orca is down', async () => {
@@ -276,5 +314,5 @@ it('statusInfo says the Orca response was unexpected, not that Orca is down', as
       badResponse: true,
       hostsDown: 0,
     }),
-  ).toEqual({ tone: 'error', value: '!', caption: 'unexpected Orca response' });
+  ).toEqual({ tone: 'error', value: '!', caption: 'Orca 応答エラー' });
 });

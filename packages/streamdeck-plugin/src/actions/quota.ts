@@ -7,18 +7,24 @@ import {
 } from '@elgato/streamdeck';
 import {
   QuotaCache,
+  QUOTA_PROVIDER_LABEL,
   parseAccountList,
+  quotaAccountChoices,
   renderQuotaKey,
+  resolveLegacyAccountId,
   type DeckController,
+  type QuotaProvider,
   type QuotaRead,
   type QuotaView,
 } from '@orca-agent-deck/core';
 import { InfoKey } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 
-/** Settings of one key: `account` (1..4, by Orca's list order) and an optional short `name`. */
+/** Settings of one key: the AI (`provider`, Claude by default), Claude's `account` (1..4) and an optional short `name`. */
 export type QuotaSettings = {
+  provider?: QuotaProvider;
   account?: number;
+  accountId?: string;
   name?: string;
   /** The SDK's settings are JSON objects. */
   [key: string]: unknown;
@@ -36,12 +42,22 @@ export const accountListSource =
 /** The accounts a key can show. */
 export const QUOTA_ACCOUNTS = [1, 2, 3, 4] as const;
 
-/** Reads `account` (1..4, else 1) and `name` out of the settings the SDK delivers. */
-export function quotaSettings(raw: unknown): { account: number; name: string | null } {
+/** Reads `provider` (missing or unknown = Claude), `account` (1..4, else 1) and `name`. */
+export function quotaSettings(raw: unknown): {
+  provider: QuotaProvider;
+  account: number;
+  accountId: string | null;
+  name: string | null;
+} {
   const o = (raw ?? {}) as Record<string, unknown>;
+  const rawProvider = o['provider'];
+  const provider: QuotaProvider =
+    rawProvider === 'codex' || rawProvider === 'grok' ? rawProvider : 'claude';
   const account = Math.min(4, Math.max(1, Number(o['account']) || 1));
+  const accountId =
+    typeof o['accountId'] === 'string' && o['accountId'].trim() ? o['accountId'].trim() : null;
   const name = typeof o['name'] === 'string' && o['name'].trim() ? o['name'].trim() : null;
-  return { account, name };
+  return { provider, account, accountId, name };
 }
 
 /** The one cache every quota key of the plugin reads; built once with the source the first key got. */
@@ -51,25 +67,38 @@ export function quotaCache(source?: QuotaSource): QuotaCache {
 }
 
 /**
- * "Claude の残り": one key per account. All keys share one read (at most one per interval);
- * press = read again now, within that pace. Nothing here switches accounts: it only shows them.
+ * "AI の残り": one Claude account per key, or the provider-wide Codex/Grok read. All keys share
+ * one read (at most one per interval); press = read again now, within that pace. Nothing here
+ * switches accounts: it only shows them.
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.quota' })
 export class QuotaKey extends InfoKey<QuotaView> {
-  private readonly settings = new Map<string, { account: number; name: string | null }>();
+  private readonly settings = new Map<
+    string,
+    { provider: QuotaProvider; account: number; accountId: string | null; name: string | null }
+  >();
   constructor(create: () => Promise<DeckController>, source?: QuotaSource) {
     super(create);
     quotaCache(source);
   }
 
   /** Account and name of a key; an account outside 1..4 (or none yet) shows the first. */
-  setting(id: string): { account: number; name: string | null } {
-    return this.settings.get(id) ?? { account: 1, name: null };
+  setting(id: string): {
+    provider: QuotaProvider;
+    account: number;
+    accountId: string | null;
+    name: string | null;
+  } {
+    return this.settings.get(id) ?? { provider: 'claude', account: 1, accountId: null, name: null };
   }
 
   /** What one key shows (its account, from the shared read). */
   view(id: string): QuotaView {
-    const { account, name } = this.setting(id);
+    const { provider, account, accountId, name } = this.setting(id);
+    if (provider !== 'claude') return quotaCache().providerView(provider);
+    if (accountId) return quotaCache().viewById(accountId, name);
+    // Unmigrated 0.3.4 keys keep the old number interpretation until the first successful read
+    // can bind them to an id. They never fall onto another account after that.
     const names = [null, null, null, null].map((_, i) => (i + 1 === account ? name : null));
     return quotaCache().views(names)[account - 1]!;
   }
@@ -91,6 +120,11 @@ export class QuotaKey extends InfoKey<QuotaView> {
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
     this.settings.set(ev.action.id, quotaSettings(ev.payload.settings));
+    await this.migrateLegacySetting(
+      ev.action.id,
+      ev.payload.settings,
+      ev.action as unknown as { setSettings?: (settings: QuotaSettings) => Promise<void> },
+    );
     await super.onWillAppear(ev);
   }
 
@@ -121,14 +155,36 @@ export class QuotaKey extends InfoKey<QuotaView> {
     await this.replyState(ev.action.id);
   }
 
-  /** Tells the PI what the key shows: numbers and times only (no e-mail, id or token). */
+  /** Bind a 0.3.4 number-only key to the stable account id once, then save that id in the profile. */
+  private async migrateLegacySetting(
+    id: string,
+    rawSettings: unknown,
+    action: { setSettings?: (settings: QuotaSettings) => Promise<void> },
+  ): Promise<void> {
+    const current = this.setting(id);
+    if (current.provider !== 'claude' || current.accountId) return;
+    await quotaCache().refresh();
+    const accountId = resolveLegacyAccountId(quotaCache().current, current.account, current.name);
+    if (!accountId) return;
+    const next = { ...current, accountId };
+    this.settings.set(id, next);
+    const persisted = { ...((rawSettings ?? {}) as Record<string, unknown>), accountId };
+    await action.setSettings?.(persisted as QuotaSettings);
+  }
+
+  /** Tells the PI what the key shows: numbers, times and local account choices only (no e-mail or token). */
   private async replyState(id: string): Promise<void> {
     if (!isCurrentPi(id)) return;
     await quotaCache().refresh();
     const v = this.view(id);
     await replyToPi(id, {
       type: 'quota',
+      provider: this.setting(id).provider,
+      providerName: QUOTA_PROVIDER_LABEL[this.setting(id).provider],
       account: this.setting(id).account,
+      accountId: this.setting(id).accountId,
+      accountMissing: v.accountMissing ?? false,
+      nameMismatch: v.nameMismatch ?? false,
       name: v.name,
       active: v.active,
       level: v.level,
@@ -136,8 +192,9 @@ export class QuotaKey extends InfoKey<QuotaView> {
       stale: v.stale,
       waiting: v.waiting,
       footer: v.footer,
-      windows: { S: v.session, W: v.weekly, F: v.fable },
-      accounts: QUOTA_ACCOUNTS,
+      windows: { S: v.session, W: v.weekly, F: v.fable, M: v.monthly ?? null },
+      providerError: v.providerError ?? null,
+      accounts: quotaAccountChoices(quotaCache().current),
     });
   }
 
