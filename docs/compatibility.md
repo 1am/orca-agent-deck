@@ -6,9 +6,9 @@
 
 | | Status |
 |---|---|
-| macOS | Tested (macOS 15). macOS 13 or newer is the declared minimum. |
-| Windows | Tested (Windows 11, Orca 1.4.255). Windows 10 or newer is the declared minimum. Pressing a key focuses the pane but does not raise the Orca window. |
-| Linux | Tested (Ubuntu 22.04, in OpenDeck). Pressing a key focuses the pane; the Orca window is raised too under X11 with `xdotool` or `wmctrl` installed, not on Wayland. |
+| macOS | Tested (macOS 15). macOS 13 or newer is the declared minimum. The 0.4.0 socket bridge was tested on macOS 15.1.1 in the Elgato app 7.6.1. |
+| Windows | Tested (Windows 11, Orca 1.4.255, with 0.2.0). Windows 10 or newer is the declared minimum. The 0.4.0 named pipe bridge was tested on Windows 10 19045 in the Elgato app 7.6.1 and in OpenDeck (on Node 20 and on the system Node 26). Pressing a key focuses the pane but does not raise the Orca window. |
+| Linux | Tested with 0.2.0 (Ubuntu 22.04, in OpenDeck); the 0.4.0 socket bridge has not been run on Linux yet. Pressing a key focuses the pane; the Orca window is raised too under X11 with `xdotool` or `wmctrl` installed, not on Wayland. |
 
 ## Stream Deck
 
@@ -65,6 +65,9 @@ Filled from the dual-host smoke runs, one row per run.
 | Elgato Stream Deck app | 7.4.2 | Neo | 0.2.0 | OK on Windows 11 (Orca 1.4.255): plugin loads, bridge connects, keys render and focus panes |
 | OpenDeck (Linux) | | MK.2 | 0.2.0 | OK on Ubuntu 22.04: plugin loads, bridge connects, keys render and focus panes, same as in the Elgato app |
 | OpenDeck (macOS) | | MK.2 | | not run |
+| Elgato Stream Deck app (macOS 15.1.1) | 7.6.1 | | bridge soak before 0.4.0 | OK: the socket bridge connects, survives sleep and a 720 s idle window |
+| Elgato Stream Deck app (Windows 10 19045) | 7.6.1 | | bridge soak before 0.4.0 | OK: the named pipe connects; a takeover by a new plugin reconnects in 0.5 to 1.2 s |
+| OpenDeck (Windows 10 19045) | | | bridge soak before 0.4.0 | OK on Node 20 and the system Node 26, including a switch to and from the Elgato app |
 
 ## OpenDeck (source review of v2.14.2)
 
@@ -78,7 +81,7 @@ Read from nekename/OpenDeck tag `v2.14.2` (commit `3ddecc1`, latest stable on 20
 | `OS` handling | The list must contain the host's platform (`mac`, `windows`, `linux`), else `unsupported on platform X` and the plugin does not start. A `windows` entry on another OS counts as supported (Wine path) but a `.js` `CodePath` is run with node before the Wine branch, so `OS: [mac, windows]` runs natively on Linux | `plugins/mod.rs:157-201,246,279` |
 | Per-platform overrides | `manifest.<macos\|windows\|linux>.json` next to `manifest.json` is JSON-merge-patched over it (arrays are replaced) | `plugins/manifest.rs:81-86` |
 | Registration info (Node plugin) | Built with the Wine flag on for every OS: `platform` is always `"windows"` and `platformVersion` always `"10.0.19045.4474"`; `version` is the fixed `"7.1.0"`; `devicePixelRatio` is `0`. Same `-info` argument and `registerPlugin` event as the Elgato app. No env var, argv flag or field names OpenDeck | `plugins/info_param.rs:71-104`; `plugins/mod.rs:255` |
-| Port | First free pair from 57116 (WebSocket) and 57118 (web server) | `plugins/mod.rs:39-51` |
+| Port | First free pair from 57116 (OpenDeck's SDK WebSocket to the plugin) and 57118 (web server) | `plugins/mod.rs:39-51` |
 | Events before registration | Queued per plugin and replayed on registration. A second `registerPlugin` for the same UUID is ignored and logged (2.14.2) | `events/outbound/mod.rs:57-70`; `events/mod.rs:30-33` |
 | `setImage` with SVG data URLs | `data:` values pass through; the web view decodes `data:image/svg+xml` (URL-encoded or base64). Rendered in OpenDeck's main window, so latency is device only | `events/inbound/states.rs:67-102`; `src/lib/rendererHelper.ts:12-19` |
 | `setTitle`, `showAlert`, `showOk`, `setState` | Supported; `setTitle` and `setImage` skip the redraw when nothing changes | `events/inbound/states.rs:32-65,134`; `events/inbound/misc.rs:33-43` |

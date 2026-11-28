@@ -57,6 +57,10 @@ A changed file fails both checks. The Orca plugin installed from the catalog nee
 
 Unzip `orca-agent-deck-orca-plugin-<version>.zip` into a folder you keep, since Orca loads it from there. Then in Orca go to Settings, Plugins, install from local path, and pick that folder.
 
+## How the two plugins find each other
+
+The Stream Deck plugin listens on a socket that only your user account can open: `~/.orca-deck/bridge.sock` on macOS and Linux, the named pipe `\\.\pipe\orca-deck-<your user name>` on Windows. It writes where it listens, with a fresh token, to `~/.orca-deck/bridge.json` (`%APPDATA%\orca-deck\bridge.json` on Windows). The Orca plugin reads that file and connects. No network port is opened, so there is no firewall prompt and nothing to configure. Both plugins must be 0.4.0 or newer: older ones used a network port and cannot talk to these.
+
 ## Permissions
 
 Agent Deck for Orca needs no macOS permission of its own. It reads Orca through the local runtime socket, finds the `orca` command at fixed paths (no login shell), and raises the Orca window with `open -b` (macOS), which needs nothing. You should see no Files and Folders, Automation, Accessibility or Local Network dialog from it. If you do, please report it with the dialog text.
@@ -73,4 +77,4 @@ If your agents run inside tmux, read `docs/working-with-tmux.md` first. The refe
 
 ## Uninstall
 
-Elgato app: Preferences, Plugins, remove Agent Deck for Orca. Orca: Settings, Plugins, remove Agent Deck for Orca. Remove the Stream Deck plugin first: while it runs it recreates `mappings.json`. "Agent Deck: Uninstall" in Orca's command palette (run it twice within 10 seconds) deletes the data folder `~/.orca-deck/` (`%APPDATA%\orca-deck` on Windows): the bridge file, key mappings, recordings and the plugin log. Or delete that folder by hand.
+Elgato app: Preferences, Plugins, remove Agent Deck for Orca. Orca: Settings, Plugins, remove Agent Deck for Orca. Remove the Stream Deck plugin first: while it runs it recreates `mappings.json`. "Agent Deck: Uninstall" in Orca's command palette (run it twice within 10 seconds) deletes the data folder `~/.orca-deck/` (`%APPDATA%\orca-deck` on Windows): the bridge file and socket, key mappings, recordings and the plugin log. Or delete that folder by hand.
