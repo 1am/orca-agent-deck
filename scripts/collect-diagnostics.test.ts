@@ -4,7 +4,7 @@ import { redact } from './collect-diagnostics.mjs';
 
 it('removes tokens, home paths and e-mail addresses', () => {
   const planted = [
-    'bridge listening on 127.0.0.1:47811, token=3f9a0c1e5b7d2f4a6c8e0b1d3f5a7c9e',
+    'bridge listening on /tmp/x/.orca-deck/bridge.sock, token=3f9a0c1e5b7d2f4a6c8e0b1d3f5a7c9e',
     '{"authToken":"abc.def-ghi","port":1}',
     'session 4fE2kQ9xLmP0aZ8wRt5yUi3oPl7kJh6gFd2sAq1z opened',
     'log file /Users/alice/.orca-deck/plugin-a.log',

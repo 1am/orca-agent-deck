@@ -113,11 +113,20 @@ class FakeB {
     if (stale && this.disc) await writeDiscovery(this.path, this.disc);
   }
 
-  /** A restarted worker has another HOME (see `activate`), so B publishes where it will look. */
+  /**
+   * A restarted worker has another HOME (see `activate`), so B publishes where it will look. A only trusts a socket
+   * next to the discovery file, so a running B restarts there, its socket with it.
+   */
   async move(path: string): Promise<void> {
-    if (this.disc) await writeDiscovery(path, this.disc);
-    await removeDiscovery(this.path);
+    if (!this.server) {
+      if (this.disc) await writeDiscovery(path, this.disc);
+      await removeDiscovery(this.path);
+      this.path = path;
+      return;
+    }
+    await this.down(false);
     this.path = path;
+    await this.up();
   }
 
   send(frame: Frame): void {

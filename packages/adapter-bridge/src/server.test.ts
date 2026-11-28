@@ -789,7 +789,7 @@ describe('plugin A against a hostile peer on the bridge socket', () => {
 
   it('says to update when the discovery file names a port (a 0.3.x Stream Deck plugin)', async () => {
     const logs: string[] = [];
-    await writeFile(discoveryPath, JSON.stringify({ v: 1, port: 47800, token: 't', pid: 1 }), {
+    await writeFile(discoveryPath, JSON.stringify({ v: 1, port: 40000, token: 't', pid: 1 }), {
       mode: 0o600,
     });
     const a = plugin.createBridge({
