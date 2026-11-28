@@ -1,6 +1,6 @@
 # Bridge protocol (plugin A <-> plugin B)
 
-Reference for the messages exchanged between **A** (the Orca plugin, a trusted worker inside Orca) and **B** (the Stream Deck plugin). Source of truth: `packages/adapter-bridge/src/protocol.ts` (zod schemas) and `orca-plugin/main.mjs` (A's side). A test (`protocol-doc.test.ts`) fails when the message types in `protocol.ts` and the tables below differ. Transport, ports, socket paths and file modes live in [architecture.md](architecture.md#network-surface).
+Reference for the messages exchanged between **A** (the Orca plugin, a trusted worker inside Orca) and **B** (the Stream Deck plugin). Source of truth: `packages/adapter-bridge/src/protocol.ts` (zod schemas) and `orca-plugin/src/` (A's side, bundled into `orca-plugin/main.mjs`); the version, the data dir paths and the handshake MACs are one shared source in `packages/adapter-bridge/src/` (`version.ts`, `paths.ts`, `handshake.ts`), which both sides import. A test (`protocol-doc.test.ts`) fails when the message types in `protocol.ts` and the tables below differ. Transport, ports, socket paths and file modes live in [architecture.md](architecture.md#network-surface).
 
 ## Model
 

@@ -31,6 +31,7 @@ replay:
 
 # Plugin A scenarios on Orca's own test kit: local only, needs Orca >= 1.4.251 installed.
 replay-a:
+	pnpm orca:build
 	pnpm replay-a
 
 # Plugin B (the built bin/plugin.js) in a fake Stream Deck host, per host profile that can run on this OS; no Orca needed.
@@ -40,6 +41,7 @@ replay-b:
 
 replay-e2e:
 	pnpm sd:build
+	pnpm orca:build
 	pnpm replay-e2e
 
 check:
@@ -59,10 +61,12 @@ package-sd: check
 	mv dist/pl.1am.orca-agent-deck.streamDeckPlugin $(SD_PKG)
 	@echo "Built $(SD_PKG) - double-click it on the target machine to install"
 
+# The zip carries the committed bundle (what the Git install runs too), never the sources it is built from.
 package-orca:
+	pnpm orca:check
 	mkdir -p dist
 	rm -f $(ORCA_PKG)
-	cd $(ORCA_DIR) && zip -qr ../$(ORCA_PKG) . -x '*.DS_Store'
+	cd $(ORCA_DIR) && zip -qr ../$(ORCA_PKG) . -x '*.DS_Store' 'src/*'
 	@echo "Built $(ORCA_PKG)"
 
 clean:

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { PROTOCOL_VERSION } from './version.ts';
+
 /**
  * Bridge protocol v2. Plugin A (in Orca) <-> plugin B (Stream Deck plugin, WebSocket server). Both plugins ship in one
  * release: a peer of another major is told to update, there are no feature levels inside a major.
  */
-export const PROTOCOL_VERSION = 2;
+export { PROTOCOL_VERSION };
 
 /** Thrown for a message whose major `v` we do not speak; B shows "update Agent Deck for Orca plugin". */
 export class UnsupportedVersionError extends Error {

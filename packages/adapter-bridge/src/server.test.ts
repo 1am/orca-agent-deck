@@ -6,19 +6,15 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { isPrivateFile, readDiscovery, writeDiscovery } from './discovery.ts';
+import { readDiscovery, writeDiscovery } from './discovery.ts';
+import { authMac, proofMac } from './handshake.ts';
+import { isPrivateFile } from './paths.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
-import {
-  BridgeServer,
-  MAX_PAYLOAD,
-  MAX_PENDING,
-  acceptUpgrade,
-  authMac,
-  proofMac,
-} from './server.ts';
+import { BridgeServer, MAX_PAYLOAD, MAX_PENDING, acceptUpgrade } from './server.ts';
 
-// Plugin A is plain JS that ships inside Orca, so it is loaded by path to stay untyped.
-const pluginPath = new URL('../../../orca-plugin/main.mjs', import.meta.url);
+// Plugin A is plain JS that ships inside Orca, so it is loaded by path to stay untyped: its sources, which the bundle
+// orca-plugin/main.mjs is built from (scripts/build-orca-plugin.test.ts keeps the two equal).
+const pluginPath = new URL('../../../orca-plugin/src/main.mjs', import.meta.url);
 const plugin = (await import(pluginPath.href)) as {
   PLUGIN_VERSION: string;
   logWritten: () => Promise<void>;
@@ -848,7 +844,8 @@ describe('plugin A activate() and the Show status command', () => {
     };
     // activate() uses the default discovery path, so point HOME and APPDATA at a fake one
     fakeUserDirs();
-    const { writeDiscovery, defaultDiscoveryPath } = await import('./discovery.ts');
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
@@ -892,7 +889,8 @@ describe('plugin A activate() and the Show status command', () => {
       events: { on: () => {} },
     };
     fakeUserDirs();
-    const { writeDiscovery, defaultDiscoveryPath } = await import('./discovery.ts');
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
@@ -990,7 +988,8 @@ describe('Open panel when B cannot open it', () => {
     });
     const commands = new Map<string, () => Promise<string | void>>();
     fakeUserDirs();
-    const { writeDiscovery, defaultDiscoveryPath } = await import('./discovery.ts');
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
@@ -1035,7 +1034,8 @@ describe('status bar button', () => {
       events: { on: () => {} },
     };
     fakeUserDirs();
-    const { writeDiscovery, defaultDiscoveryPath } = await import('./discovery.ts');
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
@@ -1175,7 +1175,8 @@ describe('plugin A end to end through activate()', () => {
   async function boot() {
     await server.start();
     fakeUserDirs();
-    const { writeDiscovery, defaultDiscoveryPath } = await import('./discovery.ts');
+    const { writeDiscovery } = await import('./discovery.ts');
+    const { defaultDiscoveryPath } = await import('./paths.ts');
     await writeDiscovery(defaultDiscoveryPath(), (await readDiscovery(discoveryPath))!);
     const handlers = new Map<string, (e: object) => unknown>();
     const orca = {

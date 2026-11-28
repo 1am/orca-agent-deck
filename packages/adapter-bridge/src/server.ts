@@ -1,8 +1,9 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { NONCE, authMac, macMatches, newNonce, proofMac } from './handshake.ts';
+import { defaultDiscoveryPath } from './paths.ts';
 import {
   PORT_RANGE,
-  defaultDiscoveryPath,
   readDiscovery,
   removeDiscovery,
   writeDiscovery,
@@ -239,34 +240,6 @@ export const MAX_PAYLOAD = 256 * 1024;
 export const MAX_PENDING = 2;
 /** Time a new connection has to finish the handshake. */
 export const HELLO_MS = 2000;
-
-/** Nonces are 16 random bytes as hex on both sides; anything else is refused. */
-export const NONCE = /^[0-9a-f]{32}$/;
-export const newNonce = () => randomBytes(16).toString('hex');
-
-/**
- * Handshake MACs: HMAC-SHA256 over a direction label and two fixed-length nonces, so an answer
- * can neither be reflected nor spliced into another session. A sends authMac(B's nonce, A's
- * nonce), B answers proofMac(A's nonce, B's nonce). orca-plugin/main.mjs mirrors these.
- */
-export const authMac = (token: string, nonceB: string, nonceA: string) =>
-  createHmac('sha256', token)
-    .update('orca-deck/auth/v1')
-    .update(nonceB)
-    .update(nonceA)
-    .digest('hex');
-export const proofMac = (token: string, nonceA: string, nonceB: string) =>
-  createHmac('sha256', token)
-    .update('orca-deck/proof/v1')
-    .update(nonceA)
-    .update(nonceB)
-    .digest('hex');
-
-function macMatches(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 const LOOPBACK = new Set(['127.0.0.1', '::ffff:127.0.0.1', '::1']);
 

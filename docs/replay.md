@@ -19,12 +19,12 @@ A scenario is a timeline of what Orca and the Stream Deck do, plus what the keys
 - `test/replay/__snapshots__/<name>.timeline.txt` is the full picture, generated: one row per change of a key (state, label, line 2). A failure prints the changed rows with their line number.
 
 ## Plugin A (side `a`)
-`make replay-a` plays the `a` scenarios into the real `orca-plugin/main.mjs` on Orca's `orca/testing` `mountWorker`, with the real `BridgeServer` as B. Local only: it needs Orca >= 1.4.251 installed (no CI). It stages a temp folder (real `main.mjs`, manifest, scenarios, one esbuild bundle) because `orca plugin test` only imports files inside the plugin folder.
+`make replay-a` plays the `a` scenarios into the real `orca-plugin/main.mjs` (the bundle, rebuilt first) on Orca's `orca/testing` `mountWorker`, with the real `BridgeServer` as B. Local only: it needs Orca >= 1.4.251 installed (no CI). It stages a temp folder (real `main.mjs`, manifest, scenarios, one esbuild bundle) because `orca plugin test` only imports files inside the plugin folder.
 - A runs on real time: `at` only orders steps. Steps at one `at` are applied together; then the runner waits for the listed frames (one deadline for every wait, see below; no fixed sleeps) plus a 30 ms settle to catch unlisted ones.
 - `bridge.frame` with `from:"a"` is an expected frame of A: same count and order as sent at that instant, each matching the listed fields (a subset). A failure prints expected vs actual frames. `hello` frames are only checked when listed. `from:"b"` is sent by the fake B.
 - `orca.activate` / `orca.deactivate` start and idle out the worker (implicit activate at t=0 if the scenario has none); `orca.event` and `orca.command {id, result}` (the toast) drive it; `deck.device` says whether B reports a deck; `deck.restart` restarts B, `up:false` stops it and leaves its discovery file behind.
 - `expect.file {path, exists, contains?, notContains?}` checks a path under the worker's HOME; for a folder (a recording) `contains` / `notContains` look at the text of every file in it.
-- Each scenario states its revert check (the line of `main.mjs` whose removal must fail it).
+- Each scenario states its revert check (the line of plugin A, in `orca-plugin/src/`, whose removal must fail it).
 
 ## Plugin B (side `b`)
 `make replay-b` plays the `b` scenarios into the built `bin/plugin.js` (it builds first) through a fake Stream Deck host (`test/replay-b/host.ts`), once per host profile that can run on this OS (`profiles.ts`: the registration info `detectHost` reads plus how the host treats property inspectors). No Orca needed; CI runs it on Linux (opendeck-linux), a Windows runner is not wired yet. B reads the real `process.platform`, so profiles of other OSes are skipped and listed as skipped.
@@ -52,8 +52,8 @@ Every bug closes with a scenario that fails when its fix is reverted (the revert
 | a pushed status stays on a key after Orca dropped the agent row (tmux) | `b-stale-push` | never expire a pushed status (`bridged-adapter.ts`): key 1 stays completed instead of idle |
 | a turn that ends with a question reads done | `b-awaiting-reply` | `awaitingOf` never reports a question (`adapter-cli`): key 1 reads completed/done instead of awaiting reply/asks you |
 | Orca restart rotates terminal handles | `b-orca-restart`, `b-orca-restart-press` (a press in the same instant retries with the fresh handle; + `a-idle-out-reconnect`, `a-b-restart` for the reconnects) | focus with a generation-1 handle (`deck.ts`): the press never focuses the pane |
-| Lazy wake: the event that woke plugin A is kept | `a-lazy-wake` | `onAck` replay removed (`main.mjs`): no agentStatus after B returns |
-| Plugin B restarts, A reconnects | `a-b-restart` | no reconnect scheduled (`main.mjs`): no hello after B restarts |
+| Lazy wake: the event that woke plugin A is kept | `a-lazy-wake` | `onAck` replay removed (`src/main.mjs`): no agentStatus after B returns |
+| Plugin B restarts, A reconnects | `a-b-restart` | no reconnect scheduled (`src/bridge.mjs`): no hello after B restarts |
 | Status key says "2 hosts down" while the Setup list names none | `b-hosts-down` | drop the `hostsDown` fact in `doctorFacts` (`status.ts`): key 14 reads "hosts down" with 2 instead of "2 hosts down", and the list has no Remote hosts row |
 | Hold with Orca showing a paired server says "Remote pane: use the picker" | `b-hold-remote` | hint dropped (`deck.ts`): the key says "No pane selected in Orca" |
 | Mapping with a remote pane focused maps the first local pane | `b-hold-remote-same-ids`, `b-hold-remote-no-layout` (+ `b-hold-remote-focused` as the plain case) | pane lookup by tab and leaf ids alone (`deck.ts`, `registry.ts`): key 1 shows the local pane; `terminal show` asked for a remote worktree (`adapter-cli`): key 1 pins the local pane instead of saying "Remote pane: use the picker" |

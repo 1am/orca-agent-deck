@@ -1,8 +1,9 @@
 // Release helper. Single version source: root package.json (SemVer).
-//   release.ts version <x.y.z>   set version in package.json files, the Stream Deck manifest and orca-plugin/main.mjs
+//   release.ts version <x.y.z>   set version in package.json files, both manifests and plugin A (then rebuilds its bundle)
 //   release.ts notes             write CHANGELOG.md section + dist/RELEASE_NOTES.md from conventional commits
 //   release.ts checksums         write dist/SHA256SUMS for the plugins, the Orca zip and the diagnostics script
-//   release.ts validate [tag]    check both manifests agree with package.json (and the tag, in CI)
+//   release.ts validate [tag]    check both manifests and plugin A agree with package.json (and the tag, in CI), and
+//                                that orca-plugin/main.mjs is a fresh build of orca-plugin/src
 //   release.ts strip-debug       turn off the Node inspector in the Stream Deck manifest (make package, CI release)
 //   release.ts root-manifest     write orca-plugin.json at the repository root (keeps the repository-root copy in sync)
 import { execFileSync } from 'node:child_process';
@@ -20,6 +21,13 @@ const manifest = join(
 );
 const orcaManifest = join(root, 'orca-plugin/orca-plugin.json');
 const orcaMain = join(root, 'orca-plugin/main.mjs');
+/** Where plugin A's version is set; the bundle orca-plugin/main.mjs is built from it. */
+const orcaVersionFile = join(root, 'orca-plugin/src/version.mjs');
+const buildOrca = (...args: string[]): void =>
+  void execFileSync(process.execPath, [join(root, 'scripts/build-orca-plugin.mjs'), ...args], {
+    cwd: root,
+    stdio: 'inherit',
+  });
 const PLUGIN_VERSION_RE = /(export const PLUGIN_VERSION = ')[^']*(')/;
 const rootOrcaManifest = join(root, 'orca-plugin.json');
 const changelog = join(root, 'CHANGELOG.md');
@@ -44,11 +52,13 @@ function setVersion(version: string): void {
   if (!m) throw new Error(`not a SemVer version: ${version}`);
   for (const file of [rootPkg, sdPkg, orcaManifest])
     writeJson(file, { ...readJson(file), version });
-  // The version the Orca plugin reports to the Stream Deck plugin.
-  const main = readFileSync(orcaMain, 'utf8');
+  // The version the Orca plugin reports to the Stream Deck plugin, then the bundle that carries it.
+  const src = readFileSync(orcaVersionFile, 'utf8');
   // Compare on the pattern, not the result: re-setting the current version changes nothing.
-  if (!PLUGIN_VERSION_RE.test(main)) throw new Error(`PLUGIN_VERSION not found in ${orcaMain}`);
-  writeFileSync(orcaMain, main.replace(PLUGIN_VERSION_RE, `$1${version}$2`));
+  if (!PLUGIN_VERSION_RE.test(src))
+    throw new Error(`PLUGIN_VERSION not found in ${orcaVersionFile}`);
+  writeFileSync(orcaVersionFile, src.replace(PLUGIN_VERSION_RE, `$1${version}$2`));
+  buildOrca();
   // Stream Deck manifests need four numeric parts, so a prerelease suffix is dropped.
   writeJson(manifest, { ...readJson(manifest), Version: `${m[1]}.${m[2]}.${m[3]}.0` });
   console.log(`version set to ${version} (manifest ${m[1]}.${m[2]}.${m[3]}.0)`);
@@ -180,8 +190,17 @@ function validate(tag?: string): void {
   };
   if (orca.manifestVersion !== 2) problems.push('orca-plugin.json manifestVersion must be 2');
   if (orca.version !== version) problems.push(`orca-plugin.json version is not ${version}`);
-  if (!readFileSync(orcaMain, 'utf8').includes(`export const PLUGIN_VERSION = '${version}'`))
-    problems.push(`orca-plugin/main.mjs PLUGIN_VERSION is not ${version} (release.ts version)`);
+  if (!readFileSync(orcaVersionFile, 'utf8').includes(`export const PLUGIN_VERSION = '${version}'`))
+    problems.push(
+      `orca-plugin/src/version.mjs PLUGIN_VERSION is not ${version} (release.ts version)`,
+    );
+  if (!readFileSync(orcaMain, 'utf8').includes(`const PLUGIN_VERSION = '${version}'`))
+    problems.push(`orca-plugin/main.mjs PLUGIN_VERSION is not ${version} (pnpm orca:build)`);
+  try {
+    buildOrca('--check');
+  } catch {
+    problems.push('orca-plugin/main.mjs is not a fresh build of orca-plugin/src (pnpm orca:build)');
+  }
   // Orca reserves the orca- prefix for its own plugins.
   if (!orca.id || orca.id.startsWith('orca-'))
     problems.push(`orca-plugin.json id ${orca.id} is missing or starts with orca-`);
