@@ -111,6 +111,36 @@
       };
 
       // host > repo > branch > tab > pane as optgroups; the group label carries the path.
+      /**
+       * `s` cut from the middle with an ellipsis when it is wider (in ems) than `max`; both ends stay.
+       * The last segment (after the last ` > `: the branch name) is kept whole when it fits in the
+       * width, else its end; the start keeps what is left. 24 ems is where the 260 px inspector's
+       * list cut an 11 px label in headless Chrome (0.3.10: 41 characters of
+       * `local > orca-agent-deck > wip/…`, with no sign of a cut).
+       */
+      function middleCut(s, max) {
+        const chars = [...s];
+        const em = (c) => (c.charCodeAt(0) > 0x2e7f ? 1 : 0.6);
+        if (chars.reduce((w, c) => w + em(c), 0) <= max) return s;
+        const budget = max - 1; // the ellipsis
+        const width = (from, to) => chars.slice(from, to).reduce((w, c) => w + em(c), 0);
+        const HEAD_MIN = 6; // the host at the start is kept at least this wide (ems)
+        // The tail: the whole last segment if it fits, else as much of its end as does, leaving the
+        // head its minimum.
+        const last = chars.lastIndexOf('>') + 1;
+        const tailMax = budget - HEAD_MIN;
+        let tail = last > 0 && width(last, chars.length) <= tailMax ? chars.length - last : 0;
+        while (tail < chars.length - 1 && width(chars.length - tail - 1, chars.length) <= tailMax)
+          tail++;
+        // The head: what is left.
+        let head = 0;
+        while (
+          head + tail < chars.length - 1 &&
+          width(0, head + 1) <= budget - width(chars.length - tail, chars.length)
+        )
+          head++;
+        return chars.slice(0, head).join('') + '…' + chars.slice(chars.length - tail).join('');
+      }
       function render() {
         const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
         const sel = $('pane');
@@ -128,7 +158,7 @@
         }
         for (const [path, list] of groups) {
           const g = document.createElement('optgroup');
-          g.label = path || 'Other';
+          g.label = middleCut(path || 'Other', 24);
           for (const p of list) {
             const o = document.createElement('option');
             o.value = p.paneKey;

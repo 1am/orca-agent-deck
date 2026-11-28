@@ -155,4 +155,35 @@ describe('the Pane slot inspector', () => {
       expect(sent).toEqual([{ type: 'clear' }]);
     }
   });
+
+  /** The page's `middleCut`, run from its own source (not a copy). */
+  const middleCut = (() => {
+    const src = html.slice(html.indexOf('function middleCut'), html.indexOf('function render()'));
+    return new Function(`${src}\nreturn middleCut;`)() as (s: string, max: number) => string;
+  })();
+
+  it('a long group label is cut from the middle, so the end of the branch name stays readable (0.3.11; low-1)', () => {
+    // A native list cut the label at its right edge with no sign; the branch's end was lost.
+    const long = 'local > orca-agent-deck > wip/20261128-agent-deck-v034';
+    const cut = middleCut(long, 24);
+    expect(cut.length).toBeLessThan(long.length);
+    expect(cut).toContain('…');
+    // The end is kept whole, and the host at the start too.
+    expect(cut.endsWith('wip/20261128-agent-deck-v034')).toBe(true);
+    expect(cut.startsWith('local > ')).toBe(true);
+    // Never wider than the maximum (CJK is a full em, the rest .6).
+    const width = [...cut].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e7f ? 1 : 0.6), 0);
+    expect(width).toBeLessThanOrEqual(24);
+    // A label that fits is left alone.
+    expect(middleCut('local > tools > main', 24)).toBe('local > tools > main');
+    // A CJK branch: cut too, and both ends kept.
+    const cjk = middleCut('remote-host > repo > ブランチ名がとても長い場合の表示の確認用', 24);
+    expect(cjk).toContain('…');
+    expect(cjk.endsWith('の確認用')).toBe(true);
+    expect(cjk.startsWith('remote-hos')).toBe(true); // the host's start, 6 ems at the least
+  });
+
+  it('the list uses middleCut for its group labels', () => {
+    expect(html).toContain("g.label = middleCut(path || 'Other', 24);");
+  });
 });

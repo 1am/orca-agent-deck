@@ -11,7 +11,7 @@
       }
       body {
         margin: 0;
-        padding: 8px;
+        padding: 6px 8px;
         font:
           11px system-ui,
           sans-serif;
@@ -19,22 +19,25 @@
         background: #2d2d2d;
       }
       h1 {
-        margin: 0 0 6px;
+        margin: 0 0 2px;
         font-size: 12px;
       }
+      /* One line per check: mark, label, then the reason and the hint on the same line (0.3.11; the
+         list with a failed check was 308 px at 260 px wide, the page now stays within 200 px). */
       .check {
-        padding: 6px 0;
+        padding: 3px 0;
         border-top: 1px solid #444;
       }
       .head {
         display: flex;
+        align-items: center;
         gap: 6px;
         font-weight: 600;
       }
       .mark {
         flex: none;
         width: 12px;
-        height: 16px;
+        height: 14px;
         display: flex;
         align-items: center;
       }
@@ -56,38 +59,61 @@
       .fail .mark {
         color: #e05a50;
       }
-      .reason,
-      .hint {
-        margin: 2px 0 0 18px;
+      .label {
+        flex: none;
+        white-space: nowrap;
+      }
+      /* The reason and the hint: grey, wrapping to two short lines at the most; a longer one is cut
+         with an ellipsis (whole in the row's title). */
+      .why {
+        flex: 1;
+        min-width: 0;
+        font-weight: 400;
+        line-height: 1.3;
         color: #9a9a9a;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+      .fix {
+        flex: none;
+        margin: 0;
+        padding: 0 6px;
+        font: inherit;
+        color: #d8d8d8;
+        background: #3a3a3a;
+        border: 1px solid #555;
+        border-radius: 3px;
+        cursor: pointer;
       }
       #checks.busy {
         opacity: 0.5;
       }
       #stamp {
-        margin-top: 8px;
-        color: #9a9a9a;
-      }
-      .press {
         margin-top: 4px;
-        font-size: 10px;
-        line-height: 1.4;
         color: #9a9a9a;
       }
-      button:disabled {
-        opacity: 0.6;
-        cursor: default;
-      }
-      button {
-        margin-top: 10px;
+      #recheck {
+        margin-top: 6px;
         width: 100%;
         font: inherit;
         color: inherit;
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
-        padding: 5px;
+        padding: 3px;
         cursor: pointer;
+      }
+      #recheck:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .press {
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.4;
+        color: #9a9a9a;
       }
     </style>
   </head>
@@ -132,14 +158,20 @@
           };
           const head = add('head', '');
           add('mark', '', head).appendChild(markEl(c.result));
-          add('', c.label, head);
-          add('reason', c.reason);
-          if (c.result !== 'ok' && c.hint) add('hint', 'Fix: ' + c.hint);
+          add('label', c.label, head);
+          // The reason, and the hint after it, on the label's line; a long one is cut with an
+          // ellipsis and is whole in the row's title. One line per check, so the list with a failed
+          // check stays within the settings pane (0.3.11: it was 308 px at 260 px wide).
+          const why = [c.reason, c.result !== 'ok' && c.hint ? 'Fix: ' + c.hint : '']
+            .filter(Boolean)
+            .join(' · ');
+          if (why) add('why', why, head).title = why;
           if (c.result !== 'ok' && c.fix && c.fix.url) {
             const b = document.createElement('button');
+            b.className = 'fix';
             b.textContent = c.fix.label;
             b.onclick = () => send.openUrl(c.fix.url);
-            el.appendChild(b);
+            head.appendChild(b);
           }
           root.appendChild(el);
         }

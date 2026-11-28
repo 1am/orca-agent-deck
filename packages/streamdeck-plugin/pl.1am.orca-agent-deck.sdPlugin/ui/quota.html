@@ -11,7 +11,7 @@
       }
       body {
         margin: 0;
-        padding: 8px;
+        padding: 4px 8px 6px;
         font:
           11px system-ui,
           sans-serif;
@@ -19,36 +19,68 @@
         background: #2d2d2d;
       }
       h1 {
-        margin: 0 0 8px;
+        margin: 0 0 2px;
         font-size: 12px;
       }
+      /* Each setting on one line: the caption at the left, the control filling the rest (0.3.11: the
+         inspector was 436 px at 260 px wide for Claude, 321 px for Codex; the page now fits 200 px). */
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 3px;
+      }
+      .row:first-of-type {
+        margin-top: 0;
+      }
       label {
-        display: block;
-        margin: 8px 0 2px;
+        flex: none;
         color: #9a9a9a;
+        white-space: nowrap;
       }
       select,
       input {
-        width: 100%;
+        flex: 1;
+        min-width: 0;
         font: inherit;
         color: inherit;
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
-        padding: 4px;
+        padding: 2px 4px;
       }
+      /* The numbers: one line of three windows (label above value), then one footer line. */
       table {
         width: 100%;
-        margin-top: 8px;
+        margin-top: 6px;
         border-collapse: collapse;
+        line-height: 1.3;
       }
       td {
-        padding: 3px 0;
+        padding: 1px 0;
         border-top: 1px solid #444;
+        white-space: nowrap;
       }
       td:last-child {
         text-align: right;
         font-variant-numeric: tabular-nums;
+      }
+      #values {
+        font-size: 11px;
+      }
+      #values .win {
+        text-align: left;
+        width: 33%;
+      }
+      #values .win b {
+        display: block;
+        font-size: 10px;
+        font-weight: 400;
+        color: #9a9a9a;
+      }
+      #values .win span {
+        display: block;
+        font-size: 13px;
       }
       .warn {
         color: #ffd27a;
@@ -57,45 +89,59 @@
         color: #ff9e9e;
       }
       #stamp {
-        margin-top: 8px;
+        margin-top: 3px;
         color: #9a9a9a;
       }
       .press,
-      #hint {
-        margin-top: 6px;
+      details {
+        margin-top: 3px;
         font-size: 10px;
-        line-height: 1.4;
+        line-height: 1.3;
       }
       .press {
         color: #d8d8d8;
       }
-      #hint {
+      /* The long hint, folded: one line says what it is about; it opens on a click. */
+      details {
         color: #9a9a9a;
+      }
+      summary {
+        cursor: pointer;
       }
     </style>
   </head>
   <body>
-    <h1>AI の残り</h1>
-    <label for="provider">AI</label>
-    <select id="provider">
-      <option value="claude">Claude</option>
-      <option value="codex">Codex</option>
-      <option value="grok">Grok</option>
-    </select>
-    <div id="accountRow">
-      <label for="account">アカウント (追加した順)</label>
+    <!-- No heading (the inspector's own title says AI の残り), like pane.html and bot.html: the page
+         must fit a settings pane of 200 px (0.3.11). -->
+    <div class="row">
+      <label for="provider">AI</label>
+      <select id="provider">
+        <option value="claude">Claude</option>
+        <option value="codex">Codex</option>
+        <option value="grok">Grok</option>
+      </select>
+    </div>
+    <div class="row" id="accountRow">
+      <label for="account">アカウント</label>
       <select id="account"></select>
     </div>
-    <div id="nameRow">
-      <label for="name">キーに出す短い名前 (任意・6 字まで。メールアドレスは出せません)</label>
-      <input id="name" maxlength="6" placeholder="A1" />
+    <div class="row" id="nameRow">
+      <label for="name">短い名前</label>
+      <input
+        id="name"
+        maxlength="6"
+        placeholder="A1"
+        title="キーに出す短い名前 (任意・6 字まで。メールアドレスは出せません)"
+      />
     </div>
     <table id="values"></table>
     <div id="stamp" role="status"></div>
-    <div class="press">
-      キーを押すと数字を読み直します (OK の印)。アカウントの切り替えはしません (表示だけ)。
-    </div>
-    <div id="hint"></div>
+    <div class="press">押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。</div>
+    <!-- The hint, folded (a click opens it): what the key shows, and the shared two-minute read. -->
+    <details id="about">
+      <summary>キーに出るものと読み取りの間隔</summary>
+      <div id="hint"></div>
+    </details>
     <script src="pi.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
@@ -144,20 +190,26 @@
                 ['週', m.windows.W],
                 ['月', m.windows.M],
               ];
+        // The three windows on one line (label above value), the footer line below them (0.3.11: the
+        // numbers were three rows and made the inspector 436 px tall).
         $('values').innerHTML = '';
+        const line = document.createElement('tr');
         for (const [label, w] of rows) {
-          const tr = document.createElement('tr');
-          const td1 = document.createElement('td');
-          td1.textContent = label;
-          const td2 = document.createElement('td');
-          td2.textContent = pct(w);
-          td2.className = tone(w);
-          tr.appendChild(td1);
-          tr.appendChild(td2);
-          $('values').appendChild(tr);
+          const td = document.createElement('td');
+          td.className = 'win';
+          const b = document.createElement('b');
+          b.textContent = label;
+          const span = document.createElement('span');
+          span.textContent = pct(w);
+          span.className = tone(w);
+          td.appendChild(b);
+          td.appendChild(span);
+          line.appendChild(td);
         }
+        $('values').appendChild(line);
         const tr = document.createElement('tr');
         const td1 = document.createElement('td');
+        td1.colSpan = 2;
         td1.textContent = m.providerError
           ? '状態'
           : m.waiting
