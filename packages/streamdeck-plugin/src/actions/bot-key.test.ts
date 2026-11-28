@@ -17,7 +17,13 @@ const load = async () => await import('./bot.ts');
 const act = () => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the SDK hands the image back
   const setImage = vi.fn(async (_img: string) => {});
-  return { id: 'K1', isKey: () => true, setImage, setTitle: vi.fn(async () => {}) };
+  return {
+    id: 'K1',
+    isKey: () => true,
+    setImage,
+    setTitle: vi.fn(async () => {}),
+    showAlert: vi.fn(async () => {}),
+  };
 };
 /** An event for that key; `payload` holds `settings` (willAppear / didReceiveSettings) or a PI message. */
 const evt = (action: ReturnType<typeof act>, payload: unknown) => ({ action, payload }) as never;
@@ -141,5 +147,113 @@ describe('Bot key with a user picture', () => {
     expect(svg).toMatch(/<g opacity="\.55"><circle[^>]+\/><image /);
     expect(svg).toContain('data-state="missing"');
     expect(svg).toContain('?</text>');
+  });
+});
+
+describe('Bot key press (0.3.8: switch to the open Home Chat, else only raise Orca)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    ui.action = undefined;
+    ui.sendToPropertyInspector.mockClear();
+  });
+
+  const down = (action: ReturnType<typeof act>) => ({ action }) as never;
+
+  /** A key with a Bot picture on it, shown once; `show` answers `outcome`. */
+  const makeKey = async (
+    outcome: 'shown' | 'not-open' | 'no-chat' | 'failed' | 'throws' | 'none',
+  ) => {
+    const { BotKey } = await load();
+    const { KeyPictures } = await import('../key-picture.ts');
+    const read = vi.fn(async () => PICTURE);
+    const source = vi.fn(async () => ({
+      kind: 'ok' as const,
+      read: { bots: [], exact: true, at: 0 },
+    }));
+    let raisedFirst = false;
+    const raise = vi.fn(async () => {
+      raisedFirst = true;
+    });
+    let sawRaise: boolean | undefined;
+    const show =
+      outcome === 'none'
+        ? undefined
+        : vi.fn(async () => {
+            sawRaise = raisedFirst;
+            if (outcome === 'throws') throw new Error('boom');
+            return outcome;
+          });
+    const key = new BotKey(async () => ({}) as never, source, raise, new KeyPictures(read), show);
+    const k = act();
+    await key.onWillAppear(withSettings(k, { bot: 'cursorvers', image: '/good.png' }));
+    const own = lastSvg(k); // the key's image as shown before the press
+    k.setImage.mockClear();
+    return { key, k, raise, show, sawRaise: () => sawRaise, own };
+  };
+
+  it('an open Home Chat: reads the Bot by its exact name, activates, and raises Orca meanwhile', async () => {
+    const { key, k, raise, show, sawRaise } = await makeKey('shown');
+    await key.onKeyDown(down(k));
+    expect(show).toHaveBeenCalledWith('Cursorvers Bot');
+    expect(raise).toHaveBeenCalledTimes(1);
+    expect(sawRaise()).toBe(true); // Orca is not held back by the chat read
+    expect(k.setImage).not.toHaveBeenCalled(); // switched: the key looks as before
+    expect(k.showAlert).not.toHaveBeenCalled();
+  });
+
+  it('no open tab: nothing to activate, Orca is raised, and the key says so for a moment', async () => {
+    const { key, k, raise, show, own } = await makeKey('not-open');
+    await key.onKeyDown(down(k));
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(raise).toHaveBeenCalledTimes(1);
+    expect(lastSvg(k)).toContain('開いていません');
+    expect(lastSvg(k)).toContain(`href="${PICTURE}"`); // the key keeps its own image under the mark
+    // A periodic redraw inside the mark leaves it; the mark ends with the key's own image.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(k.setImage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(k.setImage).toHaveBeenCalledTimes(2);
+    expect(lastSvg(k)).toBe(own);
+  });
+
+  it('no chat session: the same mark, nothing to activate', async () => {
+    const { key, k, raise } = await makeKey('no-chat');
+    await key.onKeyDown(down(k));
+    expect(raise).toHaveBeenCalledTimes(1);
+    expect(lastSvg(k)).toContain('開いていません');
+  });
+
+  it.each(['failed', 'throws'] as const)(
+    'unreadable runtime or a failed activation (%s): only Orca is raised, no mark',
+    async (outcome) => {
+      const { key, k, raise } = await makeKey(outcome);
+      await key.onKeyDown(down(k));
+      expect(raise).toHaveBeenCalledTimes(1);
+      expect(k.setImage).not.toHaveBeenCalled();
+      expect(k.showAlert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('without a runtime route (no show): a press only raises Orca, as before', async () => {
+    const { key, k, raise } = await makeKey('none');
+    await key.onKeyDown(down(k));
+    expect(raise).toHaveBeenCalledTimes(1);
+    expect(k.setImage).not.toHaveBeenCalled();
+  });
+
+  it('the mark names the Bot and leaves the ring alone', async () => {
+    const { renderBotNotOpen } = await load();
+    const svg = renderBotNotOpen({
+      key: 'kyorin',
+      name: '杏林 救急',
+      color: '#c2306a',
+      state: 'needs',
+      needs: 3,
+      stale: false,
+    });
+    expect(svg).toContain('data-state="needs"');
+    expect(svg).toContain('開いていません</text></svg>');
+    expect(svg.match(/<svg /g)).toHaveLength(1);
   });
 });

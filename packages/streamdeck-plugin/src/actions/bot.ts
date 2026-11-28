@@ -8,6 +8,7 @@ import {
 import {
   BotCache,
   BOT_DEFINITIONS,
+  botDefinition,
   mergeBotReads,
   parseBotList,
   parseBotWorktrees,
@@ -17,6 +18,7 @@ import {
   type BotView,
   type DeckController,
 } from '@orca-agent-deck/core';
+import type { BotChatShow } from '@orca-agent-deck/adapter-runtime';
 import { InfoKey } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 import { type KeyPicture, KeyPictures, pictureSetting } from '../key-picture.ts';
@@ -63,15 +65,37 @@ export function botCache(source?: () => Promise<BotFetchOutcome>): BotCache {
   return (shared ??= new BotCache(source ?? (() => Promise.resolve({ kind: 'unreadable' }))));
 }
 
+/** What a press does about the Bot's Home Chat (`showBotChat`); absent: a press only raises Orca. */
+export type BotChatShower = (matchName: string) => Promise<BotChatShow>;
+
+/** How long a key says its Bot's chat is not open (`NOT_OPEN_MS`, Stream Deck shows the image). */
+export const NOT_OPEN_MS = 1500;
+
 /**
- * One Bot key. A press only brings Orca forward: it opens no chat. Orca's own path to a Bot's Home
+ * The key's own image with「開いていません」over its middle, for a press that found no open chat.
+ */
+export function renderBotNotOpen(view: BotView, picture: KeyPicture = null): string {
+  const svg = renderBotKey(view, { size: 144, picture });
+  return svg.replace(
+    '</svg>',
+    '<rect x="10" y="52" width="124" height="34" rx="9" fill="#1c1b22" opacity=".94"/>' +
+      '<text x="72" y="75" font-size="16" fill="#ffffff" text-anchor="middle">開いていません</text></svg>',
+  );
+}
+
+/**
+ * One Bot key. A press switches Orca to the Bot's Home Chat when that chat's tab is already open,
+ * and brings Orca forward. It opens no chat and sends nothing: Orca's own path to a Bot's Home
  * Chat is the runtime method `bots.chat.open` (fe6bd53a `src/main/runtime/rpc/methods/bots-kickoff.ts`),
  * and that is not a view: under the Chat's lock it creates the Home Chat when the bot has none that
  * runs its agent (`bot-chat-session.ts` `open` -> `replace`: closes the old chat, creates one, moves
  * queued mail, drops unread mail), renames replaced Home Chats (`releaseReplacedHomes`), and may
  * *send* the bot its first kickoff again when the first one ended silent (`retryBotKickoff`, while the
  * bot is still `firstRun`). The other show-a-chat method, `agentSession.reveal`, marks the thread
- * seen. Neither is "no send, no state change", so the key does not call either.
+ * seen, and the `orca://bot` link is `bots.chat.open`. So the key calls none of them: it reads the
+ * Bot and its tabs (`bots.list`, `session.tabs.list`) and, only for a tab that is open, selects it
+ * (`session.tabs.activate`, navigation `host`). No open tab, no chat session, an unreadable runtime
+ * or a failed activation: Orca is only brought forward, as before.
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.bot' })
 export class BotKey extends InfoKey<BotView> {
@@ -80,17 +104,20 @@ export class BotKey extends InfoKey<BotView> {
   private readonly pictures = new Map<string, KeyPicture>();
   private readonly raiseWindow: (() => Promise<unknown>) | undefined;
   private readonly images: KeyPictures;
+  private readonly show: BotChatShower | undefined;
 
   constructor(
     create: () => Promise<DeckController>,
     source?: () => Promise<BotFetchOutcome>,
     raiseWindow?: () => Promise<unknown>,
     images = new KeyPictures(),
+    show?: BotChatShower,
   ) {
     super(create);
     botCache(source);
     this.raiseWindow = raiseWindow;
     this.images = images;
+    this.show = show;
   }
 
   setting(id: string): { bot: BotKeyId; image: string } {
@@ -176,9 +203,30 @@ export class BotKey extends InfoKey<BotView> {
     });
   }
 
-  protected async press(): Promise<'ok' | 'failed'> {
+  protected async press(_c: DeckController, id: string): Promise<'ok' | 'failed'> {
+    const bot = this.setting(id).bot;
     await botCache().refresh(true);
-    await this.raiseWindow?.();
+    // Orca comes forward whatever the chat: the two do not depend on each other, so both start now.
+    const raised = this.raiseWindow?.();
+    const outcome = await this.showChat(bot);
+    await raised;
+    // Said only for what the runtime stated (no chat session, no open tab); an unreadable runtime
+    // or a failed activation says nothing and the key looks as before.
+    if (outcome === 'not-open' || outcome === 'no-chat')
+      await this.flash(
+        id,
+        renderBotNotOpen(this.view(id), this.pictures.get(id) ?? null),
+        NOT_OPEN_MS,
+      );
     return 'ok';
+  }
+
+  private async showChat(bot: BotKeyId): Promise<BotChatShow | undefined> {
+    if (!this.show) return undefined;
+    try {
+      return await this.show(botDefinition(bot).matchName);
+    } catch {
+      return 'failed';
+    }
   }
 }

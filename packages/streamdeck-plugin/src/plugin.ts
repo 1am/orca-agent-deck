@@ -6,6 +6,7 @@ import {
   RuntimeClient,
   RuntimeUnavailableError,
   createRuntimeAdapter,
+  showBotChat,
   makeRuntimeExec,
   openPluginPanel,
 } from '@orca-agent-deck/adapter-runtime';
@@ -244,8 +245,11 @@ const attentionKey = new AttentionKey(controller);
 // CLI), one exec route for all of them.
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
 const quotaKey = new QuotaKey(controller, accountListSource(execRoute));
-// A Bot key press only raises Orca (see actions/bot.ts for why it opens no chat).
-const botKey = new BotKey(controller, botReadSource(execRoute), raise);
+// A Bot key press switches to the Bot's Home Chat when its tab is already open, and raises Orca
+// (see actions/bot.ts for why it opens no chat).
+const botKey = new BotKey(controller, botReadSource(execRoute), raise, undefined, (matchName) =>
+  showBotChat(runtime, matchName),
+);
 paneSlot.setInfoKeys([
   { kind: 'status', source: statusKey },
   { kind: 'attention', source: attentionKey },
