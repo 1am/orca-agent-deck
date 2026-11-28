@@ -120,7 +120,7 @@ describe('the Pane slot inspector', () => {
   });
 
   it('says what a press does, in one line below the list (0.3.10)', () => {
-    const press = /<div class="press">([^<]*)<\/div>/.exec(html)![1]!;
+    const press = /<div class="press">([^<]*)<\/div>/.exec(html)![1]!.replace(/\s+/g, ' ');
     expect(press).toContain('押すと Orca を前に出し');
     expect(press).toContain('長押しは Orca の panel');
     expect(press).toContain('空きのキーは × だけ');
