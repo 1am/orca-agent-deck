@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.12] - unreleased
+
+The non-author review of 0.3.11 (`verify-bk`) found that one press still had no visible answer, two log paths could carry a whole id, and the Pane list label was still cut in the real list. All four findings (高 1・中 1・低 2) are fixed here; nothing else changed.
+
+### Fixed
+
+- **AI の残り (Claude・Codex・Grok): a press inside the two-minute interval is seen (高-1).** 0.3.11 answered such a press `kept` and showed nothing: neither the OK mark nor the alert is true when nothing new was read, and no third mark existed. The key now shows, for 1.3 s, its own image with an opaque band over the rows between the number and the date line:「前の値」and how long a new read waits (`あと45秒`・`あと2分`, else `2 分待ち` when the wait is not known). Neutral on purpose: it claims neither success nor failure. The log line is unchanged (`press Quota key=…… -> kept 3ms`), the read is still bounded by the shared interval, and the band's lines are kept inside the key whatever the font (shrunk, else ellipsized). `QuotaCache.nextReadInMs` tells the wait.
+- **No log carries a whole id when Orca's reply is malformed (中-1; two paths that were there since 0.3.6).** A terminal, worktree or agent entry that does not parse is still dropped and reported (`orca terminal list: skipped terminals[1] (term_0): leafId invalid_type`), but the id in that line is cut to its first 6 characters like every other id in the plugin log (it was the whole handle / worktreeId / paneKey). The Property Inspector's browser console no longer prints a dropped frame's content (whole action contexts, a payload's text): it says what kind of frame, why it was dropped and how long it is (`pi: dropped frame (context for another action (2 known here), 91 chars)`), and a reply that failed to render logs the error's name, not its stack (a JSON parser's message quotes the frame). The inspector's hint line still shows the message to the user, except for a frame that is not JSON.
+- **Pane inspector: a long host > repo > branch label is cut to the room the real list has, measured by the browser (低-1).** 0.3.11 cut it to 24 ems by an estimate; the real list (headless Chrome, 260 px pane) draws a group label in bold and still lost the last character (243 px in 235 px). The page now measures each text with a canvas in the list's own font, bold, and cuts to the list's inner width less 14 px (228 px at 260 px). The branch name is kept whole when it fits with the host beside it (the host keeps 6 ems when it can, else 2 characters: `local …wip/20261128-agent-deck-v034`); a branch that fits neither way is cut from its start with the host's 6 ems beside it. The cut is now checked in the drawn list, not only against the same estimate: `scripts/pi-label-fit.mjs` renders the page in headless Chrome and the integration test runs it (skipped where Chrome is not installed).
+- **`info-key.test.ts`: the `PressResult` type and its count include `kept` (低-2).** The test typed a result as `ok | failed | nothing` and counted three while the implementation answered `kept` too. The type is read from the implementation now, so it cannot fall behind again.
+
+### Not checked on the device
+
+The kept mark, the log lines and the label cut are from the code, unit tests and headless Chrome; nothing was tried on a Stream Deck, and no Orca was called (the tests run on fakes). The band's look on the device's font (the headless render uses Arial) and Stream Deck's own list font for the label cut were not seen.
+
 ## [0.3.11] - 2026-11-29
 
 The non-author review of 0.3.10 (`verify-bi`) found two holes in「押せば成功・失敗が見え、記録が残る」and the inspector height rule still broken for two inspectors. All four are fixed here; nothing else about what a press does changed.
