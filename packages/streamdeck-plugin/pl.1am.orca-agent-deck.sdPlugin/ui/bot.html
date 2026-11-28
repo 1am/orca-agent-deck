@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Orca Bot</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px;
+        font:
+          11px system-ui,
+          sans-serif;
+        color: #d8d8d8;
+        background: #2d2d2d;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 12px;
+      }
+      label {
+        display: block;
+        margin: 8px 0 2px;
+        color: #9a9a9a;
+      }
+      select {
+        width: 100%;
+        font: inherit;
+        color: inherit;
+        background: #3a3a3a;
+        border: 1px solid #555;
+        border-radius: 3px;
+        padding: 4px;
+      }
+      #stamp,
+      #hint {
+        margin-top: 8px;
+        color: #9a9a9a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Orca Bot</h1>
+    <label for="bot">Bot</label>
+    <select id="bot">
+      <option value="orca">Orca Bots</option>
+      <option value="cursorvers">Cursorvers</option>
+      <option value="kyorin">杏林 救急</option>
+    </select>
+    <div id="stamp" role="status"></div>
+    <div id="hint">
+      キーを押すと Orca を前に出すだけです (Bot の chat は開きません。Orca の chat
+      を開く命令は、Home の chat を作り直したり最初のあいさつを送り直したりすることがあるため、
+      キーからは呼びません)。Needs you の件数は runtime から読めたときだけ出します。Bot
+      の名前が変わったときは「見つからない」と出ます。
+    </div>
+    <script src="pi.js"></script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let settings = { bot: 'orca' };
+      const send = connectPi('bot', (m) => {
+        settings = { bot: m.bot || 'orca' };
+        $('bot').value = settings.bot;
+        $('stamp').textContent =
+          '状態 ' +
+          m.state +
+          (typeof m.needs === 'number' ? ' · Needs you ' + m.needs : '') +
+          (m.stale ? ' · 前の値' : '');
+      });
+      $('bot').onchange = () => {
+        settings.bot = $('bot').value;
+        send.setSettings(settings);
+        send({ type: 'configure', settings });
+      };
+    </script>
+  </body>
+</html>

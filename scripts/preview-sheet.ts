@@ -1,6 +1,7 @@
 /**
  * Preview sheet of every key kind: 31 keys in the order of the design sheet's README
- * (8 rows x 4 columns, 150 px pitch on a #111 ground), as one SVG on stdout.
+ * (8 rows x 4 columns, 150 px pitch on a #111 ground), then a row with the three Bot keys in
+ * their states, as one SVG on stdout.
  *
  *   node --experimental-strip-types scripts/preview-sheet.ts > sheet.svg
  *   rsvg-convert sheet.svg -o sheet-1x.png && rsvg-convert -z 3 sheet.svg -o sheet-3x.png
@@ -19,6 +20,8 @@ import {
   type KeyModel,
 } from '../packages/core/src/render.ts';
 import type { QuotaView } from '../packages/core/src/quota.ts';
+import { BOT_DEFINITIONS, type BotVisualState } from '../packages/core/src/bots.ts';
+import { renderBotKey } from '../packages/core/src/bot-render.ts';
 
 const pane = (state: KeyModel['state'], label: string, extra: Partial<KeyModel> = {}): string =>
   renderKey({ state, label, line2: '', ...extra });
@@ -128,6 +131,22 @@ const keys: string[] = [
     footer: { kind: 'reset', text: 'あと2日', letter: '5時間' },
   }),
   quota({ index: 3, name: 'renotaa', active: false }),
+  // The three Bot keys (page 2, top row): working, needs (with a count) and idle. A separate
+  // sheet (impl-preview-036/bot-states) shows every state of each.
+  ...[
+    ['orca', 'working'],
+    ['cursorvers', 'needs'],
+    ['kyorin', 'idle'],
+  ].map(([key, state]) =>
+    renderBotKey({
+      key: key as (typeof BOT_DEFINITIONS)[number]['key'],
+      name: BOT_DEFINITIONS.find((b) => b.key === key)!.displayName,
+      color: BOT_DEFINITIONS.find((b) => b.key === key)!.color,
+      state: state as BotVisualState,
+      needs: state === 'needs' ? 3 : null,
+      stale: false,
+    }),
+  ),
 ];
 
 const COLS = 4;

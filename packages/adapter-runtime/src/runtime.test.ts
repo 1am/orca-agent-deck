@@ -387,6 +387,36 @@ describe('runtime exec mapped onto CliAdapter', () => {
     server = await listen(sockPath);
   });
 
+  it('routes the read-only Bot list pseudo-command to bots.list over the socket', async () => {
+    const base = handler;
+    handler = (m, p) =>
+      m === 'bots.list'
+        ? {
+            bots: [
+              { id: 'id-orca', name: 'Orca Bots', paused: false },
+              { id: 'id-kyorin', name: '杏林 救急救命学科 Bot', paused: true },
+            ],
+            needsYou: { 'id-kyorin': 2 },
+          }
+        : base(m, p);
+    const out = await mk()(['bot', 'list', '--json']);
+    const parsed = JSON.parse(out) as {
+      ok: boolean;
+      result: { bots: unknown[]; needsYou: Record<string, number> };
+    };
+    expect(parsed.ok).toBe(true);
+    expect(parsed.result.bots).toHaveLength(2);
+    expect(parsed.result.needsYou).toEqual({ 'id-kyorin': 2 });
+    expect(requests.at(-1)).toMatchObject({ method: 'bots.list' });
+    expect(cliCalls).toEqual([]);
+  });
+
+  it('lets an Orca without bots.list fall through to the CLI-shaped command', async () => {
+    const out = await mk()(['bot', 'list', '--json']);
+    expect(JSON.parse(out)).toMatchObject({ ok: true });
+    expect(cliCalls).toEqual([['bot', 'list', '--json']]);
+  });
+
   it('builds a full snapshot with zero CLI spawns', async () => {
     const a = new CliAdapter(mk());
     const snap = await a.snapshot();

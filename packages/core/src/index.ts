@@ -21,3 +21,5 @@ export * from './awaiting.ts';
 export * from './shell-activity.ts';
 export * from './autofill.ts';
 export * from './pairing.ts';
+export * from './bots.ts';
+export * from './bot-render.ts';

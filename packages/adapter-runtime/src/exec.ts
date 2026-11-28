@@ -137,6 +137,17 @@ export function makeRuntimeExec(opts: RuntimeExecOptions): Exec {
         return null;
       }
     }
+    if (a === 'bot' && b === 'list') {
+      // The Bot keys' read-only list: Orca's `bots.list` carries the stable id, `paused` and the sparse
+      // Needs-you counts (the CLI `bot list` has no counts). An Orca without the method falls through
+      // to the CLI-shaped command, which answers the Bot names only.
+      try {
+        return envelope(await c.call('bots.list'));
+      } catch (e) {
+        if (!(e instanceof RuntimeError)) throw e;
+        return null;
+      }
+    }
     if (a === 'host' && b === 'list') {
       const { targets } = await c.call<{
         targets: Array<{ id: string; label: string; connected: boolean }>;
