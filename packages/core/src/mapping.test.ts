@@ -11,7 +11,7 @@ it('indexes one pane on several slots', () => {
   s.set('s2', slot('a:b'));
   s.set('s3', slot('c:d'));
   expect(s.slotsFor('a:b').sort()).toEqual(['s1', 's2']);
-  s.remove('s1');
+  s.clearPane('s1');
   expect(s.slotsFor('a:b')).toEqual(['s2']);
 });
 

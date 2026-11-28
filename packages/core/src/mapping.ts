@@ -208,12 +208,6 @@ export class MappingStore {
     return orphans.length === 1;
   }
 
-  remove(slot: string): void {
-    delete this.slots[slot];
-    this.persist();
-  }
-
-  /** paneKey -> slot contexts (a pane may be shown on several slots). */
   /** Slots showing `paneKey`; with `hostId` only that host's pane (tab and leaf ids repeat across hosts). */
   slotsFor(paneKey: string, hostId?: string | null): string[] {
     return Object.entries(this.slots)
