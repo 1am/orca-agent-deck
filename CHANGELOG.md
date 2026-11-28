@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.6] - unreleased
+
+Orca Bot keys, auto-fill back on, and two fixes: every pane Orca lists reaches the deck again, and the Pane inspector fits a short settings pane.
+
+### Added
+
+- **New action「Orca Bot」(`pl.1am.orca-agent-deck.bot`):** one key per Bot, picked in the inspector from the three Bots (Orca Bots, Cursorvers, 杏林 救急救命学科). The ring shows what the Bot does: blue while an agent of the Bot works, orange when something needs you (with the count when Orca's runtime reports one), grey when idle, and a「?」when no Bot of that name exists any more (a renamed Bot is shown as missing, never as another Bot). A press only brings Orca forward. It opens no chat: Orca's own way to open a Bot's Home (`bots.chat.open`) may create the Home Chat and may send the Bot its first kickoff again, so the key does not call it. Needs-you counts come from Orca's runtime socket only; over the CLI a needs state has no number.
+- **Auto-fill is back on** (off since 0.1.0): a Pane key that is neither pinned nor fixed empty shows the next agent pane that is on no other key. Pinned keys and panes you took off a key are never touched. The 0.1.0 note ("did not fill keys on a second machine") was a profile that already had every agent pane on a key: nothing free was left to fill, which is still true for such a profile and is not a fault.
+- **Page 2 layout (plan A):** the top row's three keys are the Bot keys and the other five Pane keys fill automatically. See REPORT.md for the Stream Deck app steps; the profile is not rewritten by the plugin.
+
+### Changed
+
+- **Pane inspector:** the list shows five rows instead of ten and sits below the search field and the two buttons, so the whole inspector is visible in a Stream Deck + settings pane of about 200 px. Both buttons are always there:「空にする (固定)」empties the key and keeps it empty,「自動に戻す」hands it back to auto-fill. With auto-fill off the latter is disabled and the hint says why.
+- **Codex and Grok quota settings:** a Codex or Grok key now stores the AI only (`{provider}`), no Claude account number, account id or name. An existing such profile keeps whatever it holds; the key ignores those fields and nothing is rewritten until the inspector configures the key (which then trims them). The 0.3.4 number-only *Claude* key is still migrated once on `willAppear`, as before.
+- **exitCause:** Orca 1.4.279 lists why a pane's process ended as an object (`{kind: exited, exitCode}`), which 0.3.5 rejected, so those terminals were dropped from the pane list (`exitCause invalid_type`, 3 of 14 on the user's machine). The object is now read onto the three values the deck knows: a non-zero exit is an error, a zero exit clean, a signal a crash, and `operator_close` / `unknown` nothing. No listed terminal is dropped for its exit cause any more.
+
+### Fixed
+
+- **Pane list shorter than Orca's:** the fix above restores the panes that ended with `operator_close` to the inspector's list.
+- **A key that lost its pane to a pin kept its position:** when a pin moved a pane off another key, that key was removed from the settings together with its saved position, so after a refill (now that auto-fill is on) and a restart the key at that position inherited nothing and could show another pane. Such a key now stays as an empty automatic key with its position.
+
 ## [0.3.5] - 2026-11-28
 
 Codex and Grok usage keys, and Japanese zero-state copy on the Status and Attention keys.

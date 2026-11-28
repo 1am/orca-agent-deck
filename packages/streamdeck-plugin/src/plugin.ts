@@ -17,6 +17,7 @@ import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
 import { QuotaKey, accountListSource } from './actions/quota.ts';
+import { BotKey, botReadSource } from './actions/bot.ts';
 import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
@@ -78,8 +79,10 @@ async function createController(): Promise<DeckController> {
     new BridgedAdapter(orca, statusFeed),
     store,
     raise,
-    // Off for 0.1.0: it did not fill keys on a second machine. Keys show pinned panes only.
-    { autofill: false },
+    // Back on in 0.3.6 (off since 0.1.0: "it did not fill keys on a second machine"). It only fills a
+    // key that has no pane and is not fixed empty; see deck.test.ts "auto-fill". The 0.1.0 machine
+    // saw empty keys because no agent pane was free (all were on keys of the profile already).
+    { autofill: true },
   );
   deck.diag = (m) => streamDeck.logger.info(m);
   // Answers to the Orca panel's key clicks (`assignKey`, `unmapKey`) go back over the bridge.
@@ -236,12 +239,12 @@ bridgeServer.on('message', (m) => {
 statusFeed.onChange(() => void paneSlot.nudge().catch(logFailure('key refresh')));
 const statusKey = new StatusKey(controller);
 const attentionKey = new AttentionKey(controller);
-// The Claude quota keys read `orca account list --json` through the same route as the panes
-// (runtime socket, else the CLI), one read for all of them.
-const quotaKey = new QuotaKey(
-  controller,
-  accountListSource(makeRuntimeExec({ client: runtime, fallback: makeExec() })),
-);
+// The quota keys and the Bot keys read through the same route as the panes (runtime socket, else the
+// CLI), one exec route for all of them.
+const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
+const quotaKey = new QuotaKey(controller, accountListSource(execRoute));
+// A Bot key press only raises Orca (see actions/bot.ts for why it opens no chat).
+const botKey = new BotKey(controller, botReadSource(execRoute), raise);
 paneSlot.setInfoKeys([
   { kind: 'status', source: statusKey },
   { kind: 'attention', source: attentionKey },
@@ -249,6 +252,7 @@ paneSlot.setInfoKeys([
 streamDeck.actions.registerAction(statusKey);
 streamDeck.actions.registerAction(attentionKey);
 streamDeck.actions.registerAction(quotaKey);
+streamDeck.actions.registerAction(botKey);
 await streamDeck.connect();
 const host = currentHost();
 streamDeck.logger.info(
