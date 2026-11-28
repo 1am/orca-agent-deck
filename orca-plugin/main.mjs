@@ -45,7 +45,7 @@ async function isPrivateFile(path) {
 }
 
 // Set by `scripts/release.ts version`, which rebuilds the bundle.
-const PLUGIN_VERSION = '0.3.2';
+const PLUGIN_VERSION = '0.4.0';
 
 // Shared with plugin A (orca-plugin/src), which bundles it: no zod, no ws, only node built-ins. The framing of the
 // messages is in wire.ts.
