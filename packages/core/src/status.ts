@@ -14,8 +14,8 @@ export type DeckState =
 
 export type AgentRawState = 'working' | 'waiting' | 'blocked' | 'done' | 'idle';
 
+/** A pane on a key, as the deck sees it (a key without a pane is `unmapped` before anything is derived). */
 export interface PaneObservation {
-  mapped: boolean;
   orcaRunning: boolean;
   /** Pane present in the latest terminal list. */
   found: boolean;
@@ -55,7 +55,6 @@ export interface DerivedState {
  */
 export function deriveDeckState(obs: PaneObservation, lastKnown?: DeckState): DerivedState {
   const fresh = (state: DeckState) => ({ state, stale: false });
-  if (!obs.mapped) return fresh('unmapped');
   if (!obs.orcaRunning) return fresh('offline');
   if (obs.hostDown) {
     return { state: 'unreachable', stale: true, lastKnown };

@@ -561,7 +561,6 @@ export class DeckController {
   ): PaneObservation {
     const status = this.statusByKey.get(paneKey);
     return {
-      mapped: true,
       orcaRunning: this.orcaRunning,
       found: !!pane,
       connected: pane?.connected ?? false,
