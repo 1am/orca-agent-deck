@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.8] - 2026-11-28
+
+### Added
+
+- **Bot keys: a press switches Orca to the Bot's Home Chat when that chat's tab is already open.** The key reads the Bot and its tabs over the runtime socket and selects the tab of the Bot's chat (`session.tabs.activate`, Orca's own window only). That changes which tab is looked at and nothing else: nothing is sent to the Bot, no chat is created or replaced, no thread is marked seen, and `bots.chat.open`, `agentSession.reveal` and the `orca://bot` link are never called. When the chat's tab is not open, the Bot has no chat, the runtime cannot be read or the switch fails, Orca is only brought forward as before; for「not open」the key says「開いていません」for a moment and then shows its own image again. Orca comes forward either way. The Pane keys are unchanged: they already switch to their pane's tab (and bring Orca forward), so they are the way back from a Bot's chat. The two quota key tests that compared a fixed time with the real clock now run on a fake clock set to that time.
+
 ## [0.3.7] - 2026-11-28
 
 ### Added
