@@ -21,6 +21,11 @@ export type QuotaProvider = 'claude' | 'codex' | 'grok';
 export type QuotaProviderKey = Exclude<QuotaProvider, 'claude'>;
 /** What kind of failure the provider reported, without keeping its message. */
 export type QuotaProviderError = 'signin' | 'other';
+/** What kind of Claude usage read failure Orca reported, without keeping its message. */
+export type QuotaAccountError = 'rateLimited' | 'other';
+
+/** An ok usage record older than this is shown as old rather than fresh. */
+export const QUOTA_VALUE_STALE_MS = 15 * 60_000;
 
 export const QUOTA_PROVIDER_LABEL: Record<QuotaProvider, string> = {
   claude: 'Claude',
@@ -48,6 +53,8 @@ export interface QuotaAccount {
   /** Orca's read of this account: 'ok', or 'error' (waiting: rate limited, retried at `retryAt`). */
   status: 'ok' | 'error' | 'missing';
   retryAt: number | null;
+  /** Error kind only; Orca's error message itself is dropped. */
+  errorKind?: QuotaAccountError | null;
   session: QuotaWindow | null;
   weekly: QuotaWindow | null;
   fable: QuotaWindow | null;
@@ -102,6 +109,8 @@ export interface QuotaView {
   waiting: boolean;
   /** The date line: the next reset of the shown window, the clock of the last good read (stale), the retry clock (waiting), or nothing. */
   footer: { kind: 'reset' | 'last' | 'retry' | 'none'; text: string; letter?: string };
+  /** Error kind of the current account read, when it is an error. */
+  errorKind?: QuotaAccountError | null;
   expression: ClaudeExpression;
 }
 
@@ -146,14 +155,25 @@ function window(w: unknown): QuotaWindow | null {
   };
 }
 
+/** Classify a Claude usage failure without keeping Orca's error text. */
+function accountErrorKind(error: unknown, meta: Record<string, unknown>): QuotaAccountError {
+  const kind = typeof meta['failureKind'] === 'string' ? meta['failureKind'] : '';
+  const text = `${kind} ${typeof error === 'string' ? error : ''}`;
+  return /rate[-_ ]?limit|429/i.test(text) ? 'rateLimited' : 'other';
+}
+
 /** Orca's quota record of one account (the active one, or an entry of `inactiveClaudeAccounts`). */
 function account(
   r: unknown,
-): Pick<QuotaAccount, 'status' | 'retryAt' | 'session' | 'weekly' | 'fable' | 'updatedAt'> {
+): Pick<
+  QuotaAccount,
+  'status' | 'retryAt' | 'errorKind' | 'session' | 'weekly' | 'fable' | 'updatedAt'
+> {
   if (!r || typeof r !== 'object')
     return {
       status: 'missing',
       retryAt: null,
+      errorKind: null,
       session: null,
       weekly: null,
       fable: null,
@@ -164,10 +184,11 @@ function account(
   return {
     status: o['status'] === 'error' ? 'error' : o['status'] === 'ok' ? 'ok' : 'missing',
     retryAt: num(meta['retryAtMs']),
-    // Only a record that read ok carries values; an error or a missing record carries none.
-    session: o['status'] === 'ok' ? window(o['session']) : null,
-    weekly: o['status'] === 'ok' ? window(o['weekly']) : null,
-    fable: o['status'] === 'ok' ? window(o['fableWeekly']) : null,
+    errorKind: o['status'] === 'error' ? accountErrorKind(o['error'], meta) : null,
+    // Error records carry the last windows Orca knows; show them as old values rather than nothing.
+    session: window(o['session']),
+    weekly: window(o['weekly']),
+    fable: window(o['fableWeekly']),
     updatedAt: num(o['updatedAt']),
   };
 }
@@ -428,20 +449,31 @@ export function quotaView(
       expression: 'sleepy',
     };
   }
-  // Values: the fresh account when it read ok, else the last good ones (stale).
+  // Values: the fresh account when it read ok. An error record can carry Orca's last windows;
+  // otherwise fall back to this plugin's last good read. Either way old values are dimmed/marked.
   const freshOk = fresh !== null && fresh.status === 'ok';
-  const a = freshOk ? fresh : last;
+  const freshHasValues =
+    fresh !== null && [fresh.session, fresh.weekly, fresh.fable].some((w) => w !== null);
+  const a = freshOk ? fresh : freshHasValues ? fresh : last;
   const identity = fresh ?? last;
-  const stale = !freshOk && a !== null && a !== fresh;
   const waiting = fresh !== null && fresh.status === 'error';
-  // The key shows all three windows; its tone follows the smallest remaining share.
+  const okButOld =
+    freshOk && fresh?.updatedAt != null && now - fresh.updatedAt > QUOTA_VALUE_STALE_MS;
+  const stale = okButOld || (!freshOk && a !== null);
+  // The key shows all three windows; its tone follows the weekly total.
   const ws = a ? [a.session, a.weekly, a.fable] : [null, null, null];
   const known = ws.some((w) => w !== null);
   const level = stale || !a?.weekly ? 'unknown' : quotaLevel(a.weekly.remaining);
   const reset = a ? weeklyReset(a, now) : null;
-  const footer =
-    waiting && fresh?.retryAt
-      ? { kind: 'retry' as const, text: formatReset(fresh.retryAt, now) ?? '' }
+  const errorTime = fresh?.updatedAt ?? fresh?.retryAt ?? o.fresh?.at ?? null;
+  const errorClock = formatReset(errorTime, now);
+  const footer = waiting
+    ? {
+        kind: 'retry' as const,
+        text: `${fresh?.errorKind === 'rateLimited' ? '待機' : '失敗'} ${errorClock ?? ''}`.trim(),
+      }
+    : okButOld && errorClock
+      ? { kind: 'last' as const, text: `旧値 ${errorClock}` }
       : stale && o.last
         ? { kind: 'last' as const, text: formatReset(o.last.at, now) ?? '' }
         : reset
@@ -462,6 +494,7 @@ export function quotaView(
       configured !== '' && identity?.defaultName != null && configured !== identity.defaultName,
     stale,
     waiting,
+    errorKind: waiting ? (fresh?.errorKind ?? 'other') : null,
     footer,
     expression: quotaExpression({ waiting, level, known: known && !stale }),
   };

@@ -876,10 +876,16 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       : staleFooter
         ? clockGlyph(footerInk, 18)
         : '';
+  const footerInkWidth = footerText ? textWidth(footerText, MIN_AUX_PX) * TEXT_INK_SCALE : 0;
+  // Long reason+time footers use the whole key width instead of the clock glyph's indent.
+  const footerHasGlyph = glyph !== '' && 35 + footerInkWidth <= 136;
   const footer =
-    (glyph ? `<g transform="translate(${MX} 115)">${glyph}</g>` : '') +
+    (footerHasGlyph ? `<g transform="translate(${MX} 115)">${glyph}</g>` : '') +
     (footerText
-      ? text(glyph ? 35 : MX, 134, MIN_AUX_PX, footerText, { ink: footerInk, weight: 600 })
+      ? text(footerHasGlyph ? 35 : MX, 134, MIN_AUX_PX, footerText, {
+          ink: footerInk,
+          weight: 600,
+        })
       : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +

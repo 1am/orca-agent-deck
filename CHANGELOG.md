@@ -12,6 +12,7 @@ Codex and Grok usage keys, and Japanese zero-state copy on the Status and Attent
 - **Stable Claude account keys:** number-only 0.3.4 keys are migrated once to the matching account id (a unique exact short-name match first, then the old number in Orca's current order). Keys whose id disappears show a missing-account warning instead of falling onto another account, and the property inspector lists accounts in creation order by their local-part names.
 - **Grok sign-in expiry:** a current Grok sign-in error replaces the digits with「要サインイン」and one warning-coloured rail instead of pretending the quota is zero or unknown.
 - **Quota key legibility:** the weekly window is identified in the weekly reset line instead of a separate caption crowded into the bar rows; the Grok sign-in notice fits inside the key edge margins.
+- **Claude usage errors:** error records keep Orca's last usage windows dimmed when available, and the key explains the failure with a short Japanese reason and time (`待機` for rate limiting, `失敗` otherwise); successful reads older than 15 minutes are marked `旧値`.
 
 ### Changed
 

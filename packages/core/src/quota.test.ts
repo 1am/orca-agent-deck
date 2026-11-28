@@ -69,9 +69,19 @@ describe('parseAccountList', () => {
     expect(r.at).toBe(T);
   });
 
-  it('reads an error status and its retry time, without values', () => {
-    const r = parseAccountList(json({ claude: record({}, 'error', T + 60_000) }), T)!;
-    expect(r.accounts[0]!).toMatchObject({ status: 'error', retryAt: T + 60_000, session: null });
+  it('reads an error status, retry time, error kind, and the last windows Orca kept', () => {
+    const rec = record({}, 'error', T + 60_000) as Record<string, unknown>;
+    rec['error'] = 'Claude usage is rate limited right now.';
+    rec['usageMetadata'] = { retryAtMs: T + 60_000, failureKind: 'rate-limited' };
+    const r = parseAccountList(json({ claude: rec }), T)!;
+    expect(r.accounts[0]!).toMatchObject({
+      status: 'error',
+      retryAt: T + 60_000,
+      errorKind: 'rateLimited',
+      session: { remaining: 90 },
+      weekly: { remaining: 60 },
+    });
+    expect(JSON.stringify(r)).not.toContain('rate limited right now');
   });
 
   it('reads a missing account (no record) as missing', () => {
@@ -359,9 +369,46 @@ describe('quotaView', () => {
       stale: true,
       waiting: true,
       expression: 'sleepy',
-      footer: { kind: 'retry', text: '21:01' },
+      footer: { kind: 'retry', text: '失敗 21:00' },
     });
     expect(v.weekly).toEqual(win2(50));
+  });
+
+  it('rate-limited error with Orca-kept windows shows those values stale and says 待機 with the update time', () => {
+    const fresh = {
+      accounts: [
+        read('error', {
+          session: win2(80),
+          weekly: win2(50),
+          fable: win2(85),
+          errorKind: 'rateLimited',
+          updatedAt: T - 8 * 3_600_000,
+        }),
+      ],
+      at: T,
+    };
+    const v = quotaView(1, { last: null, fresh, now: T });
+    expect(v).toMatchObject({
+      weekly: { remaining: 50 },
+      stale: true,
+      waiting: true,
+      errorKind: 'rateLimited',
+      footer: { kind: 'retry', text: '待機 13:00' },
+    });
+  });
+
+  it('an ok but old updatedAt is dimmed and marked 旧値 with that time', () => {
+    const fresh = {
+      accounts: [read('ok', { updatedAt: T - 16 * 60_000 })],
+      at: T,
+    };
+    const v = quotaView(1, { last: null, fresh, now: T });
+    expect(v).toMatchObject({
+      stale: true,
+      waiting: false,
+      level: 'unknown',
+      footer: { kind: 'last', text: '旧値 20:44' },
+    });
   });
 
   it('no value yet: unknown, sleepy, no footer text', () => {
