@@ -13,7 +13,7 @@ export interface KeyModel {
   agent?: string | null;
   /** Short host name for remote panes (top-right badge). */
   host?: string | null;
-  /** Formatted key number (see formatKeyNumber), prefixed to the label as `5: title`. */
+  /** Key number, prefixed to the label as `5: title`. */
   keyNumber?: string | null;
   /** The pane Orca has selected right now: colours inverted, with a frame and a bold label. */
   focused?: boolean;

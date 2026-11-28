@@ -11,7 +11,6 @@ import streamDeck, {
 import {
   HoldGestures,
   deckLayout,
-  formatKeyNumber,
   keyNumber,
   spinnerAdvances,
   renderKey,
@@ -58,9 +57,7 @@ const NO_PANEL: PanelPicker = {
 @action({ UUID: 'pl.1am.orca-agent-deck.pane' })
 export class PaneSlot extends SingletonAction {
   private readonly keys = new Map<string, Key>();
-  /** Formatted key number per key, recomputed on willAppear (never persisted). */
-  private readonly numbers = new Map<string, string>();
-  /** Raw 1-based key number per key, for pairResult. */
+  /** 1-based key number per key, recomputed on willAppear (never persisted): drawn on the key, sent in pairResult. */
   private readonly indexes = new Map<string, number>();
   /** Set once the controller exists, for the replies that need it without waiting. */
   private ctl: DeckController | undefined;
@@ -130,7 +127,6 @@ export class PaneSlot extends SingletonAction {
     if (coords) {
       const n = keyNumber(coords, ev.action.device.size.columns);
       this.indexes.set(ev.action.id, n);
-      this.numbers.set(ev.action.id, formatKeyNumber(n));
     }
     // Reinstalling gives keys new contexts: carry the mapping over by device and position.
     if (coords) {
@@ -151,7 +147,6 @@ export class PaneSlot extends SingletonAction {
     this.keys.delete(ev.action.id);
     this.sent.delete(ev.action.id);
     this.views.delete(ev.action.id);
-    this.numbers.delete(ev.action.id);
     this.indexes.delete(ev.action.id);
   }
 
@@ -254,11 +249,6 @@ export class PaneSlot extends SingletonAction {
 
   override onPropertyInspectorDidDisappear(ev: { action: { id: string } }): void {
     if (this.piOpen === ev.action.id) this.piOpen = null;
-  }
-
-  /** Redraw from the last views at once (no Orca round trip). */
-  repaintNow(): void {
-    void this.repaint();
   }
 
   /** The slot (action id) of a 1-based key number on the deck the Orca panel shows, or null. */
@@ -383,7 +373,7 @@ export class PaneSlot extends SingletonAction {
           renderKey(
             {
               ...shown,
-              keyNumber: this.numbers.get(id),
+              keyNumber: this.indexes.has(id) ? String(this.indexes.get(id)) : undefined,
             },
             { size: 144, spin: this.spin },
           ),
