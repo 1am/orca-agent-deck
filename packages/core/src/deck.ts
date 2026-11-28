@@ -611,6 +611,8 @@ export class DeckController {
         handle: p.handle,
         environment: p.environment ?? null,
         worktreeId: p.worktreeId,
+        tabId: p.tabId,
+        leafId: p.leafId,
       });
     const [first] = await Promise.all([focusPane(pane), this.raise?.()]);
     let r = first;

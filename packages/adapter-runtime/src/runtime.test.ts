@@ -346,6 +346,8 @@ describe('runtime exec mapped onto CliAdapter', () => {
     const a = new CliAdapter(mk());
     const r = await a.focus({
       paneKey: 'T:L',
+      tabId: 'T',
+      leafId: 'L',
       hostId: 'env:env 1',
       handle: 'h-remote',
       environment: 'env 1',

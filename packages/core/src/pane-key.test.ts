@@ -1,13 +1,8 @@
 import { expect, it } from 'vitest';
-import { paneKey, splitPaneKey } from './pane-key.ts';
+import { paneKey } from './pane-key.ts';
 
-it('joins and splits a pane key without changing it', () => {
+it('joins tab and leaf id without changing them', () => {
   expect(paneKey('tab1', 'leaf1')).toBe('tab1:leaf1');
-  expect(splitPaneKey('tab1:leaf1')).toEqual({ tabId: 'tab1', leafId: 'leaf1' });
-});
-
-it('gives empty parts for a malformed key and ignores extra segments', () => {
-  expect(splitPaneKey('tab1')).toEqual({ tabId: 'tab1', leafId: '' });
-  expect(splitPaneKey('')).toEqual({ tabId: '', leafId: '' });
-  expect(splitPaneKey('a:b:c')).toEqual({ tabId: 'a', leafId: 'b' });
+  const folder = 'pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/me/folder@@a3639353';
+  expect(paneKey(folder, folder)).toBe(`${folder}:${folder}`);
 });

@@ -6,7 +6,6 @@ import type {
   HostInfo,
   OrcaAdapter,
   PaneInfo,
-  PaneRef,
   PaneStatusEvent,
   Snapshot,
 } from '@orca-agent-deck/core';
@@ -18,7 +17,6 @@ import {
   mergeHostCensus,
   paneKey,
   runtimeHostId,
-  splitPaneKey,
   unreachableHostIds,
   type HostCensus,
   type ListingHostScope,
@@ -235,6 +233,8 @@ export class CliAdapter implements OrcaAdapter {
     const wts = new Map(ps.result.worktrees.map((w) => [w.worktreeId, w]));
     const panes: PaneInfo[] = terms.result.terminals.map((t) => ({
       paneKey: paneKey(t.tabId, t.leafId),
+      tabId: t.tabId,
+      leafId: t.leafId,
       hostId: environment ? envHostId(environment) : t.executionHostId,
       handle: t.handle,
       worktreeId: t.worktreeId,
@@ -401,10 +401,8 @@ export class CliAdapter implements OrcaAdapter {
     await this.exec(['worktree', 'set', '--worktree', `id:${worktreeId}`, '--read', '--json']);
   }
 
-  async focus(
-    pane: PaneRef & { handle: string; environment?: string | null; worktreeId?: string },
-  ): Promise<FocusResult> {
-    const { tabId, leafId } = splitPaneKey(pane.paneKey);
+  async focus(pane: Parameters<OrcaAdapter['focus']>[0]): Promise<FocusResult> {
+    const { tabId, leafId } = pane;
     if ((pane.environment || this.revealLocal) && pane.worktreeId && tabId && leafId) {
       // A paired server has no window: the CLI asks it about the pane (a new remote connection
       // per call, 1.3-3.4 s) and then has this Orca reveal it. We know the pane already, so we

@@ -4,6 +4,8 @@ import { PaneRegistry } from './registry.ts';
 
 const pane = (o: Partial<PaneInfo> & { paneKey: string }): PaneInfo => ({
   hostId: 'local',
+  tabId: o.paneKey.split(':')[0] ?? '',
+  leafId: o.paneKey.split(':')[1] ?? '',
   handle: 'h-' + o.paneKey,
   worktreeId: 'w',
   title: 'T',

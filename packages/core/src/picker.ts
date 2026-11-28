@@ -1,6 +1,5 @@
 import type { PaneInfo } from './adapter.ts';
 import { isLocalHost } from './host-id.ts';
-import { splitPaneKey } from './pane-key.ts';
 import type { DeckState } from './status.ts';
 
 /** One pane the key settings and the Orca panel offer (the `deckState.panes` entry). */
@@ -40,8 +39,8 @@ export const PANEL_PANES_MAX = 200;
  * A pane alone in its tab, or with a name of its own, gets no suffix. `panes` is every pane Orca lists.
  */
 export function paneName(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>[],
+  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>,
+  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>[],
 ): string {
   const base = pane.title || pane.tabTitle || '';
   const suffix = paneSuffix(pane, panes);
@@ -50,14 +49,12 @@ export function paneName(
 
 /** "pane N" when another pane of the same tab has the same name, else ''. */
 export function paneSuffix(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'title' | 'tabTitle'>[],
+  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>,
+  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>[],
 ): string {
-  const tab = splitPaneKey(pane.paneKey).tabId;
+  const tab = pane.tabId;
   const nameOf = (p: Pick<PaneInfo, 'title' | 'tabTitle'>) => p.title || p.tabTitle || '';
-  const siblings = panes.filter(
-    (p) => p.hostId === pane.hostId && splitPaneKey(p.paneKey).tabId === tab,
-  );
+  const siblings = panes.filter((p) => p.hostId === pane.hostId && p.tabId === tab);
   if (siblings.filter((p) => nameOf(p) === nameOf(pane)).length < 2) return '';
   return `pane ${siblings.findIndex((p) => p.paneKey === pane.paneKey) + 1}`;
 }

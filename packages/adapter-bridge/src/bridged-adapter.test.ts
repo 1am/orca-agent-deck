@@ -20,6 +20,8 @@ function fakeServer() {
 
 const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
   paneKey,
+  tabId: paneKey.split(':')[0] ?? '',
+  leafId: paneKey.split(':')[1] ?? '',
   hostId: 'local',
   handle: `h-${paneKey}`,
   worktreeId: 'w',

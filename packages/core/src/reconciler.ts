@@ -1,11 +1,10 @@
 import type { PaneInfo, Snapshot } from './adapter.ts';
 import { LOCAL_HOST, isLocalHost } from './host-id.ts';
 import type { MappingStore, PaneBinding } from './mapping.ts';
-import { splitPaneKey } from './pane-key.ts';
 import type { PaneRegistry } from './registry.ts';
 
 export function bindingOf(p: PaneInfo): PaneBinding {
-  const { tabId, leafId } = splitPaneKey(p.paneKey);
+  const { tabId, leafId } = p;
   const lastKnown: PaneBinding['lastKnown'] = {};
   if (p.repo) lastKnown.repo = p.repo;
   if (p.branch) lastKnown.branch = p.branch;

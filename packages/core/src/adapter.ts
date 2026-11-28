@@ -1,13 +1,19 @@
 import type { AwaitingKind } from './awaiting.ts';
 import type { AgentRawState } from './status.ts';
 
-/** paneKey = `${tabId}:${leafId}` (stable across handle changes). */
+/**
+ * paneKey = `${tabId}:${leafId}` (stable across handle changes), stored and sent as is. Never split it: Orca's ids
+ * may contain `:` themselves (a folder workspace's are `pty:<id>::<path>@@<hash>`).
+ */
 export interface PaneRef {
   paneKey: string;
   hostId: string;
 }
 
 export interface PaneInfo extends PaneRef {
+  /** The ids the pane key is made of, as Orca listed them. */
+  tabId: string;
+  leafId: string;
   handle: string;
   worktreeId: string;
   title: string;
@@ -102,7 +108,14 @@ export interface OrcaAdapter {
   health(): Promise<AdapterHealth>;
   snapshot(): Promise<Snapshot>;
   focus(
-    pane: PaneRef & { handle: string; environment?: string | null; worktreeId?: string },
+    pane: PaneRef & {
+      handle: string;
+      environment?: string | null;
+      worktreeId?: string;
+      /** Orca's tab and leaf ids of the pane (from the listing); without them the pane is switched by handle. */
+      tabId?: string;
+      leafId?: string;
+    },
   ): Promise<FocusResult>;
   /**
    * paneKey of the pane focused in Orca right now (any host), or null when unknown. `maxAgeMs`
