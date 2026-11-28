@@ -1,16 +1,27 @@
-import { chmod, lstat, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-import { createServer } from 'node:net';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WebSocket, WebSocketServer } from 'ws';
 import { readDiscovery, writeDiscovery } from './discovery.ts';
 import { authMac, proofMac } from './handshake.ts';
 import { isPrivateFile } from './paths.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
-import { BridgeServer, MAX_PAYLOAD, MAX_PENDING, acceptUpgrade } from './server.ts';
+import { BridgeServer, MAX_PAYLOAD, MAX_PENDING } from './server.ts';
+import { lineSplitter } from './wire.ts';
 
 // Plugin A is plain JS that ships inside Orca, so it is loaded by path to stay untyped: its sources, which the bundle
 // orca-plugin/main.mjs is built from (scripts/build-orca-plugin.test.ts keeps the two equal).
@@ -64,6 +75,9 @@ vi.mock('node:fs/promises', async (orig) => {
 
 let dir: string;
 let discoveryPath: string;
+let socketPath: string;
+/** What the default server logged: a socket has no close codes, so why B closed a connection is here. */
+let serverLog: string[];
 let server: BridgeServer;
 
 /** Points the plugin's default discovery path at the test dir on every platform. afterEach undoes it. */
@@ -82,10 +96,15 @@ async function freshA(tag: string): Promise<typeof plugin> {
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-'));
-  discoveryPath = join(dir, 'bridge.json');
+  // Where B puts them under a home of `dir` (fakeUserDirs), so plugin A's own default finds the same files.
+  await mkdir(join(dir, '.orca-deck'), { recursive: true, mode: 0o700 });
+  discoveryPath = join(dir, '.orca-deck', 'bridge.json');
+  socketPath = join(dir, '.orca-deck', 'bridge.sock');
+  serverLog = [];
   server = new BridgeServer({
     discoveryPath,
-    ports: [0],
+    socketPath,
+    log: (m) => serverLog.push(m),
     deck: () => ({ connected: true, devices: [{ model: 'Mobile', keys: 15 }] }),
   });
 });
@@ -117,33 +136,59 @@ const NA = 'a'.repeat(32);
 const authMsg = (nonce: string, m: string) =>
   JSON.stringify({ v: PROTOCOL_VERSION, type: 'auth', nonce, mac: m });
 
+/** Why B closed the last connection it closed (its log line), '' while none. */
+const lastClose = () =>
+  serverLog
+    .filter((l) => l.startsWith('bridge connection closed: '))
+    .at(-1)
+    ?.slice('bridge connection closed: '.length) ?? '';
+
 /** What plugin A does: answer the challenge, check nothing, then say hello. */
 async function login(c: ReturnType<typeof rawClient>, token: string, extra: object = {}) {
   await until(() => c.nonce() !== '');
   c.ws.send(authMsg(NA, authMac(token, c.nonce(), NA)));
-  await until(() => c.messages.length > 0 || c.code() !== 0);
-  if (c.code() === 0) c.ws.send(hello(extra));
+  await until(() => c.messages.length > 0 || c.closed());
+  if (!c.closed()) c.ws.send(hello(extra));
 }
 
-function rawClient(port: number) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+/** A raw client on B's socket: one JSON message per line, like A. */
+function rawClient(path: string) {
+  const sock = connect(path);
   const messages: unknown[] = [];
-  let closeCode = 0;
+  let closed = false;
   let challenge = '';
-  ws.on('message', (d) => {
-    const m = JSON.parse(String(d));
-    if (m.type === 'challenge') challenge = m.nonce;
-    else messages.push(m);
-  });
-  ws.on('close', (c) => (closeCode = c));
-  ws.on('error', () => {});
+  sock.on(
+    'data',
+    lineSplitter(
+      (line) => {
+        const m = JSON.parse(line);
+        if (m.type === 'challenge') challenge = m.nonce;
+        else messages.push(m);
+      },
+      () => sock.destroy(),
+    ),
+  );
+  sock.on('close', () => (closed = true));
+  sock.on('error', () => {});
   return {
-    ws,
+    ws: { send: (text: string) => sock.write(`${text}\n`), close: () => sock.end() },
     messages,
     nonce: () => challenge,
-    code: () => closeCode,
-    open: () => new Promise((r) => ws.once('open', r)),
+    closed: () => closed,
+    open: () => new Promise((r) => sock.once('connect', r)),
   };
+}
+
+/** A peer of our own on the bridge socket, named in the discovery file like B would. */
+async function fakeB(onSocket: (sock: Socket) => void, token = 't'): Promise<Server> {
+  const srv = createServer(onSocket);
+  await new Promise<void>((r) => srv.listen(socketPath, r));
+  await writeFile(
+    discoveryPath,
+    JSON.stringify({ v: PROTOCOL_VERSION, socket: socketPath, token, pid: 1 }),
+    { mode: 0o600 },
+  );
+  return srv;
 }
 
 describe('discovery file', () => {
@@ -161,7 +206,7 @@ describe('discovery file', () => {
     const first = await server.start();
     await server.stop();
     await expect(readFile(discoveryPath)).rejects.toThrow();
-    const second = new BridgeServer({ discoveryPath, ports: [0] });
+    const second = new BridgeServer({ discoveryPath, socketPath });
     const d = await second.start();
     await second.stop();
     expect(d.token).not.toBe(first.token);
@@ -169,7 +214,7 @@ describe('discovery file', () => {
 
   it('leaves a discovery file a newer B took over', async () => {
     await server.start();
-    const newer = new BridgeServer({ discoveryPath, ports: [0] });
+    const newer = new BridgeServer({ discoveryPath, socketPath });
     await newer.start();
     await server.stop();
     expect((await readFile(discoveryPath, 'utf8')).length).toBeGreaterThan(0);
@@ -177,19 +222,77 @@ describe('discovery file', () => {
     await expect(readFile(discoveryPath)).rejects.toThrow();
   });
 
-  it('skips a busy port and takes the next free one', async () => {
-    const a = new BridgeServer({ discoveryPath: join(dir, 'a.json'), ports: [0] });
-    const { port } = await a.start();
-    const b = new BridgeServer({ discoveryPath: join(dir, 'b.json'), ports: [port, 0] });
-    const d = await b.start();
-    await Promise.all([a.stop(), b.stop()]);
-    expect(d.port).not.toBe(port);
+  it('listens on a 0600 socket next to the discovery file and names it there', async () => {
+    const d = await server.start();
+    expect(d.socket).toBe(socketPath);
+    if (process.platform === 'win32') return;
+    const st = await lstat(socketPath);
+    expect(st.isSocket()).toBe(true);
+    expect(st.mode & 0o777).toBe(0o600);
+    expect(serverLog).toContain(`bridge listening on ${socketPath}`);
+  });
+
+  it('replaces a stale socket file a crashed B left behind', async () => {
+    if (process.platform === 'win32') return;
+    const crashed = createServer(() => {});
+    await new Promise<void>((r) => crashed.listen(socketPath, r));
+    // Keep the file, lose the listener: what a crash leaves.
+    await link(socketPath, `${socketPath}.keep`);
+    await new Promise<void>((r) => crashed.close(() => r()));
+    await rename(`${socketPath}.keep`, socketPath);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
+    await c.open();
+    await login(c, token);
+    await until(() => server.connection !== null);
+  });
+
+  it('a newer B takes the socket over while the old one still has A connected, and the old one leaves it alone', async () => {
+    if (process.platform === 'win32') return;
+    const { socket, token } = await server.start();
+    const old = rawClient(socket);
+    await old.open();
+    await login(old, token);
+    await until(() => server.connection !== null);
+    const newer = new BridgeServer({ discoveryPath, socketPath });
+    const d = await newer.start();
+    const fresh = rawClient(d.socket);
+    await fresh.open();
+    await login(fresh, d.token);
+    await until(() => newer.connection !== null);
+    // The old B's connection is a separate handle: it lives on until that B stops.
+    expect(old.closed()).toBe(false);
+    const ours = await lstat(socketPath);
+    await server.stop();
+    const after = await lstat(socketPath);
+    expect([after.dev, after.ino]).toEqual([ours.dev, ours.ino]);
+    const third = rawClient(socketPath);
+    await third.open();
+    await until(() => third.nonce() !== '');
+    third.ws.close();
+    await newer.stop();
+    await expect(lstat(socketPath)).rejects.toThrow();
+  });
+
+  it('refuses a socket path too long for the OS with a clear error', async () => {
+    const { defaultSocketPath, pipeName, SOCKET_PATH_MAX } = await import('./wire.ts');
+    const home = `/Users/${'a'.repeat(SOCKET_PATH_MAX)}`;
+    expect(() => defaultSocketPath({ platform: 'darwin', env: {}, homedir: home })).toThrow(
+      /over the 100 a socket can have/,
+    );
+    expect(defaultSocketPath({ platform: 'linux', env: {}, homedir: '/home/ann' })).toBe(
+      '/home/ann/.orca-deck/bridge.sock',
+    );
+    expect(
+      defaultSocketPath({ platform: 'win32', env: {}, homedir: 'C:\\U' }, () => 'Ann Smith.x'),
+    ).toBe('\\\\.\\pipe\\orca-deck-Ann_Smith_x');
+    expect(pipeName('')).toBe('\\\\.\\pipe\\orca-deck-user');
   });
 
   it('creates the discovery dir as 0700 and fixes a looser existing one', async () => {
     if (process.platform === 'win32') return;
     const sub = join(dir, 'deck');
-    const s1 = new BridgeServer({ discoveryPath: join(sub, 'bridge.json'), ports: [0] });
+    const s1 = new BridgeServer({ discoveryPath: join(sub, 'bridge.json'), socketPath });
     await s1.start();
     expect((await stat(sub)).mode & 0o777).toBe(0o700);
     await s1.stop();
@@ -266,7 +369,7 @@ describe('discovery file', () => {
     });
     await a.ensure();
     await until(() => first.mock.calls.length === 1);
-    const newer = new BridgeServer({ discoveryPath, ports: [0] });
+    const newer = new BridgeServer({ discoveryPath, socketPath });
     const second = vi.fn();
     newer.on('hello', second);
     await newer.start();
@@ -293,14 +396,14 @@ describe('discovery file', () => {
     await until(() => a.status().state === 'b-not-running');
     // Long enough for the backoff to have grown past pollMs several times over.
     await new Promise((r) => setTimeout(r, 600));
-    const newer = new BridgeServer({ discoveryPath, ports: [0] });
+    const newer = new BridgeServer({ discoveryPath, socketPath });
     const second = vi.fn();
     newer.on('hello', second);
     await newer.start();
     await until(() => second.mock.calls.length === 1, 500);
     a.stop();
     await newer.stop();
-    server = new BridgeServer({ discoveryPath, ports: [0] });
+    server = new BridgeServer({ discoveryPath, socketPath });
   });
 
   it('readDiscovery returns null for a missing or garbled file', async () => {
@@ -310,10 +413,10 @@ describe('discovery file', () => {
 
 describe('server handshake', () => {
   it('acks a valid hello with the deck state and reports the connection', async () => {
-    const { port, token } = await server.start();
+    const { socket, token } = await server.start();
     const onHello = vi.fn();
     server.on('hello', onHello);
-    const c = rawClient(port);
+    const c = rawClient(socket);
     await c.open();
     await login(c, token);
     await until(() => c.messages.length > 1);
@@ -327,137 +430,115 @@ describe('server handshake', () => {
     expect(server.connection).toEqual(info);
   });
 
-  it('closes a hello without a proof, even one carrying the token, with 4001', async () => {
-    const { port, token } = await server.start();
+  it('closes a hello without a proof, even one carrying the token, as unauthorized', async () => {
+    const { socket, token } = await server.start();
     expect(server.outdatedPeerAt).toBeNull();
-    const c = rawClient(port);
+    const c = rawClient(socket);
     await c.open();
     c.ws.send(hello({ token }));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4001);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
     expect(server.connection).toBeNull();
     expect(server.outdatedPeerAt).not.toBeNull();
   });
 
   it('does not call A outdated for a bridge version sent without the token', async () => {
-    const { port } = await server.start();
-    const c = rawClient(port);
+    const { socket } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     c.ws.send(JSON.stringify({ v: 9, type: 'auth', nonce: NA, mac: 'f'.repeat(64) }));
-    await until(() => c.code() !== 0);
+    await until(() => c.closed());
     expect(server.outdatedPeerAt).toBeNull();
   });
 
   it('calls A outdated for another bridge version once it proved the token', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await until(() => c.nonce() !== '');
     c.ws.send(
       JSON.stringify({ v: 9, type: 'auth', nonce: NA, mac: authMac(token, c.nonce(), NA) }),
     );
-    await until(() => c.code() !== 0);
+    await until(() => c.closed());
     expect(server.outdatedPeerAt).not.toBeNull();
   });
 
-  it('refuses a browser upgrade (Origin header) before any token is tried', async () => {
-    const { port } = await server.start();
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'https://example.com' });
-    const status = await new Promise<number | undefined>((r) => {
-      ws.on('unexpected-response', (_req, res) => r(res.statusCode));
-      ws.on('open', () => r(undefined));
-      ws.on('error', () => {});
-    });
-    expect(status).toBe(401);
-  });
-
-  it('accepts only loopback peers without an Origin', () => {
-    const ok = { remoteAddress: '127.0.0.1', host: '127.0.0.1:47800', port: 47800 };
-    expect(acceptUpgrade(ok)).toBe(true);
-    expect(acceptUpgrade({ ...ok, remoteAddress: '::1' })).toBe(true);
-    expect(acceptUpgrade({ ...ok, remoteAddress: '192.168.1.5' })).toBe(false);
-    expect(acceptUpgrade({ ...ok, origin: 'null' })).toBe(false);
-    expect(acceptUpgrade({})).toBe(false);
-  });
-
-  it('rejects a wrong Host header with 401 (DNS rebinding)', async () => {
-    const { port } = await server.start();
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Host: `evil.test:${port}` } });
-    const status = await new Promise<number | undefined>((r) => {
-      ws.on('unexpected-response', (_req, res) => r(res.statusCode));
-      ws.on('open', () => r(undefined));
-      ws.on('error', () => {});
-    });
-    expect(status).toBe(401);
-  });
-
   it('silent connections cannot lock A out: a new one evicts the oldest pending one', async () => {
-    const { port, token } = await server.start();
-    const squatters = Array.from({ length: MAX_PENDING }, () => rawClient(port));
+    const { socket, token } = await server.start();
+    const squatters = Array.from({ length: MAX_PENDING }, () => rawClient(socket));
     await Promise.all(squatters.map((q) => q.open()));
-    const c = rawClient(port);
+    const c = rawClient(socket);
     await c.open();
-    await until(() => squatters[0]!.code() === 4004);
+    await until(() => squatters[0]!.closed());
+    expect(serverLog).toContain('bridge connection closed: evicted');
     await login(c, token);
     await until(() => server.connection !== null);
     for (const q of squatters) q.ws.close();
   });
 
   it('compares MACs of equal and different length without accepting a prefix', async () => {
-    const { port, token } = await server.start();
+    const { socket, token } = await server.start();
     for (const bad of [(m: string) => m.slice(0, -1), (m: string) => `${m}0`, () => '']) {
-      const c = rawClient(port);
+      const c = rawClient(socket);
       await c.open();
       await until(() => c.nonce() !== '');
       c.ws.send(authMsg(NA, bad(authMac(token, c.nonce(), NA))));
-      await until(() => c.code() !== 0);
-      expect(c.code()).toBe(4001);
+      await until(() => c.closed());
+      expect(lastClose()).toBe('unauthorized');
     }
   });
 
   it('refuses an A nonce that is not 32 hex characters (no splicing into the MAC input)', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await until(() => c.nonce() !== '');
     c.ws.send(authMsg(`${NA}00`, authMac(token, c.nonce(), `${NA}00`)));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4001);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
   });
 
-  it('closes a client that sends a frame over the size cap', async () => {
-    const { port } = await server.start();
-    const c = rawClient(port);
+  it('closes a client that sends a line over the size cap, before any newline', async () => {
+    const { socket } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     c.ws.send('x'.repeat(MAX_PAYLOAD + 1));
-    await until(() => c.code() !== 0);
-    // ws drops the socket (1006) or sends "message too big" (1009), depending on timing.
-    expect([1006, 1009]).toContain(c.code());
+    await until(() => c.closed());
+    expect(lastClose()).toBe('line over the size cap');
     expect(server.connection).toBeNull();
   });
 
-  it('closes a client whose first message is not hello', async () => {
-    const { port } = await server.start();
-    const c = rawClient(port);
+  it('closes a client whose first line is not JSON', async () => {
+    const { socket } = await server.start();
+    const c = rawClient(socket);
     await c.open();
-    c.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'requestDeck' }));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4001);
+    c.ws.send('not json');
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
   });
 
-  it('closes an unsupported protocol version with 4002', async () => {
-    const { port } = await server.start();
-    const c = rawClient(port);
+  it('closes a client whose first message is not hello', async () => {
+    const { socket } = await server.start();
+    const c = rawClient(socket);
+    await c.open();
+    c.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'requestDeck' }));
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
+  });
+
+  it('closes an unsupported protocol version', async () => {
+    const { socket } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     // A 0.3.x Orca plugin speaks bridge 1.
     c.ws.send(hello({ v: 1 }));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4002);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unsupported protocol version');
   });
 
   it('ignores garbage without dropping a connected A', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await login(c, token);
     await until(() => server.connection !== null);
@@ -468,17 +549,18 @@ describe('server handshake', () => {
   });
 
   it('keeps last state info only while connected and a new A replaces the old one', async () => {
-    const { port, token } = await server.start();
+    const { socket, token } = await server.start();
     const onDisconnect = vi.fn();
     server.on('disconnect', onDisconnect);
-    const first = rawClient(port);
+    const first = rawClient(socket);
     await first.open();
     await login(first, token);
     await until(() => server.connection !== null);
-    const second = rawClient(port);
+    const second = rawClient(socket);
     await second.open();
     await login(second, token, { pluginVersion: '0.2.0' });
-    await until(() => first.code() === 4003);
+    await until(() => first.closed());
+    expect(serverLog).toContain('bridge connection closed: replaced');
     expect(server.connection?.pluginVersion).toBe('0.2.0');
     // the replaced socket closing must not look like a disconnect of the live one
     expect(onDisconnect).not.toHaveBeenCalled();
@@ -488,10 +570,10 @@ describe('server handshake', () => {
   });
 
   it('forwards authenticated messages to listeners and send() reaches A', async () => {
-    const { port, token } = await server.start();
+    const { socket, token } = await server.start();
     const onMessage = vi.fn();
     server.on('message', onMessage);
-    const c = rawClient(port);
+    const c = rawClient(socket);
     await c.open();
     expect(server.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key: 1 })).toBe(false);
     await login(c, token);
@@ -513,8 +595,8 @@ describe('server handshake', () => {
 
 describe('challenge-response handshake', () => {
   it('proves both sides, then accepts a hello without any token', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await until(() => c.nonce() !== '');
     c.ws.send(authMsg(NA, authMac(token, c.nonce(), NA)));
@@ -531,64 +613,58 @@ describe('challenge-response handshake', () => {
     expect(c.messages[1]).toMatchObject({ type: 'helloAck' });
   });
 
-  it('closes a wrong HMAC with 4001 and gives no proof', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+  it('closes a wrong HMAC as unauthorized and gives no proof', async () => {
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await until(() => c.nonce() !== '');
     c.ws.send(authMsg(NA, authMac(`${token}x`, c.nonce(), NA)));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4001);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
     expect(c.messages).toEqual([]);
   });
 
   it('rejects the answer recorded from an earlier connection (fresh nonce each time)', async () => {
-    const { port, token } = await server.start();
-    const first = rawClient(port);
+    const { socket, token } = await server.start();
+    const first = rawClient(socket);
     await first.open();
     await until(() => first.nonce() !== '');
     const recorded = authMsg(NA, authMac(token, first.nonce(), NA));
     first.ws.close();
-    const second = rawClient(port);
+    const second = rawClient(socket);
     await second.open();
     await until(() => second.nonce() !== '');
     expect(second.nonce()).not.toBe(first.nonce());
     second.ws.send(recorded);
-    await until(() => second.code() !== 0);
-    expect(second.code()).toBe(4001);
+    await until(() => second.closed());
+    expect(lastClose()).toBe('unauthorized');
   });
 
   it('does not let a proven connection skip hello or send a second auth', async () => {
-    const { port, token } = await server.start();
-    const c = rawClient(port);
+    const { socket, token } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await until(() => c.nonce() !== '');
     c.ws.send(authMsg(NA, authMac(token, c.nonce(), NA)));
     await until(() => c.messages.length === 1);
     c.ws.send(authMsg('b'.repeat(32), authMac(token, c.nonce(), 'b'.repeat(32))));
-    await until(() => c.code() !== 0);
-    expect(c.code()).toBe(4001);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
   });
 
   it('plugin A closes on a bad proof and never sends hello or the token to an impostor', async () => {
     const seen: string[] = [];
-    const impostor = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-    impostor.on('connection', (ws) => {
-      ws.on('message', (d) => seen.push(String(d)));
-      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'challenge', nonce: 'c'.repeat(32) }));
-      ws.on('message', () =>
-        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'proof', mac: 'f'.repeat(64) })),
+    const impostor = await fakeB((sock) => {
+      sock.on('data', (d) => {
+        seen.push(String(d));
+        sock.write(
+          `${JSON.stringify({ v: PROTOCOL_VERSION, type: 'proof', mac: 'f'.repeat(64) })}\n`,
+        );
+      });
+      sock.write(
+        `${JSON.stringify({ v: PROTOCOL_VERSION, type: 'challenge', nonce: 'c'.repeat(32) })}\n`,
       );
-    });
-    await new Promise((r) => impostor.once('listening', r));
-    const { port } = impostor.address() as { port: number };
-    await writeFile(
-      discoveryPath,
-      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 'secret-token', pid: 1 }),
-      {
-        mode: 0o600,
-      },
-    );
+    }, 'secret-token');
     const a = plugin.createBridge({ orcaVersion: 'x', discoveryPath, retryMs: 60_000 });
     await a.ensure();
     await until(() => seen.length > 0);
@@ -603,58 +679,28 @@ describe('challenge-response handshake', () => {
 
   it('plugin A never sends the token or a hello to a server that cannot prove it knows it', async () => {
     const received: string[] = [];
-    const fake = createServer((sock) => {
+    const fake = await fakeB((sock) => {
       sock.on('data', (d) => received.push(d.toString('latin1')));
-    });
-    await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
-    const port = (fake.address() as { port: number }).port;
-    const a = plugin.createBridge({
-      orcaVersion: 'x',
-      discoveryPath,
-      retryMs: 60_000,
-    });
-    await writeFile(
-      discoveryPath,
-      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 'secret-token', pid: 1 }),
-      {
-        mode: 0o600,
-      },
-    );
+      sock.write(
+        `${JSON.stringify({ v: PROTOCOL_VERSION, type: 'challenge', nonce: 'c'.repeat(32) })}\n`,
+      );
+    }, 'secret-token');
+    const a = plugin.createBridge({ orcaVersion: 'x', discoveryPath, retryMs: 60_000 });
     await a.ensure();
     await until(() => received.length > 0);
     await new Promise((r) => setTimeout(r, 100));
-    // Only the HTTP upgrade request came in. The fake never answered, so no token, no hello.
+    // Only the auth came in. The fake never proved itself, so no token, no hello.
     expect(received.join('')).not.toContain('secret-token');
+    expect(received.join('')).not.toContain('hello');
     expect(a.send({ v: PROTOCOL_VERSION, type: 'agentStatus' })).toBe(false);
     a.stop();
     fake.close();
   });
 });
 
-describe('plugin A against a hostile peer on the bridge port', () => {
-  const upgraded = (onSocket: (sock: import('node:net').Socket) => void) =>
-    createServer((sock) => {
-      sock.once('data', (d) => {
-        const key = /Sec-WebSocket-Key: (\S+)/.exec(d.toString('latin1'))?.[1] ?? '';
-        const accept = createHash('sha1')
-          .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-          .digest('base64');
-        sock.write(
-          `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-        );
-        onSocket(sock);
-      });
-    });
-  const connectTo = async (srv: import('node:net').Server, handshakeMs = 60_000) => {
-    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
-    const port = (srv.address() as { port: number }).port;
-    await writeFile(
-      discoveryPath,
-      JSON.stringify({ v: PROTOCOL_VERSION, port, token: 't', pid: 1 }),
-      {
-        mode: 0o600,
-      },
-    );
+describe('plugin A against a hostile peer on the bridge socket', () => {
+  const connectTo = async (srv: Promise<Server>, handshakeMs = 60_000) => {
+    const server = await srv;
     const logs: string[] = [];
     const a = plugin.createBridge({
       orcaVersion: 'x',
@@ -664,25 +710,33 @@ describe('plugin A against a hostile peer on the bridge port', () => {
       log: (m: string) => logs.push(m),
     });
     await a.ensure();
-    return { a, logs };
+    return { a, logs, server };
   };
 
   it('drops a peer that never starts the handshake, so it cannot hold A forever', async () => {
     let closed = false;
-    const srv = createServer((sock) => sock.resume().on('close', () => (closed = true)));
-    const { a, logs } = await connectTo(srv, 100);
+    const {
+      a,
+      logs,
+      server: srv,
+    } = await connectTo(
+      fakeB((sock) => sock.resume().on('close', () => (closed = true))),
+      100,
+    );
     await until(() => closed);
-    expect(logs.join('\n')).toContain('no challenge on the bridge port');
+    expect(logs.join('\n')).toContain('no challenge on the bridge socket');
     a.stop();
     srv.close();
   });
 
   it('ignores another bridge version from a peer that has not proven the token', async () => {
-    const text = Buffer.from(JSON.stringify({ v: 9, type: 'challenge', nonce: 'x' }));
-    const srv = upgraded((sock) =>
-      sock.write(Buffer.concat([Buffer.from([0x81, text.length]), text])),
+    const {
+      a,
+      logs,
+      server: srv,
+    } = await connectTo(
+      fakeB((sock) => sock.write(`${JSON.stringify({ v: 9, type: 'challenge', nonce: 'x' })}\n`)),
     );
-    const { a, logs } = await connectTo(srv);
     await new Promise((r) => setTimeout(r, 150));
     expect(logs.join('\n')).not.toContain('update Agent Deck');
     expect((a.status() as { versionNote?: string | null }).versionNote ?? null).toBeNull();
@@ -690,32 +744,67 @@ describe('plugin A against a hostile peer on the bridge port', () => {
     srv.close();
   });
 
-  it('closes on a frame larger than the cap before buffering it', async () => {
+  it('closes on a line larger than the cap before it ends', async () => {
     let closed = false;
-    const srv = upgraded((sock) => {
-      sock.on('close', () => (closed = true));
-      const head = Buffer.alloc(10);
-      head[0] = 0x81;
-      head[1] = 127;
-      head.writeBigUInt64BE(1n << 40n, 2);
-      sock.write(head);
-    });
-    const { a } = await connectTo(srv);
+    const { a, server: srv } = await connectTo(
+      fakeB((sock) => {
+        sock.on('close', () => (closed = true));
+        sock.on('error', () => {});
+        sock.write('x'.repeat(256 * 1024 + 10));
+      }),
+    );
     await until(() => closed);
     a.stop();
     srv.close();
   });
 
-  it('closes on a masked server frame', async () => {
-    let closed = false;
-    const srv = upgraded((sock) => {
-      sock.on('close', () => (closed = true));
-      sock.write(Buffer.from([0x81, 0x82, 1, 2, 3, 4, 0x7a, 0x7b]));
+  it('will not connect to a socket outside the data dir, or to a file that is not a socket', async () => {
+    if (process.platform === 'win32') return;
+    const logs: string[] = [];
+    const a = plugin.createBridge({
+      orcaVersion: 'x',
+      discoveryPath,
+      retryMs: 60_000,
+      log: (m: string) => logs.push(m),
     });
-    const { a } = await connectTo(srv);
-    await until(() => closed);
+    const elsewhere = await mkdtemp(join(tmpdir(), 'other-'));
+    const outside = createServer(() => {});
+    await new Promise<void>((r) => outside.listen(join(elsewhere, 'bridge.sock'), r));
+    for (const socket of [join(elsewhere, 'bridge.sock'), discoveryPath]) {
+      await writeFile(
+        discoveryPath,
+        JSON.stringify({ v: PROTOCOL_VERSION, socket, token: 't', pid: 1 }),
+        {
+          mode: 0o600,
+        },
+      );
+      await a.ensure();
+      expect(a.status().state).toBe('b-not-running');
+    }
+    expect(logs.join('\n')).toContain('names no socket of this user');
     a.stop();
-    srv.close();
+    outside.close();
+    await rm(elsewhere, { recursive: true, force: true });
+  });
+
+  it('says to update when the discovery file names a port (a 0.3.x Stream Deck plugin)', async () => {
+    const logs: string[] = [];
+    await writeFile(discoveryPath, JSON.stringify({ v: 1, port: 47800, token: 't', pid: 1 }), {
+      mode: 0o600,
+    });
+    const a = plugin.createBridge({
+      orcaVersion: 'x',
+      discoveryPath,
+      retryMs: 60_000,
+      log: (m: string) => logs.push(m),
+    });
+    await a.ensure();
+    expect(a.status()).toMatchObject({
+      state: 'b-not-running',
+      versionNote: `B speaks bridge 1, this plugin ${PROTOCOL_VERSION}`,
+    });
+    expect(logs.join('\n')).toContain('update Agent Deck for Orca');
+    a.stop();
   });
 });
 
@@ -787,7 +876,7 @@ describe('plugin A client against the real server', () => {
     await until(() => a.status().state === 'connected');
     await server.stop();
     await until(() => a.status().state !== 'connected');
-    server = new BridgeServer({ discoveryPath, ports: [0] });
+    server = new BridgeServer({ discoveryPath, socketPath });
     const second = await server.start();
     expect(second.token).not.toBe(first.token);
     await until(() => a.status().state === 'connected');
@@ -796,23 +885,24 @@ describe('plugin A client against the real server', () => {
   });
 
   it('a stale token is rejected, a client that re-reads the file gets in', async () => {
-    const { port } = await server.start();
-    const c = rawClient(port);
+    const { socket } = await server.start();
+    const c = rawClient(socket);
     await c.open();
     await login(c, 'stale-token');
-    await until(() => c.code() === 4001);
+    await until(() => c.closed());
+    expect(lastClose()).toBe('unauthorized');
     const a = plugin.createBridge({ orcaVersion: '1.4.245', discoveryPath });
     await a.ensure();
     await until(() => a.status().state === 'connected');
     a.stop();
   });
 
-  it('sends frames larger than 64 KiB to B (extended length path)', async () => {
+  it('sends a message larger than 64 KiB to B in one line', async () => {
     await server.start();
     const a = plugin.createBridge({ orcaVersion: '1.4.245', discoveryPath });
     await a.ensure();
     await until(() => a.status().state === 'connected');
-    // a >64 KiB A->B frame exercises the masked 64-bit length encoder
+    // Larger than one read of the socket: the splitter joins the chunks.
     const onMessage = vi.fn();
     server.on('message', onMessage);
     const big = 'x'.repeat(70_000);
@@ -865,7 +955,7 @@ describe('plugin A activate() and the Show status command', () => {
     const connected = { value: deckUp };
     server = new BridgeServer({
       discoveryPath,
-      ports: [0],
+      socketPath,
       deck: () => ({ connected: connected.value, devices: [] }),
     });
     await server.start();
@@ -982,7 +1072,7 @@ describe('Open panel when B cannot open it', () => {
   it.each(['refused', 'unavailable'] as const)('says so when B says %s', async (reason) => {
     server = new BridgeServer({
       discoveryPath,
-      ports: [0],
+      socketPath,
       deck: () => ({ connected: true, devices: [] }),
     });
     await server.start();
@@ -1029,7 +1119,7 @@ describe('the shortcut leaves one outcome line per press', () => {
   }) {
     server = new BridgeServer({
       discoveryPath,
-      ports: [0],
+      socketPath,
       deck: () => ({ connected: o.deckAtHello ?? true, devices: [] }),
     });
     fakeUserDirs();
@@ -1197,7 +1287,7 @@ describe('status bar button', () => {
   it('activate() shows the count of the last deckState, also for a deck that connected after the handshake', async () => {
     server = new BridgeServer({
       discoveryPath,
-      ports: [0],
+      socketPath,
       deck: () => ({ connected: false, devices: [] }),
     });
     await server.start();

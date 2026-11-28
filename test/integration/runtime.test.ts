@@ -82,7 +82,10 @@ beforeEach(async () => {
   cliCalls = [];
   rt = new FakeRuntime({ state: () => s, sockPath: join(dir, 'rt.sock'), metaPath });
   await rt.start();
-  server = new BridgeServer({ discoveryPath: join(dir, 'bridge.json'), ports: [0] });
+  server = new BridgeServer({
+    discoveryPath: join(dir, 'bridge.json'),
+    socketPath: join(dir, 'bridge.sock'),
+  });
   feed = new BridgeStatusFeed(server);
   await server.start();
   sim = new BridgeSimulator(join(dir, 'bridge.json'));

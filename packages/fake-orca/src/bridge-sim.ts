@@ -1,7 +1,9 @@
-import { WebSocket } from 'ws';
+import { connect, type Socket } from 'node:net';
 import {
   PROTOCOL_VERSION,
   authMac,
+  encodeLine,
+  lineSplitter,
   newNonce,
   proofMac,
   readDiscovery,
@@ -15,7 +17,7 @@ type Sent = Record<string, unknown>;
  * the CLI shim uses, so one scenario can be replayed over the CLI and over the bridge.
  */
 export class BridgeSimulator {
-  private ws: WebSocket | null = null;
+  private ws: Socket | null = null;
   readonly received: Sent[] = [];
   private readonly discoveryPath: string;
   private readonly versions: { orca: string; plugin: string };
@@ -26,7 +28,7 @@ export class BridgeSimulator {
   }
 
   get connected(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN;
+    return !!this.ws && !this.ws.destroyed && !this.ws.connecting;
   }
 
   /**
@@ -36,20 +38,26 @@ export class BridgeSimulator {
   async connect(overrides: { token?: string; v?: number } = {}): Promise<void> {
     const d = await readDiscovery(this.discoveryPath);
     if (!d) throw new Error('no bridge discovery file');
-    const ws = new WebSocket(`ws://127.0.0.1:${d.port}`);
+    const ws = connect(d.socket);
     this.ws = ws;
     // Only messages of this connection count for the handshake.
     const from = this.received.length;
     const fresh = (type: string) => (m: Sent) =>
       m['type'] === type && this.received.indexOf(m) >= from;
-    ws.on('message', (raw) => this.received.push(JSON.parse(String(raw)) as Sent));
+    ws.on(
+      'data',
+      lineSplitter(
+        (line) => this.received.push(JSON.parse(line) as Sent),
+        () => ws.destroy(),
+      ),
+    );
     ws.on('error', () => {});
     await new Promise<void>((res, rej) => {
-      ws.once('open', () => res());
+      ws.once('connect', () => res());
       ws.once('error', rej);
     });
     const closed = new Promise<never>((_, rej) =>
-      ws.once('close', (code) => rej(new Error(`bridge closed the connection (${code})`))),
+      ws.once('close', () => rej(new Error('bridge closed the connection'))),
     );
     const token = overrides.token ?? d.token;
     const challenge = await Promise.race([this.waitFor(fresh('challenge')), closed]);
@@ -74,7 +82,7 @@ export class BridgeSimulator {
   }
 
   send(msg: Sent): void {
-    this.ws?.send(JSON.stringify(msg));
+    this.ws?.write(encodeLine(msg));
   }
 
   /** Sends the current agent state of a pane in the sim (what `agent.status.changed` would carry). */
@@ -108,12 +116,12 @@ export class BridgeSimulator {
 
   /** Drops the connection without a goodbye (worker idled out or Orca quit). */
   drop(): void {
-    this.ws?.terminate();
+    this.ws?.destroy();
     this.ws = null;
   }
 
   close(): void {
-    this.ws?.close();
+    this.ws?.end();
     this.ws = null;
   }
 }

@@ -60,7 +60,7 @@ const KEY_A = 'tab-1:leaf-a';
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-int-'));
   discoveryPath = join(dir, 'bridge.json');
-  server = new BridgeServer({ discoveryPath, ports: [0] });
+  server = new BridgeServer({ discoveryPath, socketPath: join(dir, 'bridge.sock') });
   feed = new BridgeStatusFeed(server);
   await server.start();
   a = new BridgeSimulator(discoveryPath);

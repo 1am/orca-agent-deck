@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { replayBudget } from '../replay-budget.ts';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   BridgeServer,
   removeDiscovery,
@@ -83,7 +83,8 @@ class FakeB {
   async up(): Promise<void> {
     const server = new BridgeServer({
       discoveryPath: this.path,
-      ports: [0],
+      // Next to the discovery file, where A expects B's socket.
+      socketPath: join(dirname(this.path), 'bridge.sock'),
       deck: () => ({
         connected: this.deck,
         devices: this.deck ? [{ model: 'MK.2', keys: 15 }] : [],

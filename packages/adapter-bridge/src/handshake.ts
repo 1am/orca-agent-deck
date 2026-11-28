@@ -1,5 +1,5 @@
 // Shared with plugin A (orca-plugin/src), which bundles it: no zod, no ws, only node built-ins. The framing of the
-// messages on the wire belongs next to this file too, so both sides read and write it the same way.
+// messages is in wire.ts.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** Nonces are 16 random bytes as hex on both sides; anything else is refused. */

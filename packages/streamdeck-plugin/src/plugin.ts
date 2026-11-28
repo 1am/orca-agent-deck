@@ -226,7 +226,8 @@ streamDeck.logger.info(
   `host: ${host.host} (${host.basis}), app ${host.version}, os ${host.os}, node ${process.version}`,
 );
 void startBridge();
-process.once('SIGTERM', () => void stopBridge());
+// Exit after the bridge stopped: a process that drains out by itself would make libuv remove a newer B's socket.
+process.once('SIGTERM', () => void stopBridge().finally(() => process.exit(0)));
 // The SDK does not report a closed host socket: without this a plugin whose host quit stays as an orphan that
 // still owns a bridge port, and A keeps talking to it.
 watchHost({

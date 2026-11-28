@@ -167,7 +167,6 @@ process.exit(r.status ?? 1);`,
     PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`,
     ORCA_BIN: orcaBin,
     FAKE_ORCA_STATE: stateFile,
-    ORCA_DECK_BRIDGE_PORTS: '0',
   };
   delete env['ORCA_DECK_HOST'];
 

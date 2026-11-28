@@ -2,8 +2,8 @@
 // status and replays it after a reconnect. The protocol version, the data dir and the handshake MACs are the ones
 // adapter-bridge uses, so A and B cannot drift apart. Never log the token.
 import net from 'node:net';
-import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import {
   NONCE,
   authMac,
@@ -13,125 +13,40 @@ import {
 } from '../../packages/adapter-bridge/src/handshake.ts';
 import { defaultDiscoveryPath, isPrivateFile } from '../../packages/adapter-bridge/src/paths.ts';
 import { PROTOCOL_VERSION } from '../../packages/adapter-bridge/src/version.ts';
+import { PIPE_PREFIX, encodeLine, lineSplitter } from '../../packages/adapter-bridge/src/wire.ts';
 import { PLUGIN_VERSION } from './version.mjs';
 
-const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-
-/** Time B has to prove itself; a silent peer on the port must not hold the connection slot. */
+/** Time B has to prove itself; a silent peer on the socket must not hold the connection slot. */
 export const HANDSHAKE_MS = 5000;
 
-/** Largest HTTP response head and message accepted from B; B's messages are well under 1 KiB. */
-export const MAX_HEAD = 8 * 1024;
-export const MAX_MESSAGE = 256 * 1024;
-
 /**
- * Minimal RFC 6455 client over node:net: text frames only, enough for the bridge. Anything on the
- * port can talk to it before auth, so sizes are capped and protocol violations close the socket.
+ * One JSON message per line over B's unix socket (named pipe on Windows), with the line splitter B uses. Anything
+ * that can open the socket can talk to it before auth, so a line over the cap closes the connection.
  */
-export function openWebSocket(host, port, { onOpen, onMessage, onClose, onError }) {
-  const key = randomBytes(16).toString('base64');
-  const sock = net.connect(port, host);
-  let buf = Buffer.alloc(0);
-  let upgraded = false;
-  let closed = false;
-  let frag = [];
-  let fragLen = 0;
-  let inText = false;
-
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    onClose();
-  };
-  const frame = (opcode, payload) => {
-    const mask = randomBytes(4);
-    const len = payload.length;
-    const head =
-      len < 126
-        ? Buffer.from([0x80 | opcode, 0x80 | len])
-        : len < 65536
-          ? Buffer.from([0x80 | opcode, 0x80 | 126, len >> 8, len & 255])
-          : (() => {
-              const h = Buffer.alloc(10);
-              h[0] = 0x80 | opcode;
-              h[1] = 0x80 | 127;
-              h.writeBigUInt64BE(BigInt(len), 2);
-              return h;
-            })();
-    const body = Buffer.from(payload);
-    for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
-    return Buffer.concat([head, mask, body]);
-  };
-  const drain = () => {
-    for (;;) {
-      if (buf.length < 2) return;
-      const opcode = buf[0] & 0x0f;
-      const fin = (buf[0] & 0x80) !== 0;
-      // Server frames are never masked and use no extensions (RSV bits).
-      if (buf[1] & 0x80 || buf[0] & 0x70) return sock.destroy();
-      let len = buf[1] & 0x7f;
-      let off = 2;
-      if (len === 126) {
-        if (buf.length < 4) return;
-        len = buf.readUInt16BE(2);
-        off = 4;
-      } else if (len === 127) {
-        if (buf.length < 10) return;
-        len = Number(buf.readBigUInt64BE(2));
-        off = 10;
-      }
-      const control = opcode >= 0x8;
-      if (control ? len > 125 || !fin : fragLen + len > MAX_MESSAGE) return sock.destroy();
-      if (buf.length < off + len) return;
-      const payload = buf.subarray(off, off + len);
-      buf = buf.subarray(off + len);
-      if (opcode === 0x8) return sock.end(frame(0x8, Buffer.alloc(0)));
-      if (opcode === 0x9) sock.write(frame(0xa, payload));
-      else if (opcode === 0x1 || opcode === 0x0) {
-        // A continuation needs a text message in progress; a new text frame must not interrupt one.
-        if ((opcode === 0x0) !== inText) return sock.destroy();
-        frag.push(payload);
-        fragLen += len;
-        inText = !fin;
-        if (fin) {
-          const text = Buffer.concat(frag).toString('utf8');
-          frag = [];
-          fragLen = 0;
-          onMessage(text);
-        }
-      } else if (!control) return sock.destroy(); // binary or unknown data frames
-    }
-  };
-
-  sock.on('connect', () =>
-    sock.write(
-      `GET / HTTP/1.1\r\nHost: ${host}:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
-        `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
-    ),
+export function openLineSocket(path, { onMessage, onClose, onError }) {
+  const sock = net.connect(path);
+  sock.on(
+    'data',
+    lineSplitter(onMessage, () => sock.destroy()),
   );
-  sock.on('data', (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    if (!upgraded) {
-      const end = buf.indexOf('\r\n\r\n');
-      if (end < 0) return buf.length > MAX_HEAD ? sock.destroy() : undefined;
-      const head = buf.subarray(0, end).toString('latin1');
-      buf = buf.subarray(end + 4);
-      const accept = createHash('sha1')
-        .update(key + GUID)
-        .digest('base64');
-      const got = /^sec-websocket-accept:\s*(\S+)\s*$/im.exec(head)?.[1];
-      if (!head.startsWith('HTTP/1.1 101') || got !== accept) return sock.destroy();
-      upgraded = true;
-      onOpen();
-    }
-    drain();
-  });
   sock.on('error', (e) => onError?.(e));
-  sock.on('close', finish);
+  sock.on('close', () => onClose());
   return {
-    send: (text) => upgraded && !closed && sock.write(frame(0x1, Buffer.from(text))),
+    send: (msg) => !sock.destroyed && sock.write(encodeLine(msg)),
     close: () => sock.destroy(),
   };
+}
+
+/** Whether `disc.socket` is where a B of this release listens: a socket next to the discovery file, or our pipe. */
+async function trustedSocket(socket, discoveryPath) {
+  if (typeof socket !== 'string') return false;
+  if (process.platform === 'win32') return socket.startsWith(PIPE_PREFIX);
+  if (dirname(socket) !== dirname(discoveryPath)) return false;
+  try {
+    return (await lstat(socket)).isSocket();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -165,7 +80,7 @@ export function createBridge({
   let delay = retryMs;
   /** The discovery file the open connection was made from, to notice a newer B (see `follow`). */
   let connectedTo = null;
-  const sameB = (a, b) => a.pid === b.pid && a.port === b.port && a.token === b.token;
+  const sameB = (a, b) => a.pid === b.pid && a.token === b.token;
   /**
    * Every B writes a new bridge.json, but an open socket never looks at it: after the Stream Deck app is swapped
    * (Elgato <-> OpenDeck) A would stay on the old B for good. Drop the socket when the file names another B.
@@ -217,6 +132,25 @@ export function createBridge({
       return schedule();
     }
     if (stopped || ws) return;
+    if (!(await trustedSocket(disc?.socket, discoveryPath))) {
+      // A 0.3.x Stream Deck plugin names a port: it speaks another bridge major.
+      if (disc?.v !== PROTOCOL_VERSION && typeof disc?.port === 'number') {
+        if (!versionNote) {
+          versionNote = `B speaks bridge ${String(disc.v)}, this plugin ${PROTOCOL_VERSION}`;
+          onChange();
+          log(
+            `bridge: ${versionNote}: update Agent Deck for Orca (both plugins from the same release)`,
+          );
+        }
+      } else
+        log(
+          'bridge: the discovery file names no socket of this user, Stream Deck plugin not running',
+        );
+      setState('b-not-running');
+      delay = Math.min(delay, pollMs);
+      return schedule();
+    }
+    if (stopped || ws) return;
     connectedTo = disc;
     setState('connecting');
     // Challenge-response: the token itself never goes over the wire, and nothing is sent
@@ -224,8 +158,7 @@ export function createBridge({
     const nonce = newNonce();
     let challenge = null;
     let proven = false;
-    const socket = openWebSocket('127.0.0.1', disc.port, {
-      onOpen: () => {},
+    const socket = openLineSocket(disc.socket, {
       onMessage: (text) => {
         let msg;
         try {
@@ -245,29 +178,25 @@ export function createBridge({
         }
         if (msg?.type === 'challenge' && !challenge && NONCE.test(String(msg.nonce))) {
           challenge = msg.nonce;
-          socket.send(
-            JSON.stringify({
-              v: PROTOCOL_VERSION,
-              type: 'auth',
-              nonce,
-              mac: authMac(disc.token, challenge, nonce),
-            }),
-          );
+          socket.send({
+            v: PROTOCOL_VERSION,
+            type: 'auth',
+            nonce,
+            mac: authMac(disc.token, challenge, nonce),
+          });
         } else if (msg?.type === 'proof' && challenge && !proven) {
           if (!macMatches(String(msg.mac), proofMac(disc.token, nonce, challenge))) {
-            log('bridge: peer on the bridge port failed the token proof, closing');
+            log('bridge: peer on the bridge socket failed the token proof, closing');
             return socket.close();
           }
           proven = true;
           clearTimeout(deadline);
-          socket.send(
-            JSON.stringify({
-              v: PROTOCOL_VERSION,
-              type: 'hello',
-              orcaVersion,
-              pluginVersion: PLUGIN_VERSION,
-            }),
-          );
+          socket.send({
+            v: PROTOCOL_VERSION,
+            type: 'hello',
+            orcaVersion,
+            pluginVersion: PLUGIN_VERSION,
+          });
         } else if (!proven) {
           return;
         } else if (msg?.type === 'helloAck') {
@@ -283,8 +212,7 @@ export function createBridge({
           onBridgeMessage(msg);
         }
       },
-      onError: (e) =>
-        log(`bridge: socket error ${e?.code ?? e?.message ?? 'unknown'} on port ${disc.port}`),
+      onError: (e) => log(`bridge: socket error ${e?.code ?? e?.message ?? 'unknown'}`),
       onClose: () => {
         clearTimeout(deadline);
         if (ws === socket) ws = null;
@@ -300,8 +228,8 @@ export function createBridge({
       if (proven) return;
       log(
         challenge
-          ? 'bridge: the peer on the bridge port sent no proof, closing'
-          : 'bridge: no challenge on the bridge port (Stream Deck plugin older than this one, or not Agent Deck for Orca), closing',
+          ? 'bridge: the peer on the bridge socket sent no proof, closing'
+          : 'bridge: no challenge on the bridge socket (not Agent Deck for Orca), closing',
       );
       socket.close();
     }, handshakeMs);
@@ -314,7 +242,7 @@ export function createBridge({
     /** True when handed to a live, acknowledged connection. */
     send: (msg) => {
       if (state !== 'connected' || !ws) return false;
-      ws.send(JSON.stringify(msg));
+      ws.send(msg);
       return true;
     },
     status: () => ({ state, deck, versionNote, session }),
