@@ -8,7 +8,7 @@ vi.mock('@elgato/streamdeck', () => ({
 }));
 
 const { InfoKey, NOTHING_MS } = await import('./info-key.ts');
-type PressResult = 'ok' | 'failed' | 'nothing';
+type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';
 const { AttentionKey } = await import('./attention.ts');
 const { StatusKey } = await import('./status.ts');
 
@@ -88,10 +88,14 @@ describe('an info key answers every press on the key and in the log (0.3.10)', (
     expect(lines().join('\n')).not.toContain('token');
   });
 
-  it('the result is one of ok / failed / nothing', () => {
-    const r: PressResult[] = ['ok', 'failed', 'nothing'];
-    expect(r).toHaveLength(3);
+  it('the result is one of ok / failed / nothing / kept', async () => {
+    const r: PressResult[] = ['ok', 'failed', 'nothing', 'kept'];
+    expect(r).toHaveLength(4);
     expect(NOTHING_MS).toBeGreaterThan(0);
+    // The type is the implementation's, not a copy that may fall behind it again.
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('./info-key.ts', import.meta.url), 'utf8');
+    expect(src).toContain("export type PressResult = 'ok' | 'failed' | 'nothing' | 'kept';");
   });
 
   it('a key that cannot take the alert (gone, host asleep) still has its log line', async () => {
