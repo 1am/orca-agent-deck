@@ -421,12 +421,26 @@ export function createForwarder(bridge, { maxPanes = 500 } = {}) {
 const logPath = () => join(deckDataDir(here()), 'plugin-a.log');
 // After "Uninstall" nothing may write the data dir again.
 let uninstalled = false;
-const fileLog = (msg) =>
-  uninstalled
-    ? Promise.resolve()
-    : mkdir(dirname(logPath()), { recursive: true })
-        .then(() => appendFile(logPath(), `${new Date().toISOString()} ${msg}\n`))
-        .catch(() => {});
+let logQueue = Promise.resolve();
+/**
+ * Appends a line to `file`, in call order. The path is fixed by the caller when the line is logged, never later in
+ * the chain: a home that changes meanwhile (a test that stubs HOME and restores it) must not move the line.
+ */
+const fileLog = (msg, file = logPath()) => {
+  if (uninstalled) return logQueue;
+  const line = `${new Date().toISOString()} ${msg}\n`;
+  // A line still queued when Uninstall runs is dropped, so it cannot bring the removed dir back.
+  logQueue = logQueue
+    .then(async () => {
+      if (uninstalled) return;
+      await mkdir(dirname(file), { recursive: true });
+      await appendFile(file, line);
+    })
+    .catch(() => {});
+  return logQueue;
+};
+/** Resolves once every log line queued so far is written (or failed). */
+export const logWritten = () => logQueue;
 
 /**
  * Removes the Agent Deck for Orca data dir (bridge.json, mappings.json, this plugin's log) and nothing else: the target must be
@@ -968,9 +982,11 @@ export function createLinkNotifier({ bridge, post, delayMs = OFFLINE_PUSH_MS }) 
 
 export default async function activate(orca) {
   uninstalled = false;
+  // The data dir of this worker, resolved once: every line of this activation goes to the same file.
+  const logFile = logPath();
   const log = (m) => {
     orca.log?.(m);
-    void fileLog(m);
+    void fileLog(m, logFile);
   };
   // The worker idles out and is restarted by the next event: reconnect on every activate.
   let forwarder;
@@ -1141,7 +1157,7 @@ export default async function activate(orca) {
     log(
       `status: agent events ${seen.status} (${seen.forwarded} forwarded), last ${ago(seen.lastAt)}; ${forwarder.size()} pane(s) tracked`,
     );
-    log(`status: log file ${logPath()}; also: orca plugin logs 1am.agent-deck`);
+    log(`status: log file ${logFile}; also: orca plugin logs 1am.agent-deck`);
     // Orca's Logs pane never shows orca.log output, but it shows a returned string (max 200 chars)
     // as the toast description of the palette command. This is the visible result.
     return statusSummary({ state, deck, seen, tracked: forwarder.size(), ago, versionNote });

@@ -14,8 +14,17 @@ const resolve = {
   },
 };
 
+// The unit and integration runs use a temp home (test/home-guard.ts); contract tests need the real Orca, so not them.
+const globalSetup = ['test/home-guard.ts'];
+
 export default [
-  { resolve, test: { name: 'unit', include: ['packages/**/*.test.ts', 'scripts/*.test.ts'] } },
+  {
+    resolve,
+    test: { name: 'unit', include: ['packages/**/*.test.ts', 'scripts/*.test.ts'], globalSetup },
+  },
   { resolve, test: { name: 'contract', include: ['test/contract/**/*.test.ts'] } },
-  { resolve, test: { name: 'integration', include: ['test/integration/**/*.test.ts'] } },
+  {
+    resolve,
+    test: { name: 'integration', include: ['test/integration/**/*.test.ts'], globalSetup },
+  },
 ];

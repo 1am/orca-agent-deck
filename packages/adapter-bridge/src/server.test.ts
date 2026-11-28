@@ -21,6 +21,7 @@ import {
 const pluginPath = new URL('../../../orca-plugin/main.mjs', import.meta.url);
 const plugin = (await import(pluginPath.href)) as {
   PLUGIN_VERSION: string;
+  logWritten: () => Promise<void>;
   createBridge: (o: Record<string, unknown>) => {
     ensure: () => Promise<void>;
     status: () => { state: string; deck: unknown };
@@ -73,6 +74,14 @@ function fakeUserDirs(): void {
   vi.stubEnv('APPDATA', join(dir, 'AppData', 'Roaming'));
 }
 
+// Fresh copies of plugin A loaded by a test: afterEach waits for their log writes before it restores HOME.
+const loadedA: (typeof plugin)[] = [];
+async function freshA(tag: string): Promise<typeof plugin> {
+  const a = (await import(`${pluginPath.href}?${tag}=${Math.random()}`)) as typeof plugin;
+  loadedA.push(a);
+  return a;
+}
+
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-'));
   discoveryPath = join(dir, 'bridge.json');
@@ -83,8 +92,10 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  vi.unstubAllEnvs();
   await server.stop();
+  // Plugin A logs under the home it was activated with: let those writes land before the temp home goes.
+  await Promise.all(loadedA.splice(0).map((a) => a.logWritten()));
+  vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -805,7 +816,7 @@ describe('plugin A activate() and the Show status command', () => {
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
-    const fresh = (await import(`${pluginPath.href}?fresh=${Date.now()}`)) as typeof plugin;
+    const fresh = await freshA('fresh');
     await fresh.default(orca);
     await commands.get('deck.status')!();
     expect(logged).toContain('status: Orca plugin connected');
@@ -844,7 +855,7 @@ describe('plugin A activate() and the Show status command', () => {
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
-    const fresh = (await import(`${pluginPath.href}?fresh=${Date.now()}`)) as typeof plugin;
+    const fresh = await freshA('fresh');
     await fresh.default(orca);
     expect(commands.has('deck.map')).toBe(true);
     expect(commands.has('deck.unmap'), 'no pane unmap command: the panel does it').toBe(false);
@@ -936,7 +947,7 @@ describe('Open panel when B cannot open it', () => {
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
-    const fresh = (await import(`${pluginPath.href}?fresh=${Date.now()}`)) as typeof plugin;
+    const fresh = await freshA('fresh');
     await fresh.default({
       version: '1.4.245',
       log: () => {},
@@ -981,7 +992,7 @@ describe('status bar button', () => {
     const d = await readDiscovery(discoveryPath);
     await writeDiscovery(defaultDiscoveryPath(), d!);
     vi.resetModules();
-    const fresh = (await import(`${pluginPath.href}?fresh=${Date.now()}`)) as typeof plugin;
+    const fresh = await freshA('fresh');
     await fresh.default({
       ...base,
       host: {
@@ -998,7 +1009,7 @@ describe('status bar button', () => {
     // Orca before 1.4.248: no host call at all.
     const calls: string[] = [];
     vi.resetModules();
-    const older = (await import(`${pluginPath.href}?older=${Date.now()}`)) as typeof plugin;
+    const older = await freshA('older');
     await older.default({
       ...base,
       host: { has: () => false, call: async (m: string) => calls.push(m) },
@@ -1127,7 +1138,7 @@ describe('plugin A end to end through activate()', () => {
       commands: { register: () => {} },
       events: { on: (n: string, fn: (e: object) => unknown) => handlers.set(n, fn) },
     };
-    const fresh = (await import(`${pluginPath.href}?e2e=${Math.random()}`)) as typeof plugin;
+    const fresh = await freshA('e2e');
     return {
       handlers,
       run: async () => {
