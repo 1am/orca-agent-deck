@@ -112,26 +112,86 @@
 
       // host > repo > branch > tab > pane as optgroups; the group label carries the path.
       /**
-       * `s` cut from the middle with an ellipsis when it is wider (in ems) than `max`; both ends stay.
-       * The last segment (after the last ` > `: the branch name) is kept whole when it fits in the
-       * width, else its end; the start keeps what is left. 24 ems is where the 260 px inspector's
-       * list cut an 11 px label in headless Chrome (0.3.10: 41 characters of
-       * `local > orca-agent-deck > wip/…`, with no sign of a cut).
+       * The list draws a group label in bold and cuts it at its right edge with no sign, so the label
+       * is cut before it is given to the list (0.3.11), from the middle with `…`: both ends stay.
+       * How much room there is, is measured, not guessed (0.3.12: the 24 ems of 0.3.11 still lost the
+       * last character of a long branch name in the real list). The width of a text comes from the
+       * browser itself (a canvas, with the list's own font, bold, as the list draws it) and the room
+       * is the list's inner width less its left inset and a margin at the right (headless Chrome, a
+       * 260 px pane: the list shows 235 px of a label; 228 are asked for). Without a canvas (a test's
+       * DOM) the width is estimated at 11 px a CJK character and .6 of that for the rest, against a
+       * 228 px list. Checked in the real list: test/integration/pi-label-fit.test.ts.
+       */
+      const LABEL_INSET = 14; // px: the list's left inset for a row (7) and a margin at the right (7)
+      const LABEL_FALLBACK_PX = 228; // a 260 px pane's list, when the list is not laid out yet
+      const HEAD_MIN = 66; // the host at the start keeps this (6 ems at 11 px) unless the branch needs the room
+      const SHORT_HEAD = 20; // the start is squeezed to this (2 characters) to keep the branch whole
+      let measure = null;
+      let measureReady = false; // the canvas has the list's font
+      const measurer = () => {
+        if (measure === null) {
+          let ctx = null;
+          try {
+            ctx = document.createElement('canvas').getContext?.('2d') ?? null;
+          } catch {
+            ctx = null;
+          }
+          measure = ctx || false;
+        }
+        return measure || null;
+      };
+      const textWidth = (s) =>
+        measurer()
+          ? measurer().measureText(s).width
+          : [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 11 : 6.6), 0);
+      /** The list's font, bold, as its group labels are drawn; once a page (the font does not change). */
+      function fitLabelsTo(sel) {
+        const m = measurer();
+        if (!m || measureReady) return;
+        try {
+          const cs = typeof getComputedStyle === 'function' ? getComputedStyle(sel) : null;
+          if (!cs || !cs.fontSize || !cs.fontFamily) {
+            measure = false;
+            return;
+          }
+          m.font = `bold ${cs.fontSize} ${cs.fontFamily}`;
+          measureReady = true;
+        } catch {
+          measure = false;
+        }
+      }
+      /** How wide (px) a group label may be drawn in the list. */
+      function labelBudget(sel) {
+        const w = sel.clientWidth;
+        return w > 0 ? w - LABEL_INSET : LABEL_FALLBACK_PX;
+      }
+      /**
+       * `s` cut from the middle with an ellipsis when it is wider than `max` px; both ends stay.
+       * The last segment (after the last ` > `: the branch name) is kept whole when it fits with
+       * the start beside it: the host keeps HEAD_MIN when it can, else is squeezed to a few
+       * characters. A branch that fits neither way is cut from its start, as far as that goes with
+       * the host's HEAD_MIN beside it, so its end stays readable. The start keeps what is left.
        */
       function middleCut(s, max) {
         const chars = [...s];
-        const em = (c) => (c.charCodeAt(0) > 0x2e7f ? 1 : 0.6);
-        if (chars.reduce((w, c) => w + em(c), 0) <= max) return s;
-        const budget = max - 1; // the ellipsis
-        const width = (from, to) => chars.slice(from, to).reduce((w, c) => w + em(c), 0);
-        const HEAD_MIN = 6; // the host at the start is kept at least this wide (ems)
-        // The tail: the whole last segment if it fits, else as much of its end as does, leaving the
-        // head its minimum.
-        const last = chars.lastIndexOf('>') + 1;
-        const tailMax = budget - HEAD_MIN;
-        let tail = last > 0 && width(last, chars.length) <= tailMax ? chars.length - last : 0;
-        while (tail < chars.length - 1 && width(chars.length - tail - 1, chars.length) <= tailMax)
-          tail++;
+        if (textWidth(s) <= max) return s;
+        const budget = max - textWidth('…');
+        const width = (from, to) => textWidth(chars.slice(from, to).join(''));
+        // The tail: the whole last segment when the head keeps its minimum, else when the head keeps
+        // a few characters (the branch name is what the label is read for), else as much of its end
+        // as leaves the head its minimum.
+        let last = chars.lastIndexOf('>') + 1;
+        if (chars[last] === ' ') last++; // the branch name, without the space that separates it
+        const whole = last > 0 ? width(last, chars.length) : Infinity;
+        let tail;
+        if (whole <= budget - HEAD_MIN) tail = chars.length - last;
+        else if (whole <= budget - SHORT_HEAD) tail = chars.length - last;
+        else {
+          const tailMax = budget - HEAD_MIN;
+          tail = 0;
+          while (tail < chars.length - 1 && width(chars.length - tail - 1, chars.length) <= tailMax)
+            tail++;
+        }
         // The head: what is left.
         let head = 0;
         while (
@@ -144,6 +204,8 @@
       function render() {
         const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
         const sel = $('pane');
+        fitLabelsTo(sel);
+        const budget = labelBudget(sel);
         sel.innerHTML = '';
         const groups = new Map();
         for (const p of panes) {
@@ -158,7 +220,7 @@
         }
         for (const [path, list] of groups) {
           const g = document.createElement('optgroup');
-          g.label = middleCut(path || 'Other', 24);
+          g.label = middleCut(path || 'Other', budget);
           for (const p of list) {
             const o = document.createElement('option');
             o.value = p.paneKey;
