@@ -153,6 +153,12 @@ export function createPanelApi(
     },
     /** Whether the panel last said it is in view. */
     inView: () => viewOn,
+    /** Milliseconds from `since` to the panel's first in-view report after it, or null when none came within `waitMs`. */
+    async reportedInView(since, waitMs) {
+      const end = since + waitMs;
+      while (!(viewOn && viewAt >= since) && Date.now() < end) await sleep(25);
+      return viewOn && viewAt >= since ? viewAt - since : null;
+    },
     /** Milliseconds since the panel last said it is in view, null when it never did (or said it is hidden). */
     viewAge: () => (viewOn ? Date.now() - viewAt : null),
     /** A hid the sidebar: forget the report, so the next press shows the panel, and give deck taps back to B at once. */

@@ -880,6 +880,7 @@ describe('plugin A activate() and the Show status command', () => {
         });
     });
     const commands = new Map<string, () => Promise<string | void>>();
+    const panelHandlers = new Map<string, (input?: unknown) => unknown>();
     const orca = {
       version: '1.4.245',
       log: () => {},
@@ -887,6 +888,13 @@ describe('plugin A activate() and the Show status command', () => {
         register: (id: string, fn: () => Promise<string | void>) => commands.set(id, fn),
       },
       events: { on: () => {} },
+      // The real panel says it is in view once Orca shows it.
+      panels: {
+        handle: (id: string, fn: (input?: unknown) => unknown) => panelHandlers.set(id, fn),
+        post: (id: string) => {
+          if (id === 'panel.opened') panelHandlers.get('deck.panelView')?.({ on: true });
+        },
+      },
     };
     fakeUserDirs();
     const { writeDiscovery } = await import('./discovery.ts');
@@ -1005,6 +1013,135 @@ describe('Open panel when B cannot open it', () => {
     expect(await commands.get('deck.map')!()).toBe(
       'Could not open the Agent Deck panel: open it from the sidebar',
     );
+  });
+});
+
+describe('the shortcut leaves one outcome line per press', () => {
+  type Handler = (input?: unknown) => unknown;
+  /** Plugin A activated against a real B; `deckAtHello` is what helloAck says, `open` how B answers openPanel. */
+  async function boot(o: {
+    bUp?: boolean;
+    deckAtHello?: boolean;
+    open?: { ok: true } | { ok: false; reason: 'refused' | 'unavailable' };
+    panelReports?: boolean;
+  }) {
+    server = new BridgeServer({
+      discoveryPath,
+      ports: [0],
+      deck: () => ({ connected: o.deckAtHello ?? true, devices: [] }),
+    });
+    fakeUserDirs();
+    if (o.bUp !== false) {
+      await server.start();
+      server.on('message', (m) => {
+        if (m.type === 'openPanel')
+          server.send({
+            v: PROTOCOL_VERSION,
+            type: 'openPanelResult',
+            requestId: m.requestId,
+            ...(o.open ?? { ok: true }),
+          });
+      });
+      const { writeDiscovery } = await import('./discovery.ts');
+      const { defaultDiscoveryPath } = await import('./paths.ts');
+      await writeDiscovery(defaultDiscoveryPath(), (await readDiscovery(discoveryPath))!);
+    }
+    const commands = new Map<string, () => Promise<string | void>>();
+    const handlers = new Map<string, Handler>();
+    const logged: string[] = [];
+    const hostCalls: unknown[] = [];
+    vi.resetModules();
+    const fresh = await freshA('toggle');
+    await fresh.default({
+      version: '1.4.245',
+      log: (m: string) => logged.push(m),
+      commands: {
+        register: (id: string, fn: () => Promise<string | void>) => commands.set(id, fn),
+      },
+      events: { on: () => {} },
+      host: { has: () => false, call: async (...a: unknown[]) => void hostCalls.push(a) },
+      panels: {
+        handle: (id: string, fn: Handler) => handlers.set(id, fn),
+        // The real panel says it is in view once Orca shows it.
+        post: (id: string) => {
+          if (id === 'panel.opened' && o.panelReports !== false)
+            setTimeout(() => handlers.get('deck.panelView')?.({ on: true }), 30);
+        },
+      },
+    });
+    if (o.bUp !== false) await until(() => server.connection !== null);
+    const press = () => commands.get('deck.map')!();
+    const outcomes = () =>
+      logged.filter(
+        (l) =>
+          l.startsWith('panel toggle: ') &&
+          !l.includes('in view true') &&
+          !l.includes('in view false'),
+      );
+    return { press, outcomes, handlers, hostCalls };
+  }
+
+  it('B not running', async () => {
+    const a = await boot({ bUp: false });
+    expect(await a.press()).toBe('Stream Deck plugin not running');
+    expect(a.outcomes()).toEqual(['panel toggle: B not running']);
+  });
+
+  it('deck not connected', async () => {
+    const a = await boot({ deckAtHello: false });
+    expect(await a.press()).toBe('Stream Deck not connected');
+    expect(a.outcomes()).toEqual(['panel toggle: deck not connected']);
+  });
+
+  it('a deck that connected after the handshake opens the panel: the last deckState wins over helloAck', async () => {
+    const a = await boot({ deckAtHello: false });
+    server.send({
+      v: PROTOCOL_VERSION,
+      type: 'deckState',
+      connected: true,
+      model: '0',
+      cols: 5,
+      rows: 3,
+      keys: [],
+      layout: [],
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await a.press()).toBe('Agent Deck panel');
+    expect(a.outcomes()[0]).toBe('panel toggle: open ok');
+  });
+
+  it.each(['refused', 'unavailable'] as const)('open %s', async (reason) => {
+    const a = await boot({ open: { ok: false, reason } });
+    expect(await a.press()).toBe('Could not open the Agent Deck panel: open it from the sidebar');
+    expect(a.outcomes()).toEqual([`panel toggle: open ${reason}`]);
+  });
+
+  it('open ok, then how soon the panel said it is in view', async () => {
+    const a = await boot({});
+    expect(await a.press()).toBe('Agent Deck panel');
+    const [ok, inView, ...rest] = a.outcomes();
+    expect(ok).toBe('panel toggle: open ok');
+    expect(inView).toMatch(/^panel toggle: in view after \d+ ms$/);
+    expect(rest).toEqual([]);
+  });
+
+  it('open ok without an in-view report within 1 s: says where to find the panel', async () => {
+    const a = await boot({ panelReports: false });
+    expect(await a.press()).toBe(
+      'Agent Deck panel: if it is not showing, open it from the right sidebar',
+    );
+    expect(a.outcomes()).toEqual([
+      'panel toggle: open ok',
+      'panel toggle: no in-view report within 1 s',
+    ]);
+  });
+
+  it('hidden', async () => {
+    const a = await boot({});
+    a.handlers.get('deck.panelView')!({ on: true });
+    expect(await a.press()).toBe('Agent Deck panel hidden (the right sidebar)');
+    expect(a.outcomes()).toEqual(['panel toggle: hidden']);
+    expect(a.hostCalls).toEqual([['commands.run', { action: 'sidebar.right.toggle' }]]);
   });
 });
 

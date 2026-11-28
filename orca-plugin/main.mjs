@@ -862,6 +862,12 @@ function createPanelApi(
     },
     /** Whether the panel last said it is in view. */
     inView: () => viewOn,
+    /** Milliseconds from `since` to the panel's first in-view report after it, or null when none came within `waitMs`. */
+    async reportedInView(since, waitMs) {
+      const end = since + waitMs;
+      while (!(viewOn && viewAt >= since) && Date.now() < end) await sleep(25);
+      return viewOn && viewAt >= since ? viewAt - since : null;
+    },
     /** Milliseconds since the panel last said it is in view, null when it never did (or said it is hidden). */
     viewAge: () => (viewOn ? Date.now() - viewAt : null),
     /** A hid the sidebar: forget the report, so the next press shows the panel, and give deck taps back to B at once. */
@@ -958,6 +964,8 @@ function createLinkNotifier({ bridge, post, delayMs = OFFLINE_PUSH_MS }) {
 // Never log tokens or terminal content.
 
 const PANEL_ID = 'deck';
+/** How long an opened panel has to say it is in view; it does within a few hundred ms. */
+const IN_VIEW_WAIT_MS = 1000;
 
 const logPath = () => join(deckDataDir(), 'plugin-a.log');
 // After "Uninstall" nothing may write the data dir again.
@@ -1034,13 +1042,17 @@ async function activate(orca) {
   const canShowItem = orca.host?.has?.('statusBar.update') === true;
   let shownItem = '';
   let lastDeck = { session: -1, connected: null };
+  /**
+   * Whether the Stream Deck app shows a device: the last `deckState` of this connection, else what `helloAck` said.
+   * `helloAck` alone goes stale when the deck connects (or goes) after the handshake.
+   */
+  const deckConnected = () => {
+    const s = bridge.status();
+    return lastDeck.session === s.session ? lastDeck.connected : s.deck?.connected === true;
+  };
   const updateItem = () => {
     if (!canShowItem) return;
-    const s = bridge.status();
-    const item = statusBarItem({
-      ...s,
-      deckConnected: lastDeck.session === s.session ? lastDeck.connected : null,
-    });
+    const item = statusBarItem({ ...bridge.status(), deckConnected: deckConnected() });
     const sig = JSON.stringify(item);
     if (!item || sig === shownItem) return;
     shownItem = sig;
@@ -1114,23 +1126,36 @@ async function activate(orca) {
   // The status bar button, the shortcut and the palette toggle the Agent Deck panel: in view, they hide the right
   // sidebar (`commands.run`, which needs the workspace:write capability; Orca's API cannot hide a single panel);
   // otherwise B shows the panel, which opens the key of the pane Orca has focused, if it is on one.
+  // Every press leaves one outcome line (never content), and an opened panel one more: whether it said it is in view.
   orca.commands.register('deck.map', async () => {
     log(
       `panel toggle: in view ${panelApi.inView()} (last report ${panelApi.viewAge() ?? 'none'} ms ago)`,
     );
-    if (await hideIfInView()) return 'Agent Deck panel hidden (the right sidebar)';
+    const outcome = (what, text) => (log(`panel toggle: ${what}`), text);
+    if (await hideIfInView())
+      return outcome('hidden', 'Agent Deck panel hidden (the right sidebar)');
     await bridge.ensure();
     await new Promise((r) => setTimeout(r, 300));
-    const { state, deck } = bridge.status();
-    if (state !== 'connected') return 'Stream Deck plugin not running';
-    if (!deck?.connected) return 'Stream Deck not connected';
+    if (bridge.status().state !== 'connected')
+      return outcome('B not running', 'Stream Deck plugin not running');
+    if (!deckConnected()) return outcome('deck not connected', 'Stream Deck not connected');
     const opened = await panelApi.open(PANEL_ID);
-    if (!opened.ok) {
-      log(`panel not opened (${opened.reason})`);
-      return 'Could not open the Agent Deck panel: open it from the sidebar';
-    }
+    if (!opened.ok)
+      return outcome(
+        `open ${opened.reason}`,
+        'Could not open the Agent Deck panel: open it from the sidebar',
+      );
+    log('panel toggle: open ok');
+    const since = Date.now();
     panelApi.opened();
-    return 'Agent Deck panel';
+    const ms = await panelApi.reportedInView(since, IN_VIEW_WAIT_MS);
+    // Orca said it showed the panel, but the panel never said so: tell the user where else to find it.
+    if (ms === null)
+      return outcome(
+        `no in-view report within ${IN_VIEW_WAIT_MS / 1000} s`,
+        'Agent Deck panel: if it is not showing, open it from the right sidebar',
+      );
+    return outcome(`in view after ${ms} ms`, 'Agent Deck panel');
   });
   // Orca's plugin API has no confirm dialog (and notifications stay off), so Uninstall asks twice: the first run only arms.
   let armedAt = 0;
