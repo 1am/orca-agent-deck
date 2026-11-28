@@ -10,6 +10,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Changed
 
+- **The two plugins now talk over a private socket in your user folder instead of a local network port.** Nothing else on the computer can reach it.
 - **Both plugins must be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.
 
 ### Fixed
@@ -19,6 +20,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Removed
 
+- **The `ORCA_DECK_BRIDGE_PORTS` setting.**
 - **The Auto-fill button in the key settings.** A key shows the pane you pinned to it, or nothing; Unassign empties it. Auto-fill had been off since 0.1.0, so no key changes.
 
 ## [0.3.2] - 2026-11-22

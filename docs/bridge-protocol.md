@@ -6,7 +6,7 @@ Reference for the messages exchanged between **A** (the Orca plugin, a trusted w
 
 - **A pushes, B owns state and acts.** A forwards events only it receives (agent status, the Orca panel's key clicks). B holds the status model, the mapping store and the deck, and answers with acks, the deck and the result of each key click.
 - B is the server (long-lived), A is the client and may come and go: Orca stops an idle worker and restarts it on the next event, so a disconnect is normal and B keeps the last known state.
-- Every message is a UTF-8 JSON object with `v` (protocol major, number) and `type` (string). One connection carries one A at a time; a newer authenticated connection replaces the old one (close code 4003).
+- Every message is a UTF-8 JSON object with `v` (protocol major, number) and `type` (string). One connection carries one A at a time; a newer authenticated connection replaces the old one (B logs `replaced`).
 - The transport only has to deliver whole messages in order. See [Transport binding](#transport-binding).
 
 ## Handshake
@@ -18,7 +18,7 @@ sequenceDiagram
   A->>B: connect
   B->>A: challenge { nonce: nonceB }
   A->>B: auth { nonce: nonceA, mac: HMAC(token, "orca-deck/auth/v1" || nonceB || nonceA) }
-  Note over B: checks mac, else close 4001
+  Note over B: checks mac, else closes (unauthorized)
   B->>A: proof { mac: HMAC(token, "orca-deck/proof/v1" || nonceA || nonceB) }
   Note over A: checks mac, else closes
   A->>B: hello { orcaVersion, pluginVersion }
@@ -35,9 +35,9 @@ sequenceDiagram
 | Side | Limit | On failure |
 | --- | --- | --- |
 | A | 5 s from connect to a verified `proof` (`HANDSHAKE_MS`) | logs the cause (no challenge: older or foreign peer; no proof; bad proof), closes, retries with backoff (1 s doubling to 30 s) |
-| B | 2 s from accept to `hello` (`HELLO_MS`) | closes 4000 |
-| B | wrong or missing `mac`, wrong first message, malformed message before auth | closes 4001 |
-| B | `hello` without the challenge handshake (A older than B) | closes 4001 and records `outdatedPeerAt` so the deck can say "update the Orca plugin" |
+| B | 2 s from accept to `hello` (`HELLO_MS`) | closes (`hello timeout`) |
+| B | wrong or missing `mac`, wrong first message, a line that is not JSON before auth | closes (`unauthorized`) |
+| B | `hello` without the challenge handshake (A older than B) | closes (`unauthorized`) and records `outdatedPeerAt` so the deck can say "update the Orca plugin" |
 
 ## Messages A -> B
 
@@ -78,16 +78,16 @@ Fields marked `?` are optional, `null` marks nullable. All carry `v` and `type`.
 
 ## Versioning
 
-- `PROTOCOL_VERSION` (`v`) is the major version, currently 2. A message with another `v` throws `UnsupportedVersionError`; B closes the connection with **4002**, logs the received version and, when the peer proved the token, records `outdatedPeerAt` (the Setup list says the Orca plugin is outdated). A that gets a message of another major from a proven B logs "B speaks bridge N", closes, and its status bar and status command say "Update Agent Deck for Orca".
+- `PROTOCOL_VERSION` (`v`) is the major version, currently 2. A message with another `v` throws `UnsupportedVersionError`; B closes the connection (`unsupported protocol version`), logs the received version and, when the peer proved the token, records `outdatedPeerAt` (the Setup list says the Orca plugin is outdated). A that gets a message of another major from a proven B logs "B speaks bridge N", closes, and its status bar and status command say "Update Agent Deck for Orca".
 - **One release, one major.** The Stream Deck plugin and the Orca plugin ship together, so there are no feature levels inside a major: both sides send every frame of their major. A breaking change bumps `v` and both sides ship in the same release. Version 2 (0.4.0) dropped the feature levels of version 1 (a level number in `hello` and `helloAck`), the two frames no side sent any more (a workspace event and a replay request), renamed the click result to `assignResult` (with the key number instead of a page and index), dropped `workspaceId` and `receivedAt` from `agentStatus` and `label` and `detail` from `deckState.panes`, and made `deckState.layout` and the pane name parts required.
 - **Adding an optional field needs no bump.** zod objects strip unknown keys, so an old receiver ignores a field it does not know; a new receiver treats the field as optional. Removing or renaming a field, changing a meaning, or adding a required field is breaking.
 - Changing the handshake is breaking; changing only the transport binding is not.
 
 ## Limits
 
-- At most **256 KiB** per message (`MAX_MESSAGE` in A, `MAX_PAYLOAD` in B). Real messages are well under 1 KiB. An oversized message closes the connection on both sides.
-- At most 2 unauthenticated connections are held by B; a new one evicts the oldest (close 4004).
-- Close codes used by B: 4000 hello timeout, 4001 unauthorized, 4002 unsupported version, 4003 replaced, 4004 evicted.
+- At most **256 KiB** per line (`MAX_LINE` in `packages/adapter-bridge/src/wire.ts`, used by both sides). Real messages are well under 1 KiB. A longer line, or a longer tail without a newline, closes the connection on both sides.
+- At most 2 unauthenticated connections are held by B; a new one evicts the oldest (`evicted`).
+- A socket has no close codes: B logs why it closed a connection (`bridge connection closed: <reason>`, reasons `hello timeout`, `unauthorized`, `unsupported protocol version`, `replaced`, `evicted`, `line over the size cap`) and closes it.
 
 ## Transport binding
 
@@ -95,5 +95,6 @@ The only part of this document that depends on the channel.
 
 | Channel | Framing |
 | --- | --- |
-| WebSocket on loopback (today) | one JSON message per text frame; close codes above are WebSocket close codes |
-| Unix socket / named pipe (planned, task #153) | one JSON message per line (NDJSON); the close codes become a log entry and a closed socket |
+| Unix socket `bridge.sock` in the data dir (macOS, Linux); named pipe `\\.\pipe\orca-deck-<user>` (Windows) | one JSON message per line (UTF-8, `\n`), written and split by the shared `packages/adapter-bridge/src/wire.ts` |
+
+The discovery file `bridge.json` names the socket: `{ v, socket, token, pid }`. A connects only to a socket in the same folder as that file (or this user's pipe on Windows) and checks that it is a socket. A discovery file that names a `port` is from a 0.3.x Stream Deck plugin (bridge 1): A says to update.

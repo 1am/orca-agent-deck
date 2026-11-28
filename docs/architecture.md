@@ -23,7 +23,7 @@ flowchart LR
     subgraph SDApp["Elgato Stream Deck app"]
       SDK["Plugin SDK host"]
       subgraph B["Plugin B: child process on the app's bundled Node 20"]
-        BS["BridgeServer<br/>ws 127.0.0.1:47800-47809"]
+        BS["BridgeServer<br/>unix socket ~/.orca-deck/bridge.sock<br/>(named pipe on Windows)"]
         FEED["BridgeStatusFeed"]
         BA["BridgedAdapter"]
         RX["RuntimeExec + CliAdapter"]
@@ -71,17 +71,17 @@ Plugin A cannot be the only path between Orca and B:
 - **A is not always running.** Orca starts the worker on an event and stops it after about 10 minutes without events. Nothing outside Orca can start it, so a key press or the 2 s poll after a quiet period would have nobody to answer. B must work while A sleeps; A only makes status changes arrive sooner.
 - **A is optional.** With A missing or disabled the deck still works from polling (the Status key's "slow updates").
 
-So the split is: A pushes (events only it receives), B pulls and acts (calls only the runtime answers). The bridge could be a unix socket in `~/.orca-deck` (mode 0600) instead of loopback TCP: no port, no browser reachability, file permissions instead of a token. It stays a WebSocket today because it was the first path verified and it works the same on Windows; switching is a backlog option, not a fix.
+So the split is: A pushes (events only it receives), B pulls and acts (calls only the runtime answers). The bridge is a unix socket in `~/.orca-deck` (mode 0600, in the 0700 dir), a named pipe on Windows: no port, nothing a browser can reach, file permissions plus the token handshake.
 
 Message formats, handshake and versioning are in [bridge-protocol.md](bridge-protocol.md); this file keeps the transport and security details.
 
 ## Network surface
 
-Everything listens on loopback or is a local file/socket. Nothing accepts traffic from other machines.
+Everything is a local socket, a named pipe or listens on loopback. Nothing accepts traffic from other machines.
 
 | Endpoint | Owner | Bind / path | Who connects | Auth |
 |---|---|---|---|---|
-| Bridge WebSocket | Plugin B (`packages/adapter-bridge/src/server.ts`) | `127.0.0.1`, first free port of 47800-47809 (`ORCA_DECK_BRIDGE_PORTS`, a comma list where `0` means any free port, replaces the range for tests; a malformed value is ignored with one log line) | Plugin A only | 32-byte token from `bridge.json` (0600 in a 0700 dir, rotated per start; refused when a symlink, foreign-owned or readable by others. On Windows, which has no mode bits, only the symlink check applies and the user profile's ACL keeps it private), never sent: A and B prove it to each other with HMAC-SHA256 over two 16-byte nonces and a direction label before A sends anything; upgrades with an `Origin` header (browsers), a `Host` other than `127.0.0.1:<port>` (DNS rebinding) or from a non-loopback address are refused (401); frames over 256 KiB close the socket on both sides; 2 s to finish the handshake, at most 2 pending connections (a new one evicts the oldest) |
+| Bridge socket | Plugin B (`packages/adapter-bridge/src/server.ts`) | unix socket `~/.orca-deck/bridge.sock` (0600 in the 0700 data dir; a stale one is removed before listening, and B never removes a newer B's socket), named pipe `\\.\pipe\orca-deck-<user>` on Windows (retried every 500 ms for up to 10 s while an older B holds it). One JSON message per line | Plugin A only, after checking the path is a socket next to `bridge.json` | 32-byte token from `bridge.json` (0600 in a 0700 dir, rotated per start; refused when a symlink, foreign-owned or readable by others. On Windows, which has no mode bits, only the symlink check applies and the user profile's ACL keeps it private), never sent: A and B prove it to each other with HMAC-SHA256 over two 16-byte nonces and a direction label before A sends anything; a line over 256 KiB or one that is not JSON before auth closes the connection; 2 s to finish the handshake, at most 2 pending connections (a new one evicts the oldest) |
 | Orca runtime socket | Orca | unix socket `o-<pid>-<id>.sock` (0600); named pipe `\\.\pipe\orca-<pid>-<id>` on Windows | Plugin B, `orca` CLI | `authToken` from `orca-runtime.json` (0600) in every request; rotated on each Orca start. Never logged. Windows pipe names are visible to every local account, so with Orca stopped and a stale `orca-runtime.json` another account could open the old name and receive a token that no longer works. |
 | Orca paired-device WebSocket | Orca | `ws://127.0.0.1:6768` | Not used by us (needs an E2EE handshake) | Orca's |
 | Stream Deck SDK WebSocket | Elgato app | `127.0.0.1`, port passed to B at launch | Plugin B (client) | Registration UUID from the app |
@@ -188,11 +188,11 @@ sequenceDiagram
   participant D as bridge.json
   participant O as Orca
   participant A as Plugin A worker
-  B->>B: listen 127.0.0.1:47800 (next port if busy)
-  B->>D: {v, port, token, pid} mode 0600
+  B->>B: listen ~/.orca-deck/bridge.sock (0600; named pipe on Windows)
+  B->>D: {v, socket, token, pid} mode 0600
   O->>A: start worker on the first event
-  A->>D: read port + token (private file only)
-  A->>B: WebSocket upgrade (no Origin, Host 127.0.0.1:port)
+  A->>D: read socket + token (private file only)
+  A->>B: connect (a socket next to bridge.json only), one JSON message per line
   B-->>A: challenge {nonceB}
   A->>B: auth {nonceA, mac: HMAC(token, "auth" + nonceB + nonceA)}
   B-->>A: proof {mac: HMAC(token, "proof" + nonceA + nonceB)}
@@ -201,10 +201,10 @@ sequenceDiagram
   B-->>A: helloAck {deck: connected, devices}
   A->>B: replay last agentStatus per pane
   Note over A,B: ~10 min without events: Orca stops the worker, B keeps the last state ("asleep", not an error)
-  B--xA: Elgato app restarts B: new port/token
+  B--xA: Elgato app restarts B: new token
   A->>D: re-read after a failed connect, backoff 1 s to 30 s
-  Note over A,D: connected: A re-reads bridge.json every 5 s - another pid/port/token (a newer B) drops the socket and A connects to it
+  Note over A,D: connected: A re-reads bridge.json every 5 s - another pid/token (a newer B, which took the socket path over) drops the connection and A connects to it
   Note over B: the host quits: B sees its parent pid change or vanish (checked every 2 s), closes the bridge, removes bridge.json only if it still names itself, exits
 ```
 
-Both Stream Deck apps swap freely: the SDK reports no closed host socket, so B polls its parent pid (`watchHost`, `packages/streamdeck-plugin/src/host-watch.ts`) and exits when the host is gone, instead of staying as an orphan on its bridge port. A newer B just overwrites `bridge.json`; the older one, once it exits, leaves that file alone (`BridgeServer.stop` checks pid and token).
+Both Stream Deck apps swap freely: the SDK reports no closed host socket, so B polls its parent pid (`watchHost`, `packages/streamdeck-plugin/src/host-watch.ts`) and exits when the host is gone, instead of staying as an orphan on the bridge socket. A newer B just overwrites `bridge.json`; the older one, once it exits, leaves that file alone (`BridgeServer.stop` checks pid and token).
