@@ -1,5 +1,19 @@
 export type AgentState = 'working' | 'waiting' | 'blocked' | 'done' | 'idle';
 
+/**
+ * Why a pane's process ended, as Orca 1.4.279 lists it (`terminal-exit-cause.ts`). An earlier Orca
+ * sent `crash` / `nonzero` / `clean`; a scenario picks those with the cause names `crash`, `nonzero`,
+ * `clean`, and the object kinds with `exited:0`, `exited:<n>`, `signaled`, `closed`, `unknown`.
+ */
+export type ExitCause =
+  | { kind: 'operator_close' }
+  | { kind: 'signaled'; signal: string }
+  | { kind: 'exited'; exitCode: number }
+  | {
+      kind: 'unknown';
+      reason: 'stop_unverified' | 'host_lost' | 'host_status_unavailable' | 'cause_unreported';
+    };
+
 export interface Pane {
   /** The scenario's name for the pane; tab and leaf ids default to `tab-1` and `leaf-<key>`. */
   key: string;
@@ -11,7 +25,7 @@ export interface Pane {
   executionHostId: string;
   connected: boolean;
   /** Set when the pane's process ended: Orca reports it with `connected: false`. */
-  exitCause?: 'crash' | 'nonzero' | 'clean' | null;
+  exitCause?: ExitCause | null;
   preview: string;
   lastOutputAt: number;
   agent: {
@@ -148,12 +162,24 @@ function note(s: SimState, msg: string): void {
   s.log.push(`t+${s.now - BASE_TIME}ms ${msg}`);
 }
 
+/** The sim's name of an end (`orca.pane.exit` `cause`) as Orca 1.4.279 lists it. */
+export function exitCauseOf(cause: string): ExitCause {
+  if (cause === 'crash') return { kind: 'signaled', signal: 'SIGKILL' };
+  if (cause === 'nonzero') return { kind: 'exited', exitCode: 1 };
+  if (cause === 'clean') return { kind: 'exited', exitCode: 0 };
+  if (cause === 'closed') return { kind: 'operator_close' };
+  if (cause === 'unknown') return { kind: 'unknown', reason: 'cause_unreported' };
+  const m = /^exited:(\d+)$/.exec(cause);
+  if (m) return { kind: 'exited', exitCode: Number(m[1]) };
+  return { kind: 'unknown', reason: 'cause_unreported' };
+}
+
 /** The pane's process ended: Orca lists it as disconnected with the cause, and its agent is gone. */
-export function exitPane(s: SimState, paneId: string, cause: 'crash' | 'nonzero' | 'clean'): void {
+export function exitPane(s: SimState, paneId: string, cause: string): void {
   const p = s.panes.find((x) => x.key === paneId);
   if (!p) return;
   p.connected = false;
-  p.exitCause = cause;
+  p.exitCause = exitCauseOf(cause);
   p.agentIdentity = null;
   p.agent = null;
   note(s, `pane ${paneId} exited (${cause})`);

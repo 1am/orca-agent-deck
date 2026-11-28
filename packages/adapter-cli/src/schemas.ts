@@ -43,6 +43,34 @@ export const hostScope = z.object({
   omittedHostIds: nullishDefault(z.array(z.string()), []),
 });
 
+/** What a pane's ended process means to the deck: the values core draws. */
+export type ExitCause = 'crash' | 'nonzero' | 'clean';
+
+/**
+ * Orca lists why a pane's process ended as `{kind}`: `exited` with an `exitCode`, `signaled`, or
+ * `operator_close` / `unknown` for an end that is nobody's error. Mapped onto the three values the
+ * deck knows (`status.ts`): a non-zero exit is `nonzero`, a zero exit `clean`, a signal `crash`, and
+ * everything else null. An earlier Orca sent the three strings themselves; they still read. A missing
+ * or unreadable cause is null, so a terminal is never dropped for it.
+ */
+export const exitCause = z
+  .union([
+    z.enum(['crash', 'nonzero', 'clean']),
+    z.object({
+      kind: z.string(),
+      exitCode: z.number().nullish(),
+      signal: z.unknown().optional(),
+    }),
+    z.null(),
+    z.undefined(),
+  ])
+  .transform((v): ExitCause | null => {
+    if (v === null || v === undefined || typeof v === 'string') return v ?? null;
+    if (v.kind === 'exited') return v.exitCode === 0 ? 'clean' : 'nonzero';
+    if (v.kind === 'signaled') return 'crash';
+    return null;
+  });
+
 export const terminal = z.object({
   handle: z.string(),
   worktreeId: z.string(),
@@ -51,7 +79,8 @@ export const terminal = z.object({
   title: nullishDefault(z.string(), ''),
   paneTitle: z.string().nullish(),
   connected: z.boolean(),
-  exitCause: z.enum(['crash', 'nonzero', 'clean']).nullish(),
+  /** Orca 1.4.279's object form (or the three strings an earlier Orca sent), read as the old three values. */
+  exitCause: exitCause,
   executionHostId: nullishDefault(z.string(), 'local'),
   agentIdentity: z.string().nullish(),
   worktreePath: z.string().nullish(),

@@ -15,6 +15,77 @@ it('parses terminal list fixture', () => {
   expect(r.result.terminals[0]?.executionHostId).toBe('local');
 });
 
+it('reads the exit cause as Orca 1.4.279 lists it, an object, without dropping the terminal', () => {
+  takeSchemaIssues();
+  const r = terminalListResponse.parse(
+    listOf([
+      terminalEntry({ handle: 'h-exit-1', exitCause: { kind: 'exited', exitCode: 1 } }),
+      terminalEntry({ handle: 'h-exit-0', exitCause: { kind: 'exited', exitCode: 0 } }),
+      terminalEntry({ handle: 'h-sig', exitCause: { kind: 'signaled', signal: 'SIGKILL' } }),
+      terminalEntry({ handle: 'h-closed', exitCause: { kind: 'operator_close' } }),
+      terminalEntry({
+        handle: 'h-unknown',
+        exitCause: { kind: 'unknown', reason: 'cause_unreported' },
+      }),
+      terminalEntry({ handle: 'h-exit-null', exitCause: { kind: 'exited', exitCode: null } }),
+      terminalEntry({ handle: 'h-new-kind', exitCause: { kind: 'something_new' } }),
+      terminalEntry({ handle: 'h-null', exitCause: null }),
+      // An earlier Orca sent the three strings; they still read the same.
+      terminalEntry({ handle: 'h-old-crash', exitCause: 'crash' }),
+      terminalEntry({ handle: 'h-old-clean', exitCause: 'clean' }),
+      terminalEntry({ handle: 'h-missing' }),
+      // The object may carry fields this adapter does not know.
+      terminalEntry({
+        handle: 'h-extra',
+        exitCause: { kind: 'exited', exitCode: 3, initialOutputDiagnostic: { hint: 'x' } },
+      }),
+    ]),
+  );
+  const byHandle = new Map(r.result.terminals.map((t) => [t.handle, t.exitCause]));
+  expect(byHandle.get('h-exit-1')).toBe('nonzero');
+  expect(byHandle.get('h-exit-0')).toBe('clean');
+  expect(byHandle.get('h-sig')).toBe('crash');
+  expect(byHandle.get('h-closed')).toBeNull();
+  expect(byHandle.get('h-unknown')).toBeNull();
+  expect(byHandle.get('h-exit-null')).toBe('nonzero');
+  expect(byHandle.get('h-new-kind')).toBeNull();
+  expect(byHandle.get('h-null')).toBeNull();
+  expect(byHandle.get('h-old-crash')).toBe('crash');
+  expect(byHandle.get('h-old-clean')).toBe('clean');
+  expect(byHandle.get('h-missing')).toBeNull();
+  expect(byHandle.get('h-extra')).toBe('nonzero');
+  // Nothing was dropped: every listed terminal reached the deck.
+  expect(r.result.terminals).toHaveLength(12);
+  expect(takeSchemaIssues()).toEqual([]);
+});
+
+/** Every terminal of the current `orca terminal list` fixture has a readable exit cause. */
+it('the terminal list fixture keeps every terminal', () => {
+  takeSchemaIssues();
+  const raw = fx('terminal-list.json') as { result: { terminals: unknown[] } };
+  const r = terminalListResponse.parse(raw);
+  expect(r.result.terminals).toHaveLength(raw.result.terminals.length);
+  expect(takeSchemaIssues()).toEqual([]);
+});
+
+it('keeps every terminal of a 1.4.279 listing: the four with an object exitCause are not dropped', () => {
+  // Captured from Orca 1.4.279 (handles, ids, titles and paths replaced). 0.3.5 dropped the four
+  // terminals that carry `{kind: 'operator_close'}` (log: `exitCause invalid_type`), so the PI
+  // offered fewer panes than Orca has.
+  takeSchemaIssues();
+  const raw = fx('terminal-list-1.4.279.json') as {
+    result: { terminals: { exitCause: unknown }[]; totalCount: number };
+  };
+  const r = terminalListResponse.parse(raw);
+  expect(r.result.terminals).toHaveLength(raw.result.terminals.length);
+  expect(r.result.terminals).toHaveLength(raw.result.totalCount);
+  expect(r.result.terminals.filter((t) => t.exitCause === 'crash')).toHaveLength(0);
+  // The four operator_close causes read as null, as do the nine that carry none.
+  expect(r.result.terminals.filter((t) => t.exitCause === null)).toHaveLength(13);
+  expect(raw.result.terminals.filter((t) => t.exitCause != null)).toHaveLength(4);
+  expect(takeSchemaIssues()).toEqual([]);
+});
+
 it('parses worktree ps fixture', () => {
   const r = worktreePsResponse.parse(fx('worktree-ps.json'));
   expect(r.result.worktrees[0]?.agents[0]?.paneKey).toContain(':');

@@ -68,8 +68,17 @@ export const stepSchema = z.discriminatedUnion('do', [
     /** The agent's last message as `worktree ps` reports it (`lastAssistantMessage`); a final question makes the key ask. */
     message: z.string().optional(),
   }),
-  /** The pane's process ends (a crash, a non-zero exit, or a clean one): Orca lists it disconnected with the cause. */
-  step('orca.pane.exit', { pane, cause: z.enum(['crash', 'nonzero', 'clean']) }),
+  /**
+   * The pane's process ends: Orca lists it disconnected with the cause. `crash`, `nonzero`, `clean`
+   * name the old three values; `exited:<code>`, `signaled`, `closed` (operator_close) and `unknown`
+   * name the object kinds Orca 1.4.279 sends.
+   */
+  step('orca.pane.exit', {
+    pane,
+    cause: z
+      .enum(['crash', 'nonzero', 'clean', 'signaled', 'closed', 'unknown'])
+      .or(z.string().regex(/^exited:\d+$/)),
+  }),
   step('orca.host.add', {
     id: z.string(),
     kind: z.enum(['local', 'ssh', 'runtime']),

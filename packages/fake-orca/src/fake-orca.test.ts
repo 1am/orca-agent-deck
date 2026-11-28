@@ -26,7 +26,10 @@ const terminalSchema = z.object({
   paneTitle: z.string().nullable(),
   agentIdentity: z.string().nullable(),
   connected: z.boolean(),
-  exitCause: z.string().nullable(),
+  exitCause: z
+    .string()
+    .nullable()
+    .or(z.object({ kind: z.string() }).passthrough()),
   executionHostId: z.string(),
   verdict: z.string().nullable(),
   lastOutputAt: z.number(),
