@@ -10,7 +10,8 @@ Codex and Grok usage keys, and Japanese zero-state copy on the Status and Attent
 
 - **Codex and Grok in「AI の残り」:** the quota action now has an AI selector. Claude remains the default; Codex and Grok use Orca's provider-wide read and hide the account control. The large number is now the weekly all-model total, labelled「週」, and its reset line is the weekly reset. When the weekly value is missing the key shows a dash rather than falling back to another window.
 - **Stable Claude account keys:** number-only 0.3.4 keys are migrated once to the matching account id (a unique exact short-name match first, then the old number in Orca's current order). Keys whose id disappears show a missing-account warning instead of falling onto another account, and the property inspector lists accounts in creation order by their local-part names.
-- **Grok sign-in expiry:** a current Grok sign-in error replaces the digits with「再サインイン」and one warning-coloured rail instead of pretending the quota is zero or unknown.
+- **Grok sign-in expiry:** a current Grok sign-in error replaces the digits with「要サインイン」and one warning-coloured rail instead of pretending the quota is zero or unknown.
+- **Quota key legibility:** the weekly window is identified in the weekly reset line instead of a separate caption crowded into the bar rows; the Grok sign-in notice fits inside the key edge margins.
 
 ### Changed
 

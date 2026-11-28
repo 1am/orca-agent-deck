@@ -785,8 +785,8 @@ function quotaRows(
 }
 
 /**
- * "AI の残り" key, refine-3: flat black ground, the account or provider name, the smallest
- * remaining share as the big number, thin bars with readable window names, and the selected
+ * "AI の残り" key, refine-3: flat black ground, the account or provider name, the weekly
+ * all-model remaining share as the big number, thin bars with readable window names, and the selected
  * window's reset. A provider sign-in failure replaces the number with a short Japanese notice.
  */
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
@@ -835,21 +835,20 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
       ? text(72, 68, MIN_MAIN_PX, 'アカウント', { anchor: 'middle', ink: INK, weight: 700 }) +
         text(72, 96, MIN_MAIN_PX, 'なし', { anchor: 'middle', ink: INK, weight: 700 }) +
         rail(22, 108, 28, 8, 7, color)
-      : text(72, 78, MIN_MAIN_PX, '再サインイン', { anchor: 'middle', ink: INK, weight: 700 }) +
+      : text(72, 78, MIN_AUX_PX, '要サインイン', { anchor: 'middle', ink: INK, weight: 700 }) +
         rail(22, 92, 28, 8, 7, color);
   } else if (value === null) {
     number = text(NUMBER_RIGHT_INK, 34, digitSize, '—', { anchor: 'end', ink: INK, weight: 650 });
   } else {
     const percentX = NUMBER_RIGHT_INK - textWidth('%', MIN_AUX_PX) * TEXT_INK_SCALE;
     const digits = String(Math.round(value));
+    const digitEnd = percentX - PERCENT_GAP;
     number =
-      text((percentX - PERCENT_GAP).toFixed(1), 34, digitSize, digits, {
+      text(digitEnd.toFixed(1), 34, digitSize, digits, {
         anchor: 'end',
         ink: INK,
         weight: 700,
-      }) +
-      text(percentX.toFixed(1), 34, MIN_AUX_PX, '%', { ink: DIM, weight: 650 }) +
-      text(NUMBER_RIGHT_INK, 57, MIN_AUX_PX, '週', { anchor: 'end', ink: DIM, weight: 650 });
+      }) + text(percentX.toFixed(1), 34, MIN_AUX_PX, '%', { ink: DIM, weight: 650 });
   }
   const rows = quotaRows(q, provider);
   const ys = rows.length === 1 ? [84] : rows.length === 2 ? [69, 104] : [59, 84, 109];
@@ -887,7 +886,7 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
     markers(
       'quota',
       fitted.text,
-      signin ? '再サインイン' : missing ? 'アカウントなし' : pct(value),
+      signin ? '要サインイン' : missing ? 'アカウントなし' : pct(value),
       undefined,
       provider === 'claude' ? String(q.index) : null,
     ) +

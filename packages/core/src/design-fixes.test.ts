@@ -113,7 +113,7 @@ describe('quota key: white text on every ground', () => {
       const ink = [...svg.matchAll(/text-anchor="end" fill="(#[0-9a-f]{6})">[^<]*<\/text>/g)].map(
         (m) => m[1],
       );
-      expect(ink, level).toEqual(['#f6f7f4', '#a7adb6']);
+      expect(ink, level).toEqual(['#f6f7f4']);
     }
   });
 });
