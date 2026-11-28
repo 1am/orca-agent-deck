@@ -11,10 +11,10 @@ import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts'
 import { PaneRegistry } from './registry.ts';
 import type { AssignResult, PressResult, Raise, SlotConfig, SlotView } from './deck-types.ts';
 import { Reconciler, bindingOf } from './reconciler.ts';
-import { panelRows, paneRows, paneSuffix, type PaneRow } from './picker.ts';
+import { PANEL_PANES_MAX, paneRows, paneSuffix, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
-import { endedBadly, overviewOf, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
+import { endedBadly, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
 import { deriveDeckState, lineTwo, type DeckState, type PaneObservation } from './status.ts';
 
 const short = (id: string) => id.slice(0, 6);
@@ -420,10 +420,14 @@ export class DeckController {
    * `keyOf` turns a slot into the key number it has on the deck the panel draws.
    */
   panelPanes(keyOf: (slot: string) => number | null): Array<PaneRow & { focused: boolean }> {
-    return panelRows(this.listPanes(keyOf), {
-      focused: (p) => this.isFocused(p),
-      lastPressed: (p) => this.isLastPressedRemote(p),
-    });
+    return this.listPanes(keyOf)
+      .map((p) => ({
+        ...p,
+        focused: this.isFocused(p),
+        ...(this.isLastPressedRemote(p) ? { lastPressed: true } : {}),
+      }))
+      .sort((a, b) => Number(b.focused || !!b.lastPressed) - Number(a.focused || !!a.lastPressed))
+      .slice(0, PANEL_PANES_MAX);
   }
 
   /** The pane key focused in Orca at the last poll, else the last one that was. */
@@ -553,14 +557,21 @@ export class DeckController {
 
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
   overview(): Overview {
-    return overviewOf({
-      orcaRunning: this.orcaRunning,
-      health: this.health,
-      readFailure: this.readFailure,
-      downHosts: this.reconciler.downHostsInUse(this.snapshot).map((id) => this.downHostName(id)),
-      urgent: this.urgentPanes(),
-      onKeys: this.store.mappedPaneKeys(),
-    });
+    const urgent = this.urgentPanes();
+    const onKeys = this.store.mappedPaneKeys();
+    const down = this.reconciler.downHostsInUse(this.snapshot);
+    return {
+      mode: !this.orcaRunning ? 'down' : this.health.live ? 'live' : 'degraded',
+      version: this.health.version,
+      unsupported: this.health.unsupported,
+      badResponse: this.orcaRunning && this.readFailure !== null,
+      hostsDown: down.length,
+      hostsDownNames: down.map((id) => this.downHostName(id)),
+      urgent: urgent.length,
+      topState: urgent[0]?.state ?? null,
+      offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,
+      fast: this.health.fast,
+    };
   }
 
   /** Focuses the most urgent pane; repeated presses walk down the list and wrap around. */

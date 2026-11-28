@@ -56,26 +56,3 @@ export function urgentPanes(
     .sort((a, b) => rank(a) - rank(b) || a.lastActivityAt - b.lastActivityAt)
     .map(({ pane, state }) => ({ pane, state }));
 }
-
-/** Health plus urgent count: `downHosts` are the names of the down hosts in use, `onKeys` the panes on a key. */
-export function overviewOf(o: {
-  orcaRunning: boolean;
-  health: { version: string | null; live: boolean; unsupported: boolean; fast: boolean };
-  readFailure: string | null;
-  downHosts: string[];
-  urgent: UrgentPane[];
-  onKeys: ReadonlySet<string>;
-}): Overview {
-  return {
-    mode: !o.orcaRunning ? 'down' : o.health.live ? 'live' : 'degraded',
-    version: o.health.version,
-    unsupported: o.health.unsupported,
-    badResponse: o.orcaRunning && o.readFailure !== null,
-    hostsDown: o.downHosts.length,
-    hostsDownNames: o.downHosts,
-    urgent: o.urgent.length,
-    topState: o.urgent[0]?.state ?? null,
-    offDeck: o.urgent.filter((u) => !o.onKeys.has(u.pane.paneKey)).length,
-    fast: o.health.fast,
-  };
-}

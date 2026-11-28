@@ -90,18 +90,3 @@ export function paneRows(
     };
   });
 }
-
-/** The rows the Orca panel offers: marked, the focused (or last pressed) pane first, at most `PANEL_PANES_MAX`. */
-export function panelRows(
-  rows: PaneRow[],
-  o: { focused: (p: PaneRow) => boolean; lastPressed: (p: PaneRow) => boolean },
-): Array<PaneRow & { focused: boolean }> {
-  return rows
-    .map((p) => ({
-      ...p,
-      focused: o.focused(p),
-      ...(o.lastPressed(p) ? { lastPressed: true } : {}),
-    }))
-    .sort((a, b) => Number(b.focused || !!b.lastPressed) - Number(a.focused || !!a.lastPressed))
-    .slice(0, PANEL_PANES_MAX);
-}
