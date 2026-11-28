@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from './adapter.ts';
-import { DeckController, type AssignResult } from './deck.ts';
+import { DeckController } from './deck.ts';
+import type { AssignResult } from './deck-types.ts';
 import { MappingStore, MemoryStorage } from './mapping.ts';
 
 const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({

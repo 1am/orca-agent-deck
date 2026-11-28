@@ -1,3 +1,4 @@
+import type { PaneStatusEvent, Snapshot } from './adapter.ts';
 /**
  * Activity indicator for panes without an agent (plain shells, tmux, long builds). Orca reports
  * no foreground process and no exit status for a shell, only when the pane last produced output,
@@ -69,5 +70,32 @@ export class ShellActivity {
   /** Forget panes that are gone. */
   prune(live: Set<string>): void {
     for (const k of this.entries.keys()) if (!live.has(k)) this.entries.delete(k);
+  }
+
+  /**
+   * The snapshot's statuses, with a working / done status for each pane without an agent from its output activity,
+   * so a long build or a tail shows on its key like an agent would. Agent panes are left alone.
+   */
+  statuses(snapshot: Snapshot, now: number): PaneStatusEvent[] {
+    const real = snapshot.statuses.filter((e) => !e.synthetic);
+    const extra: PaneStatusEvent[] = [];
+    const hasStatus = new Set(real.map((e) => e.paneKey));
+    for (const p of snapshot.panes) {
+      if (p.agentType || p.orphaned || hasStatus.has(p.paneKey)) continue;
+      if (snapshot.omittedHostIds.includes(p.hostId)) continue;
+      const st = this.observe(p.paneKey, p.lastOutputAt, now);
+      if (!st) continue;
+      extra.push({
+        paneKey: p.paneKey,
+        state: st === 'working' ? 'working' : 'done',
+        outcome: st === 'done' ? 'unconfirmed' : null,
+        toolName: null,
+        agentType: null,
+        stateStartedAt: st === 'working' ? now - this.busyFor(p.paneKey, now) : now,
+        synthetic: true,
+      });
+    }
+    this.prune(new Set(snapshot.panes.map((p) => p.paneKey)));
+    return [...real, ...extra];
   }
 }

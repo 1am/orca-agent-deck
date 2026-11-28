@@ -1,7 +1,15 @@
-import type { OrcaAdapter, PaneInfo, PaneStatusEvent, Snapshot } from './adapter.ts';
+import {
+  isStaleHandle,
+  unreadableResponse,
+  type OrcaAdapter,
+  type PaneInfo,
+  type PaneStatusEvent,
+  type Snapshot,
+} from './adapter.ts';
 import { isLocalHost, LOCAL_HOST, parseHostId, readableHostId } from './host-id.ts';
 import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts';
 import { PaneRegistry } from './registry.ts';
+import type { AssignResult, PressResult, Raise, SlotConfig, SlotView } from './deck-types.ts';
 import { Reconciler, bindingOf } from './reconciler.ts';
 import { panelRows, paneRows, paneSuffix, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
@@ -9,73 +17,12 @@ import { AckTracker, type AckSource } from './ack.ts';
 import { endedBadly, overviewOf, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
 import { deriveDeckState, lineTwo, type DeckState, type PaneObservation } from './status.ts';
 
-export type AssignReason =
-  | 'noFocusedPane'
-  | 'deckOffline'
-  /** A panel click named a key that does not exist on the deck. */
-  | 'noSuchKey'
-  /** A panel click named a key that already shows a pane, without asking to replace it. */
-  | 'occupied'
-  /** A panel click named a pane Orca does not list (it closed meanwhile). */
-  | 'noSuchPane';
-
-/** The outcome of a panel click on a key (`assignPane`, `unmapSlot`). */
-export type AssignResult =
-  | {
-      ok: true;
-      slot: string;
-      /** `moved`: the pane was on another slot and left it (a pane is on one key only). `unmapped`: the key was emptied. */
-      action: 'mapped' | 'moved' | 'unmapped';
-    }
-  | { ok: false; reason: AssignReason };
-
-export interface SlotView {
-  state: DeckState;
-  stale: boolean;
-  /** Key line 1: project/branch or pane title. */
-  label: string;
-  /** Key line 2: state text. */
-  line2: string;
-  agent?: string | null;
-  /** Short host name for remote panes. */
-  host?: string | null;
-  /** Orca has this pane selected (local panes only: Orca does not publish remote focus). */
-  focused?: boolean;
-}
-
 const short = (id: string) => id.slice(0, 6);
-
-/**
- * What a failed read says when Orca did answer but not in a shape the adapter knows (a zod issue list or
- * bad JSON): the schema paths and codes, never a value. Null for any other failure (Orca did not answer).
- */
-function unreadableResponse(e: unknown): string | null {
-  if (!(e instanceof Error)) return null;
-  const issues = (e as { issues?: { path?: unknown[]; code?: string }[] }).issues;
-  if (e.name === 'ZodError' && Array.isArray(issues)) {
-    return issues.map((i) => `${(i.path ?? []).join('.') || '<root>'} ${i.code}`).join('; ');
-  }
-  return e instanceof SyntaxError ? 'not JSON' : null;
-}
 
 /** How old the snapshot's pane reads may be for the per-refresh focus check. */
 const FOCUS_FROM_SNAPSHOT_MS = 300;
 /** The longest a refresh may take; CLI calls time out after 5 s, so only a hung one gets here. */
 const REFRESH_DEADLINE_MS = 10_000;
-
-/** What the Property Inspector shows for one slot. */
-export interface SlotConfig {
-  paneKey: string | null;
-}
-
-export type PressResult = 'focused' | 'failed' | 'unmapped';
-
-/** A focus that failed because Orca no longer knows the handle (it restarted, or the pane closed). */
-function isStaleHandle(r: { error?: string; code?: string }): boolean {
-  const known = ['terminal_handle_stale', 'terminal_not_found'];
-  // The runtime socket gives a code; the CLI path only has the text of its error.
-  return r.code !== undefined ? known.includes(r.code) : known.some((c) => r.error?.includes(c));
-}
 
 /** Remote panes show their host name; "Remote" when Orca did not tell us one. */
 function hostLabel(hostId: string | undefined, name?: string | null): string | null {
@@ -86,9 +33,6 @@ function labelOf(b: PaneBinding, suffix = ''): string {
   const k = b.lastKnown;
   return (k.paneTitle || k.branch || k.repo || b.paneKey) + suffix;
 }
-
-/** Brings the Orca window to the front; must not throw. */
-export type Raise = () => Promise<unknown>;
 
 /** Orca titles a pane running a tmux client `tmux`. */
 const TMUX_TITLE = /^tmux\b/;
@@ -321,7 +265,12 @@ export class DeckController {
         }
       }
     }
-    if (this.orcaRunning) this.applyShellActivity();
+    // Panes without an agent get a working / done status from their output activity.
+    if (this.orcaRunning)
+      this.snapshot = {
+        ...this.snapshot,
+        statuses: this.shell.statuses(this.snapshot, Date.now()),
+      };
     this.indexStatuses();
     const snap = this.snapshot;
     this.reconciler.update(snap, slots, this.orcaRunning, this.diag);
@@ -355,34 +304,6 @@ export class DeckController {
     const r = await this.focus(pane);
     if (r === 'focused') this.ack(b.paneKey, 'press');
     return r;
-  }
-
-  /**
-   * Panes without an agent get a working / done status from their output activity, so a long
-   * build or a tail shows on its key like an agent would. Agent panes are left alone.
-   */
-  private applyShellActivity(): void {
-    const now = Date.now();
-    const real = this.snapshot.statuses.filter((e) => !e.synthetic);
-    const extra: PaneStatusEvent[] = [];
-    const hasStatus = new Set(real.map((e) => e.paneKey));
-    for (const p of this.snapshot.panes) {
-      if (p.agentType || p.orphaned || hasStatus.has(p.paneKey)) continue;
-      if (this.snapshot.omittedHostIds.includes(p.hostId)) continue;
-      const st = this.shell.observe(p.paneKey, p.lastOutputAt, now);
-      if (!st) continue;
-      extra.push({
-        paneKey: p.paneKey,
-        state: st === 'working' ? 'working' : 'done',
-        outcome: st === 'done' ? 'unconfirmed' : null,
-        toolName: null,
-        agentType: null,
-        stateStartedAt: st === 'working' ? now - this.shell.busyFor(p.paneKey, now) : now,
-        synthetic: true,
-      });
-    }
-    this.shell.prune(new Set(this.snapshot.panes.map((p) => p.paneKey)));
-    this.snapshot = { ...this.snapshot, statuses: [...real, ...extra] };
   }
 
   /**

@@ -116,3 +116,23 @@ export interface OrcaAdapter {
   /** Clears Orca's unread dot for a worktree (`isUnread`), so reading in the deck clears it in Orca too. */
   markWorktreeRead?(worktreeId: string): Promise<void>;
 }
+
+/**
+ * What a failed read says when Orca did answer but not in a shape the adapter knows (a zod issue list or
+ * bad JSON): the schema paths and codes, never a value. Null for any other failure (Orca did not answer).
+ */
+export function unreadableResponse(e: unknown): string | null {
+  if (!(e instanceof Error)) return null;
+  const issues = (e as { issues?: { path?: unknown[]; code?: string }[] }).issues;
+  if (e.name === 'ZodError' && Array.isArray(issues)) {
+    return issues.map((i) => `${(i.path ?? []).join('.') || '<root>'} ${i.code}`).join('; ');
+  }
+  return e instanceof SyntaxError ? 'not JSON' : null;
+}
+
+/** A focus that failed because Orca no longer knows the handle (it restarted, or the pane closed). */
+export function isStaleHandle(r: { error?: string; code?: string }): boolean {
+  const known = ['terminal_handle_stale', 'terminal_not_found'];
+  // The runtime socket gives a code; the CLI path only has the text of its error.
+  return r.code !== undefined ? known.includes(r.code) : known.some((c) => r.error?.includes(c));
+}

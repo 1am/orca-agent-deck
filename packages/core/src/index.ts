@@ -8,6 +8,7 @@ export * from './pane-key.ts';
 export * from './registry.ts';
 export * from './mapping.ts';
 export * from './deck.ts';
+export * from './deck-types.ts';
 export * from './overview.ts';
 export * from './picker.ts';
 export * from './render.ts';
