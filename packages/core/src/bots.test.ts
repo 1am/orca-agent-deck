@@ -251,4 +251,59 @@ describe('Bot key rendering', () => {
       expect(svg).not.toContain('data-line2="0"');
     }
   });
+
+  describe('the user picture (0.3.7)', () => {
+    const picture = 'data:image/png;base64,iVBORw0KGgo=';
+    const view = {
+      key: 'cursorvers' as const,
+      name: 'Cursorvers',
+      color: '#5b3fd6',
+      state: 'needs' as const,
+      needs: 3,
+      stale: false,
+    };
+
+    it('draws the picture round inside the disc, instead of the mark, and keeps ring, count and name', () => {
+      const plain = renderBotKey(view);
+      const svg = renderBotKey(view, { picture });
+      expect(svg).toContain(`href="${picture}"`);
+      expect(svg).toContain('clip-path="url(#cb-bot)"');
+      expect(svg).toContain('<clipPath id="cb-bot"><circle cx="72" cy="58" r="30"/></clipPath>');
+      expect(svg).toContain('preserveAspectRatio="xMidYMid slice"');
+      // The mark of the Bot is gone; everything about the state is the same as without a picture.
+      const mark = /<g transform="translate\(50 36\)[\s\S]*?<\/g>/.exec(plain)![0];
+      expect(svg).not.toContain(mark);
+      expect(svg.replace(/<image [^>]+>/, '').replace(/<clipPath[^>]*>.*?<\/clipPath>/, '')).toBe(
+        plain.replace(mark, ''),
+      );
+      for (const part of ['stroke="#ffb020"', '>3</text>', 'font-size="22"', 'data-state="needs"'])
+        expect(svg).toContain(part);
+    });
+
+    it('ignores anything but a PNG or JPEG data URL (a path or a foreign URL is never drawn)', () => {
+      for (const bad of [
+        '/Users/x/mark.png',
+        'https://example.test/a.png',
+        'data:image/svg+xml;base64,AAAA',
+        'data:text/plain;base64,AAAA',
+      ])
+        expect(renderBotKey(view, { picture: bad })).toBe(renderBotKey(view));
+      expect(renderBotKey(view, { picture: null })).toBe(renderBotKey(view));
+    });
+
+    it('dims the picture with the key for missing, offline and paused, like the mark', () => {
+      const svg = renderBotKey({ ...view, state: 'missing', needs: null }, { picture });
+      expect(svg).toMatch(/<g opacity="\.55"><circle[^>]+\/><image /);
+      expect(svg).toContain('?</text>');
+    });
+
+    it('tells copies apart by id (a sheet of several picture keys has unique clip ids)', () => {
+      const a = renderBotKey(view, { picture, id: 'a' });
+      const b = renderBotKey(view, { picture, id: 'b' });
+      expect(a).toContain('url(#cb-a)');
+      expect(b).toContain('url(#cb-b)');
+      expect(a).toContain('url(#ga-a)');
+      expect(renderBotKey(view, { picture, id: 'x y' })).not.toContain('cb-x y');
+    });
+  });
 });

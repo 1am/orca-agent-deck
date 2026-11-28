@@ -141,7 +141,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
     return this.view(id);
   }
 
-  protected override draw(model: QuotaView): string {
+  protected override draw(_id: string, model: QuotaView): string {
     return renderQuotaKey(model, { size: 144 });
   }
 

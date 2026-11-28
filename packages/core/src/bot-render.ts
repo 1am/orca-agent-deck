@@ -50,9 +50,18 @@ function stateBadge(state: BotView['state']): string {
 /**
  * Bot key, page-1 案 3: one dark ground for every state, a white disc with the Bot's mark,
  * and the ring tells the state. No state words or times; every name is at least 22 px.
+ *
+ * `picture` is the user's own image for the key (a data URL of a PNG or JPEG, see
+ * `loadKeyPicture`), drawn round in place of the mark. The ring, badge, dimming and name stay.
+ * `id` tells apart copies of the drawing on one sheet (clip and gradient ids); only its letters,
+ * digits, `-` and `_` are used.
  */
-export function renderBotKey(view: BotView, o: { size?: 72 | 144 } = {}): string {
+export function renderBotKey(
+  view: BotView,
+  o: { size?: 72 | 144; picture?: string | null; id?: string } = {},
+): string {
   const size = o.size ?? 144;
+  const id = (o.id ?? 'bot').replace(/[^\w-]/g, '');
   const cx = 72;
   const cy = 58;
   let ring: string;
@@ -65,9 +74,12 @@ export function renderBotKey(view: BotView, o: { size?: 72 | 144 } = {}): string
     ring = `<circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#9a98a8" stroke-width="7" stroke-dasharray="6 7" opacity="${opacity}"/>`;
   }
   const dim = view.state === 'paused' || view.state === 'offline' || view.state === 'missing';
+  const picture = o.picture && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(o.picture);
   const disc =
     `<circle cx="${cx}" cy="${cy}" r="30" fill="#ffffff"/>` +
-    `<g transform="translate(${cx - 22} ${cy - 22}) scale(1.1)">${BOT_ART[view.key](view.color)}</g>`;
+    (picture
+      ? `<image href="${o.picture}" x="${cx - 30}" y="${cy - 30}" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb-${id})"/>`
+      : `<g transform="translate(${cx - 22} ${cy - 22}) scale(1.1)">${BOT_ART[view.key](view.color)}</g>`);
   const count =
     view.state === 'needs' && view.needs !== null
       ? `<circle cx="112" cy="24" r="19" fill="#ffb020" stroke="#ffffff" stroke-width="3"/>` +
@@ -75,8 +87,10 @@ export function renderBotKey(view: BotView, o: { size?: 72 | 144 } = {}): string
       : stateBadge(view.state) || (view.stale ? clockAt(112, 24) : '');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" data-state="${view.state}" data-label="${esc(view.name)}" data-line2="${view.needs === null ? '' : String(view.needs)}" font-family="${FONT_STACK}" font-weight="600">` +
-    `<defs><linearGradient id="ga-bot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e2130"/><stop offset="1" stop-color="#3b4058"/></linearGradient></defs>` +
-    `<rect width="144" height="144" fill="#1e2130"/><rect width="144" height="144" fill="url(#ga-bot)"/>` +
+    `<defs><linearGradient id="ga-${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e2130"/><stop offset="1" stop-color="#3b4058"/></linearGradient>` +
+    (picture ? `<clipPath id="cb-${id}"><circle cx="${cx}" cy="${cy}" r="30"/></clipPath>` : '') +
+    `</defs>` +
+    `<rect width="144" height="144" fill="#1e2130"/><rect width="144" height="144" fill="url(#ga-${id})"/>` +
     ring +
     (dim ? `<g opacity=".55">${disc}</g>` : disc) +
     count +

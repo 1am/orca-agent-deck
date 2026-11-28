@@ -34,8 +34,8 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
 
   protected abstract model(c: DeckController, id: string): M;
   protected abstract press(c: DeckController): Promise<'ok' | 'failed'>;
-  /** The image of a model; the info key drawing unless a key has its own. */
-  protected draw(model: M): string {
+  /** The image of a key's model; the info key drawing unless a key has its own (`id` tells the keys apart). */
+  protected draw(_id: string, model: M): string {
     return renderInfoKey(model as InfoModel);
   }
 
@@ -74,7 +74,7 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     // Redraws every visible key from its own model; only keys whose image changed are sent.
     await Promise.all(
       [...this.keys].map(async ([id, k]) => {
-        const img = image(this.draw(this.model(c, id)));
+        const img = image(this.draw(id, this.model(c, id)));
         if (this.sent.get(id) === img) return;
         this.sent.set(id, img);
         await k.setImage(img);

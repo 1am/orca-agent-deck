@@ -19,18 +19,23 @@ import {
 } from '@orca-agent-deck/core';
 import { InfoKey } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
+import { type KeyPicture, KeyPictures, pictureSetting } from '../key-picture.ts';
 
 export type BotSettings = {
   bot?: BotKeyId;
+  /** Path of the user's own picture (PNG or JPEG) for the key; empty for the key's own mark. */
+  image?: string;
   [key: string]: unknown;
 };
+
+/** `image` is the picture path as typed; the plugin checks it when it reads the file. */
 
 const validBot = (v: unknown): BotKeyId =>
   BOT_DEFINITIONS.some((b) => b.key === v) ? (v as BotKeyId) : 'orca';
 
-export function botSettings(raw: unknown): { bot: BotKeyId } {
+export function botSettings(raw: unknown): { bot: BotKeyId; image: string } {
   const o = (raw ?? {}) as Record<string, unknown>;
-  return { bot: validBot(o['bot']) };
+  return { bot: validBot(o['bot']), image: pictureSetting(o['image']) };
 }
 
 /**
@@ -70,21 +75,34 @@ export function botCache(source?: () => Promise<BotFetchOutcome>): BotCache {
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.bot' })
 export class BotKey extends InfoKey<BotView> {
-  private readonly settings = new Map<string, { bot: BotKeyId }>();
+  private readonly settings = new Map<string, { bot: BotKeyId; image: string }>();
+  /** The picture each key shows now (a data URL, or null: no picture or the file was unusable). */
+  private readonly pictures = new Map<string, KeyPicture>();
   private readonly raiseWindow: (() => Promise<unknown>) | undefined;
+  private readonly images: KeyPictures;
 
   constructor(
     create: () => Promise<DeckController>,
     source?: () => Promise<BotFetchOutcome>,
     raiseWindow?: () => Promise<unknown>,
+    images = new KeyPictures(),
   ) {
     super(create);
     botCache(source);
     this.raiseWindow = raiseWindow;
+    this.images = images;
   }
 
-  setting(id: string): { bot: BotKeyId } {
-    return this.settings.get(id) ?? { bot: 'orca' };
+  setting(id: string): { bot: BotKeyId; image: string } {
+    return this.settings.get(id) ?? { bot: 'orca', image: '' };
+  }
+
+  /** Reads the key's picture when its path changed (or at start); a file that cannot be used gives the key's own mark. */
+  private async setSettings(id: string, s: { bot: BotKeyId; image: string }): Promise<void> {
+    const before = this.settings.get(id)?.image;
+    this.settings.set(id, s);
+    if (before === s.image && this.pictures.has(id)) return;
+    this.pictures.set(id, await this.images.get(s.image));
   }
 
   view(id: string): BotView {
@@ -100,23 +118,30 @@ export class BotKey extends InfoKey<BotView> {
     return this.view(id);
   }
 
-  protected override draw(model: BotView): string {
-    return renderBotKey(model, { size: 144 });
+  protected override draw(id: string, model: BotView): string {
+    return renderBotKey(model, { size: 144, picture: this.pictures.get(id) ?? null });
+  }
+
+  /** Whether the key's picture was read (told to the inspector so a bad path is not silent). */
+  private pictureState(id: string): 'none' | 'ok' | 'failed' {
+    const path = this.setting(id).image;
+    return !path ? 'none' : this.pictures.get(id) ? 'ok' : 'failed';
   }
 
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
-    this.settings.set(ev.action.id, botSettings(ev.payload.settings));
+    await this.setSettings(ev.action.id, botSettings(ev.payload.settings));
     await super.onWillAppear(ev);
   }
 
   override onWillDisappear(ev: WillDisappearEvent): void {
     super.onWillDisappear(ev);
     this.settings.delete(ev.action.id);
+    this.pictures.delete(ev.action.id);
   }
 
   override async onDidReceiveSettings(ev: DidReceiveSettingsEvent): Promise<void> {
-    this.settings.set(ev.action.id, botSettings(ev.payload.settings));
+    await this.setSettings(ev.action.id, botSettings(ev.payload.settings));
     await this.repaint();
     await this.replyState(ev.action.id);
   }
@@ -125,7 +150,7 @@ export class BotKey extends InfoKey<BotView> {
     const id = ev.action.id;
     const m = ev.payload as { type?: string; settings?: BotSettings };
     if (m.type === 'configure' && m.settings) {
-      this.settings.set(id, botSettings(m.settings));
+      await this.setSettings(id, botSettings(m.settings));
       await this.repaint();
     }
     await this.replyState(id);
@@ -145,6 +170,8 @@ export class BotKey extends InfoKey<BotView> {
       state: v.state,
       needs: v.needs,
       stale: v.stale,
+      image: this.setting(id).image,
+      imageState: this.pictureState(id),
       bots: BOT_DEFINITIONS.map((b) => ({ key: b.key, name: b.displayName })),
     });
   }

@@ -20,19 +20,29 @@
         margin: 4px 0 1px;
         color: #9a9a9a;
       }
-      select {
-        width: 100%;
+      select,
+      #image {
+        flex: 1;
+        min-width: 0;
+        box-sizing: border-box;
         font: inherit;
-        color: inherit;
+        color: #d8d8d8;
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
         padding: 2px 4px;
       }
-      #stamp,
-      #hint {
-        margin-top: 6px;
-        color: #9a9a9a;
+      #row {
+        display: flex;
+        gap: 4px;
+      }
+      #pick {
+        font: inherit;
+        color: #d8d8d8;
+        background: #3a3a3a;
+        border: 1px solid #555;
+        border-radius: 3px;
+        padding: 2px 6px;
       }
     </style>
   </head>
@@ -43,29 +53,70 @@
       <option value="cursorvers">Cursorvers</option>
       <option value="kyorin">杏林 救急</option>
     </select>
+    <label for="image">絵 (PNG・JPEG の path。空なら今までの印)</label>
+    <div id="row">
+      <input id="image" type="text" spellcheck="false" placeholder="/path/to/image.png" />
+      <button id="pick" type="button" title="Stream Deck の file 選び">選ぶ…</button>
+    </div>
     <div id="stamp" role="status"></div>
     <div id="hint">
-      キーを押すと Orca を前に出すだけです (Bot の chat は開きません。Orca の chat を開く命令は Home
-      の chat を作り直したり、最初のあいさつを送り直したりすることがあるため)。 Needs you の件数は
-      runtime から読めたときだけ。名前が変わった Bot は「見つからない」。
+      押すと Orca を前に出すだけ (chat は開きません。Orca の chat を開く命令は Home の chat
+      を作り直すため)。Needs you は runtime から読めたときだけ。改名した Bot は「見つからない」。
     </div>
     <script src="pi.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
-      let settings = { bot: 'orca' };
+      let settings = { bot: 'orca', image: '' };
+      // True while the path box is being edited: a poll from the plugin must not overwrite it.
+      let typingImage = false;
+      const save = () => {
+        send.setSettings(settings);
+        send({ type: 'configure', settings });
+      };
       const send = connectPi('bot', (m) => {
-        settings = { bot: m.bot || 'orca' };
+        // The plugin's echo wins for the Bot; the path box keeps what is being typed.
+        if (!typingImage) {
+          settings.image = typeof m.image === 'string' ? m.image : '';
+          $('image').value = settings.image;
+        }
+        settings.bot = m.bot || 'orca';
         $('bot').value = settings.bot;
+        const picture = { none: '', ok: ' · 絵あり', failed: ' · 絵を読めない (今までの印)' };
         $('stamp').textContent =
           '状態 ' +
           m.state +
           (typeof m.needs === 'number' ? ' · Needs you ' + m.needs : '') +
-          (m.stale ? ' · 前の値' : '');
+          (m.stale ? ' · 前の値' : '') +
+          (picture[m.imageState] ?? '');
       });
+      const saveImage = () => {
+        typingImage = false;
+        settings.image = $('image').value.trim();
+        save();
+      };
       $('bot').onchange = () => {
         settings.bot = $('bot').value;
-        send.setSettings(settings);
-        send({ type: 'configure', settings });
+        save();
+      };
+      // Enter or leaving the box saves the path; a poll from the plugin must not overwrite it meanwhile.
+      $('image').oninput = () => (typingImage = true);
+      $('image').onkeydown = (e) => e.key === 'Enter' && e.target.blur();
+      $('image').onblur = saveImage;
+      // Stream Deck's file picker: it gives the path when the host passes one (else type the path).
+      $('pick').onclick = () => {
+        const f = document.createElement('input');
+        f.type = 'file';
+        f.accept = 'image/png,image/jpeg';
+        f.onchange = () => {
+          const path = f.files[0] && (f.files[0].path || f.files[0].webkitRelativePath);
+          if (!path) {
+            $('stamp').textContent = 'この host は path を渡しません: 欄に書いてください';
+            return;
+          }
+          $('image').value = path;
+          saveImage();
+        };
+        f.click();
       };
     </script>
   </body>
