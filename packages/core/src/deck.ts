@@ -5,9 +5,28 @@ import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts'
 import { PaneRegistry } from './registry.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
-import { Pairing, type PairingResult, type PairingState } from './pairing.ts';
 import { rank } from './priority.ts';
 import { deriveDeckState, lineTwo, type DeckState } from './status.ts';
+
+export type AssignReason =
+  | 'noFocusedPane'
+  | 'deckOffline'
+  /** A panel click named a key that does not exist on the deck. */
+  | 'noSuchKey'
+  /** A panel click named a key that already shows a pane, without asking to replace it. */
+  | 'occupied'
+  /** A panel click named a pane Orca does not list (it closed meanwhile). */
+  | 'noSuchPane';
+
+/** The outcome of a panel click on a key (`assignPane`, `unmapSlot`). */
+export type AssignResult =
+  | {
+      ok: true;
+      slot: string;
+      /** `moved`: the pane was on another slot and left it (a pane is on one key only). `unmapped`: the key was emptied. */
+      action: 'mapped' | 'moved' | 'unmapped';
+    }
+  | { ok: false; reason: AssignReason };
 
 export interface SlotView {
   state: DeckState;
@@ -271,35 +290,18 @@ export class DeckController {
   private readonly raise: Raise | undefined;
   private readonly autofillOn: boolean;
 
-  /** Pairing mode (Map pane to key). The plugin sets the callbacks to render state and answer A. */
-  readonly pairing: Pairing;
-  onPairingState?: (state: PairingState) => void;
-  onPairingResult?: (result: PairingResult) => void;
-
   constructor(adapter: OrcaAdapter, store: MappingStore, raise?: Raise, options: DeckOptions = {}) {
     this.adapter = adapter;
     this.store = store;
     this.raise = raise;
     this.autofillOn = options.autofill ?? true;
-    this.pairing = new Pairing(store, {
-      onState: (s) => this.onPairingState?.(s),
-      onResult: (r) => {
-        // A pane pinned by pairing may have been released before; it is wanted on a key again.
-        if (r.ok) {
-          const key = this.store.get(r.slot)?.pane?.paneKey;
-          if (key) this.released.delete(key);
-          this.diag?.(`pairing: slot ${short(r.slot)} ${r.action}`);
-        } else this.diag?.(`pairing: ${r.reason}`);
-        this.onPairingResult?.(r);
-      },
-    });
   }
 
   /**
-   * The pane a pairing request is about: the one A named, else the one focused in Orca. Null when
-   * neither can be resolved (the request then ends with noFocusedPane).
+   * The pane a panel click is about: the one A named, else the one focused in Orca, else the last one focused. Null
+   * when none can be resolved.
    */
-  async pairingTarget(
+  async resolvePane(
     paneKey: string | null,
     hostId: string | null = null,
   ): Promise<PaneBinding | null> {
@@ -318,34 +320,50 @@ export class DeckController {
   }
 
   /**
-   * The Orca panel's click on a key: the focused pane goes to `slot`, like pairing mode followed by
-   * a tap on that key (so a pane already on another key moves here: a pane is on one key only). A key that already shows a pane needs
-   * `replace`. Reports through `onPairingResult`, like every pairing outcome.
+   * The Orca panel's click on a key: the named pane (else the focused one) goes to `slot`. A pane already on another
+   * key moves here: a pane is on one key only. A key that already shows a pane needs `replace`.
    */
-  async assignFocusedTo(
-    requestId: string,
+  async assignPane(
     slot: string | null,
     replace: boolean,
     deckConnected: boolean,
     paneKey: string | null = null,
     hostId: string | null = null,
-  ): Promise<void> {
-    if (!slot) return this.onPairingResult?.({ requestId, ok: false, reason: 'noSuchKey' });
-    if (!replace && this.store.get(slot)?.pane)
-      return this.onPairingResult?.({ requestId, ok: false, reason: 'occupied' });
+  ): Promise<AssignResult> {
+    const r = await this.tryAssign(slot, replace, deckConnected, paneKey, hostId);
+    this.diag?.(r.ok ? `assign: slot ${short(r.slot)} ${r.action}` : `assign: ${r.reason}`);
+    return r;
+  }
+
+  private async tryAssign(
+    slot: string | null,
+    replace: boolean,
+    deckConnected: boolean,
+    paneKey: string | null,
+    hostId: string | null,
+  ): Promise<AssignResult> {
+    if (!slot) return { ok: false, reason: 'noSuchKey' };
+    if (!replace && this.store.get(slot)?.pane) return { ok: false, reason: 'occupied' };
     // A pane the panel chose must still be there: never fall back to the focused one.
-    const target = await this.pairingTarget(paneKey, hostId);
-    if (paneKey && !target)
-      return this.onPairingResult?.({ requestId, ok: false, reason: 'noSuchPane' });
-    this.pairing.start(requestId, target, deckConnected);
-    this.pairing.press(slot, 'tap');
+    const target = await this.resolvePane(paneKey, hostId);
+    if (paneKey && !target) return { ok: false, reason: 'noSuchPane' };
+    if (!deckConnected) return { ok: false, reason: 'deckOffline' };
+    if (!target) return { ok: false, reason: 'noFocusedPane' };
+    const action = this.store.assign(slot, target);
+    // The pane may have been released before; it is wanted on a key again.
+    this.released.delete(target.paneKey);
+    return { ok: true, slot, action };
   }
 
   /** The Orca panel's Unmap on a key: the pane leaves it (and stays off auto-fill). */
-  unmapSlot(requestId: string, slot: string | null): void {
-    if (!slot) return this.onPairingResult?.({ requestId, ok: false, reason: 'noSuchKey' });
+  unmapSlot(slot: string | null): AssignResult {
+    if (!slot) {
+      this.diag?.('unmap: noSuchKey');
+      return { ok: false, reason: 'noSuchKey' };
+    }
     this.release(slot);
-    this.onPairingResult?.({ requestId, ok: true, slot, action: 'unmapped' });
+    this.diag?.(`unmap: slot ${short(slot)}`);
+    return { ok: true, slot, action: 'unmapped' };
   }
 
   /** User-chosen short names per host id (Orca's `ssh:build-1` etc.); they win over Orca's own name. */
@@ -800,14 +818,9 @@ export class DeckController {
     }
     const pane = this.registry.get(c.paneKey, c.hostId);
     if (!pane) return;
-    for (const other of this.store.slotsFor(c.paneKey, pane.hostId)) {
-      if (other === slot) continue;
-      this.diag?.(`slot ${short(other)} loses ${c.paneKey}: pinned to slot ${short(slot)}`);
-      this.store.remove(other);
-    }
+    const action = this.store.assign(slot, bindingOf(pane));
     this.released.delete(c.paneKey);
-    this.diag?.(`slot ${short(slot)} pinned to ${c.paneKey}`);
-    this.store.set(slot, { mode: 'pinned', pane: bindingOf(pane) });
+    this.diag?.(`slot ${short(slot)} pinned to ${c.paneKey} (${action})`);
   }
 
   /** The pane focused in Orca right now (local runtime), or null when unknown. */

@@ -79,22 +79,6 @@ async function createController(): Promise<DeckController> {
     { autofill: false },
   );
   deck.diag = (m) => streamDeck.logger.info(m);
-  // Answers to the Orca panel's key clicks (`assignKey`, `unmapKey`) go back over the bridge.
-  deck.onPairingResult = (r) => {
-    bridgeServer.send({
-      v: 1,
-      type: 'pairResult',
-      requestId: r.requestId,
-      ...(r.ok
-        ? { ok: true as const, slot: slotAddress(r.slot), action: r.action }
-        : { ok: false as const, reason: r.reason }),
-    });
-    // The Orca panel shows the result: tell it the keys as they are now, not a second later.
-    void paneSlot
-      .nudge()
-      .then(() => pushDeck(true))
-      .catch(logFailure('deck push after a pairing result'));
-  };
   // Short host names for the badge: global setting `hostAliases` = { "ssh:build-1": "build" }.
   deck.hostAliases = globals.hostAliases ?? {};
   return deck;
@@ -214,20 +198,26 @@ bridgeServer.on('message', (m) => {
     return;
   }
   if (m.type !== 'assignKey' && m.type !== 'unmapKey') return;
+  const { requestId } = m;
   void (async () => {
     const c = await controller();
     // Clicks in the Orca panel: B checks the key exists on the deck it shows, never A.
-    if (m.type === 'assignKey')
-      return c.assignFocusedTo(
-        m.requestId,
-        paneSlot.slotOfKey(m.key),
-        m.replace,
-        deckConnected(),
-        m.paneKey ?? null,
-        m.hostId ?? null,
-      );
-    c.unmapSlot(m.requestId, paneSlot.slotOfKey(m.key));
-    return paneSlot.nudge();
+    const slot = paneSlot.slotOfKey(m.key);
+    const r =
+      m.type === 'assignKey'
+        ? await c.assignPane(slot, m.replace, deckConnected(), m.paneKey ?? null, m.hostId ?? null)
+        : c.unmapSlot(slot);
+    bridgeServer.send({
+      v: 1,
+      type: 'pairResult',
+      requestId,
+      ...(r.ok
+        ? { ok: true as const, slot: slotAddress(r.slot), action: r.action }
+        : { ok: false as const, reason: r.reason }),
+    });
+    // The Orca panel shows the result: tell it the keys as they are now, not a second later.
+    await paneSlot.nudge();
+    await pushDeck(true);
   })().catch(logFailure('bridge request'));
 });
 statusFeed.onChange(() => void paneSlot.nudge().catch(logFailure('key refresh')));

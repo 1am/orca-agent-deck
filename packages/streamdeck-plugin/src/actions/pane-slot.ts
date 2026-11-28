@@ -62,7 +62,7 @@ export class PaneSlot extends SingletonAction {
   private readonly numbers = new Map<string, string>();
   /** Raw 1-based key number per key, for pairResult. */
   private readonly indexes = new Map<string, number>();
-  /** Set once the controller exists; pairing mode is read synchronously while repainting. */
+  /** Set once the controller exists, for the replies that need it without waiting. */
   private ctl: DeckController | undefined;
   private readonly create: () => Promise<DeckController>;
   private ready: Promise<DeckController> | undefined;
@@ -258,7 +258,7 @@ export class PaneSlot extends SingletonAction {
     if (this.piOpen === ev.action.id) this.piOpen = null;
   }
 
-  /** Redraw from the last views at once (pairing mode changes what keys show; no Orca round trip). */
+  /** Redraw from the last views at once (no Orca round trip). */
   repaintNow(): void {
     void this.repaint();
   }

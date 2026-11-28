@@ -183,6 +183,29 @@ describe('a pane is on one key only', () => {
     lastKnown: {},
   });
 
+  it('assign moves a pane: on key 2, assigned to key 5, key 2 is left empty with its position', () => {
+    let t = 1000;
+    const m = new MappingStore(new MemoryStorage(), () => t);
+    const pos = { device: 'd', column: 1, row: 0 };
+    m.set('key2', { mode: 'pinned', pos, pane: binding('p1') });
+    m.set('key5', { mode: 'pinned', pane: binding('p2') });
+    t = 2000;
+    expect(m.assign('key5', binding('p1'))).toBe('moved');
+    expect(m.slotsFor('p1')).toEqual(['key5']);
+    expect(m.get('key2')).toMatchObject({ mode: 'auto', pos });
+    expect(m.get('key2')?.pane).toBeUndefined();
+    // A new pane on the key: its assignment time is now, not the time of the pane it replaced.
+    expect(m.get('key5')).toMatchObject({ mode: 'pinned', assignedAt: 2000 });
+    expect(m.assign('key5', binding('p1'))).toBe('mapped');
+  });
+
+  it('assign leaves the same pane id of another host where it is', () => {
+    const m = new MappingStore();
+    m.set('key1', { mode: 'pinned', pane: { ...binding('t:1'), executionHostId: 'ssh:box' } });
+    expect(m.assign('key2', { ...binding('t:1'), executionHostId: 'local' })).toBe('mapped');
+    expect(m.get('key1')?.pane?.executionHostId).toBe('ssh:box');
+  });
+
   it('loading a file with a pane on two keys keeps the most recently assigned', () => {
     const st = new MemoryStorage();
     st.save({

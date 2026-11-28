@@ -142,7 +142,7 @@ describe('agentStatus protocol', () => {
 
 /**
  * Rule: nothing A sends can make B write to Orca. A's messages only update statuses,
- * workspaces and the pairing flow. The only writes B makes are the documented ones, driven by
+ * workspaces and the keys the Orca panel assigns. The only writes B makes are the documented ones, driven by
  * the deck itself (focus on a key press, markWorktreeRead on ack), never by a bridge message.
  */
 describe('nothing A sends drives Orca', () => {

@@ -27,7 +27,7 @@ import {
 const view = atom(null);
 /** The key whose details are open, or null. */
 const picking = atom(null);
-/** The last result of a click, in words (also the last pairing result). */
+/** The last result of a click on a key, in words. */
 const note = atom('');
 const busy = atom(false);
 /** What the pane list is narrowed to. */

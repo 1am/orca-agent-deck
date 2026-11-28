@@ -4,7 +4,7 @@ Reference for the messages exchanged between **A** (the Orca plugin, a trusted w
 
 ## Model
 
-- **A pushes, B owns state and acts.** A forwards events only it receives (agent status, pairing commands). B holds the status model, the mapping store and the deck, and answers with acks, pairing feedback and snapshot requests.
+- **A pushes, B owns state and acts.** A forwards events only it receives (agent status, the Orca panel's key clicks). B holds the status model, the mapping store and the deck, and answers with acks, the result of each key click and snapshot requests.
 - B is the server (long-lived), A is the client and may come and go: Orca stops an idle worker and restarts it on the next event, so a disconnect is normal and B keeps the last known state.
 - Every message is a UTF-8 JSON object with `v` (protocol major, number) and `type` (string). One connection carries one A at a time; a newer authenticated connection replaces the old one (close code 4003).
 - The transport only has to deliver whole messages in order. See [Transport binding](#transport-binding).
@@ -75,7 +75,7 @@ Fields marked `?` are optional, `null` marks nullable. All carry `v` and `type`.
 - **State source.** A derives `state` from `mainAgent.state` of Orca's `agent.status.changed` event and falls back to the top-level `state` (which can be stale; Pi reports only the top level). `outcome`, `stateStartedAt` and `agentType` come from `mainAgent` as well; `stateStartedAt` falls back to `receivedAt`.
 - **Dedup.** Orca delivers one transition two or three times. A drops an event whose `(paneKey, state, stateStartedAt)` equals the last one it forwarded for that pane.
 - **Replay.** After `helloAck` and on `requestSnapshot` A re-sends its last `agentStatus` per pane (at most 500 panes, least recently updated dropped first). B treats a replay as ordinary input: it never moves a pane backwards and never revives an expired status.
-- **Ordering and loss.** Messages are ordered within a connection. A message sent while not connected is dropped (`send` returns false); the replay on the next connection covers status, not pairing messages.
+- **Ordering and loss.** Messages are ordered within a connection. A message sent while not connected is dropped (`send` returns false); the replay on the next connection covers status, not key clicks or their results.
 - **Unknown types.** After auth, B ignores a message that fails validation (logged as "malformed", no content) and A hands unknown B types to its handler, which ignores them. Before auth, any invalid message closes the connection.
 
 ## Versioning

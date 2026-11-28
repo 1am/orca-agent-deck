@@ -218,6 +218,20 @@ export class MappingStore {
       .map(([k]) => k);
   }
 
+  /**
+   * Pins `binding` to `slot`, replacing what the slot showed. A pane is on one key only: the other slots that showed
+   * it (same host) are emptied and keep their position. `moved` when one did.
+   */
+  assign(slot: string, binding: PaneBinding): 'mapped' | 'moved' {
+    const others = this.slotsFor(binding.paneKey, binding.executionHostId).filter(
+      (s) => s !== slot,
+    );
+    for (const s of others) this.set(s, { mode: 'auto', pos: this.get(s)?.pos });
+    // `set` keeps the assignment time only when the slot keeps the same pane.
+    this.set(slot, { ...this.get(slot), assignedAt: undefined, mode: 'pinned', pane: binding });
+    return others.length > 0 ? 'moved' : 'mapped';
+  }
+
   /** Number of slots currently holding a pane. */
   mappedCount(): number {
     return Object.values(this.slots).filter((s) => s.pane).length;

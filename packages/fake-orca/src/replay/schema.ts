@@ -110,7 +110,7 @@ export const stepSchema = z.discriminatedUnion('do', [
   step('deck.restart', { up: z.boolean().optional(), profile: z.string().optional() }),
   /**
    * A frame on the A-B seam. `from: "a"` is expected: frames A sends at that instant, in order, each matching the listed
-   * fields (a subset). `from: "b"` is sent by the fake B; the string `"$requestId"` stands for A's last pairing request id.
+   * fields (a subset). `from: "b"` is sent by the fake B; the string `"$requestId"` stands for the request id of A's last panel request.
    */
   /** Plugin A suite: from now on the fake B answers every `pairRequest` at once with this frame (`"$requestId"` as above). */
   step('bridge.reply', { frame: json }),

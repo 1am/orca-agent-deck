@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from './adapter.ts';
-import { DeckController } from './deck.ts';
+import { DeckController, type AssignResult } from './deck.ts';
 import { MappingStore, MemoryStorage } from './mapping.ts';
 
 const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
@@ -310,7 +310,7 @@ it('a released pane stays off auto-fill until it is pinned again', async () => {
   const d = new DeckController(a, new MappingStore());
   await d.refresh(['s1', 's2']);
   expect(d.slotConfig('s1').paneKey).toBe('a:1');
-  d.unmapSlot('r', 's1');
+  d.unmapSlot('s1');
   // s2 is an empty auto key: it must not grab the pane that was just taken off s1.
   await d.refresh(['s1', 's2']);
   expect(d.slotConfig('s2').paneKey).toBeNull();
@@ -682,26 +682,41 @@ describe('acknowledgement', () => {
   });
 });
 
-it('pairing: names the pane A sent, pins it on the pressed slot and un-releases it', async () => {
+it('assignPane: names the pane A sent, pins it on the key and moves it off the key it was on', async () => {
   const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  const results: unknown[] = [];
-  d.onPairingResult = (r) => results.push(r);
   await d.refresh(['s1', 's2']);
-  const target = await d.pairingTarget('b:1');
-  expect(target?.paneKey).toBe('b:1');
-  d.pairing.start('r1', target, true);
-  expect(d.pairing.press('s1', 'tap')).toBe(true);
+  expect((await d.resolvePane('b:1'))?.paneKey).toBe('b:1');
   // Auto-fill had put b:1 on s2: it moves to s1.
-  expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's1', action: 'moved' }]);
+  expect(await d.assignPane('s1', true, true, 'b:1')).toEqual({
+    ok: true,
+    slot: 's1',
+    action: 'moved',
+  });
   expect((await d.refresh(['s1', 's2'])).get('s1')).toMatchObject({ label: 't-b:1' });
 });
 
-it('pairing: a named pane that is not listed resolves to null', async () => {
+it('assignPane: a released pane is wanted on a key again', async () => {
+  const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
+  const d = new DeckController(fake(snap).a, new MappingStore());
+  await d.refresh(['s1', 's2']);
+  expect(d.unmapSlot('s1')).toEqual({ ok: true, slot: 's1', action: 'unmapped' });
+  expect(await d.assignPane('s2', false, true, 'a:1')).toEqual({
+    ok: true,
+    slot: 's2',
+    action: 'mapped',
+  });
+  d.configure('s2', { paneKey: null });
+  // Back to auto on s2: auto-fill may take a:1 again, which it would not for a released pane.
+  await d.refresh(['s2']);
+  expect(d.slotConfig('s2').paneKey).toBe('a:1');
+});
+
+it('resolvePane: a named pane that is not listed resolves to null', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
   await d.refresh(['s1']);
-  expect(await d.pairingTarget('nope:1')).toBeNull();
+  expect(await d.resolvePane('nope:1')).toBeNull();
 });
 
 it('a host alias replaces the host name on the key and in the picker, and clears with the alias', async () => {
@@ -774,7 +789,7 @@ describe('press after Orca rotated the terminal handles', () => {
   });
 });
 
-describe('pairing target from the settings view', () => {
+describe('the pane a panel click means, from the settings view', () => {
   const setup = (focus: () => string | null) => {
     const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
     const a: OrcaAdapter = {
@@ -792,13 +807,13 @@ describe('pairing target from the settings view', () => {
     const d = setup(() => focus);
     await d.refresh([]);
     focus = null;
-    expect((await d.pairingTarget(null))?.paneKey).toBe('b:1');
+    expect((await d.resolvePane(null))?.paneKey).toBe('b:1');
   });
 
   it('is null when no pane was ever focused', async () => {
     const d = setup(() => null);
     await d.refresh([]);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 });
 
@@ -823,58 +838,56 @@ describe('clicks in the Orca panel', () => {
     a.focusedPaneKey = async () => 'b:1';
     // Auto-fill is off in the shipped plugin: keys hold pinned panes only.
     const d = new DeckController(a, new MappingStore(), undefined, { autofill: false });
-    const results: unknown[] = [];
-    d.onPairingResult = (r) => results.push(r);
+    const results: AssignResult[] = [];
     return { d, results };
   };
 
-  it('assign puts the focused pane on the key, as pairing followed by a tap does', async () => {
+  it('assign puts the focused pane on the key, and says it is mapped', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true);
-    expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's2', action: 'mapped' }]);
+    results.push(await d.assignPane('s2', false, true));
+    expect(results).toEqual([{ ok: true, slot: 's2', action: 'mapped' }]);
     expect((await d.refresh(['s1', 's2'])).get('s2')).toMatchObject({ label: 't-b:1' });
   });
 
   it('a key that shows a pane needs replace, and the pane stays untouched without it', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    await d.assignFocusedTo('r2', 's1', false, true);
-    expect(results[1]).toEqual({ requestId: 'r2', ok: false, reason: 'occupied' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(await d.assignPane('s1', false, true));
+    expect(results[1]).toEqual({ ok: false, reason: 'occupied' });
     d.configure('s1', { paneKey: 'a:1' });
-    await d.assignFocusedTo('r3', 's1', true, true);
-    expect(results[2]).toMatchObject({ requestId: 'r3', ok: true, slot: 's1' });
+    results.push(await d.assignPane('s1', true, true));
+    expect(results[2]).toMatchObject({ ok: true, slot: 's1' });
     expect((await d.refresh(['s1'])).get('s1')).toMatchObject({ label: 't-b:1' });
   });
 
   it('answers a key that does not exist, a deck that is offline and no focused pane', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', null, false, true);
-    await d.assignFocusedTo('r2', 's1', false, false);
-    d.unmapSlot('r3', null);
+    results.push(await d.assignPane(null, false, true));
+    results.push(await d.assignPane('s1', false, false));
+    results.push(d.unmapSlot(null));
     expect(results).toEqual([
-      { requestId: 'r1', ok: false, reason: 'noSuchKey' },
-      { requestId: 'r2', ok: false, reason: 'deckOffline' },
-      { requestId: 'r3', ok: false, reason: 'noSuchKey' },
+      { ok: false, reason: 'noSuchKey' },
+      { ok: false, reason: 'deckOffline' },
+      { ok: false, reason: 'noSuchKey' },
     ]);
     const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
     const { a } = fake(snap);
     a.focusedPaneKey = async () => null;
     const none = new DeckController(a, new MappingStore(), undefined, { autofill: false });
-    const got: unknown[] = [];
-    none.onPairingResult = (r) => got.push(r);
-    await none.assignFocusedTo('r4', 's1', false, true);
-    expect(got).toEqual([{ requestId: 'r4', ok: false, reason: 'noFocusedPane' }]);
+    const got: AssignResult[] = [];
+    got.push(await none.assignPane('s1', false, true));
+    expect(got).toEqual([{ ok: false, reason: 'noFocusedPane' }]);
   });
 
   it('a pane already on another key moves: the old key empties', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    await d.assignFocusedTo('r2', 's2', false, true);
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's2', action: 'moved' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(await d.assignPane('s2', false, true));
+    expect(results[1]).toEqual({ ok: true, slot: 's2', action: 'moved' });
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s2')).toMatchObject({ label: 't-b:1' });
     expect(v.get('s1')?.state).toBe('unmapped');
@@ -883,19 +896,19 @@ describe('clicks in the Orca panel', () => {
   it('assign puts the pane the panel chose on the key, not the focused one', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
-    expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's2', action: 'mapped' }]);
+    results.push(await d.assignPane('s2', false, true, 'a:1'));
+    expect(results).toEqual([{ ok: true, slot: 's2', action: 'mapped' }]);
     expect((await d.refresh(['s1', 's2'])).get('s2')).toMatchObject({ label: 't-a:1' });
   });
 
   it('a chosen pane that is on another key moves, and one that is gone is refused', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true, 'a:1');
-    await d.assignFocusedTo('r2', 's2', false, true, 'a:1');
-    await d.assignFocusedTo('r3', 's1', false, true, 'zz:9');
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's2', action: 'moved' });
-    expect(results[2]).toEqual({ requestId: 'r3', ok: false, reason: 'noSuchPane' });
+    results.push(await d.assignPane('s1', false, true, 'a:1'));
+    results.push(await d.assignPane('s2', false, true, 'a:1'));
+    results.push(await d.assignPane('s1', false, true, 'zz:9'));
+    expect(results[1]).toEqual({ ok: true, slot: 's2', action: 'moved' });
+    expect(results[2]).toEqual({ ok: false, reason: 'noSuchPane' });
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s1')?.state).toBe('unmapped');
     expect(v.get('s2')).toMatchObject({ label: 't-a:1' });
@@ -904,8 +917,8 @@ describe('clicks in the Orca panel', () => {
   it('lists the panes for the panel: the focused one first, with the key each is on', async () => {
     const { d } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
-    await d.pairingTarget(null); // reads the focus: b:1
+    await d.assignPane('s2', false, true, 'a:1');
+    await d.resolvePane(null); // reads the focus: b:1
     const keyOf = (slot: string) => (slot === 's2' ? 2 : null);
     const panes = d.panelPanes(keyOf);
     expect(panes.map((p) => [p.paneKey, p.focused, p.onKey])).toEqual([
@@ -917,7 +930,7 @@ describe('clicks in the Orca panel', () => {
   it('the key settings picker carries the key a pane is on when it can tell', async () => {
     const { d } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
+    await d.assignPane('s2', false, true, 'a:1');
     const keyOf = (slot: string) => (slot === 's2' ? 2 : null);
     expect(d.listPanes(keyOf).map((p) => [p.paneKey, p.onKey])).toEqual([
       ['a:1', 2],
@@ -929,9 +942,9 @@ describe('clicks in the Orca panel', () => {
   it('unmap empties the key and keeps its pane off auto-fill', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    d.unmapSlot('r2', 's1');
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's1', action: 'unmapped' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(d.unmapSlot('s1'));
+    expect(results[1]).toEqual({ ok: true, slot: 's1', action: 'unmapped' });
     expect((await d.refresh(['s1'])).get('s1')?.state).toBe('unmapped');
   });
 });
@@ -965,7 +978,7 @@ describe('focus on a remote host', () => {
     expect(d.currentFocusKey()).toBeNull();
     expect(d.panelPanes(() => null).some((p) => p.focused)).toBe(false);
     // "Use the focused pane" has nothing to fall back on: it must not take the local pane.
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 
   it('with no worktree shown (settings open) the last focus is still the one meant', async () => {
@@ -974,7 +987,7 @@ describe('focus on a remote host', () => {
     await d.refresh([]);
     focus.current = { key: null, host: null };
     await d.refresh([], { force: true });
-    expect((await d.pairingTarget(null))?.paneKey).toBe('a:1');
+    expect((await d.resolvePane(null))?.paneKey).toBe('a:1');
   });
 
   it('with no worktree shown and paired-server panes around, the last local focus is dropped', async () => {
@@ -987,7 +1000,7 @@ describe('focus on a remote host', () => {
     await d.refresh([], { force: true });
     expect(d.currentFocusKey()).toBeNull();
     expect(d.panelPanes(() => null).some((p) => p.focused)).toBe(false);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 
   it('on a paired server the pane last opened from the deck is offered, never taken by the deck itself', async () => {
@@ -1004,7 +1017,7 @@ describe('focus on a remote host', () => {
     const panes = d.panelPanes(() => null);
     expect(panes[0]).toMatchObject({ paneKey: 'e:2', focused: false, lastPressed: true });
     expect(panes.filter((p) => p.lastPressed)).toHaveLength(1);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
     // Back on a local pane Orca reports: no guess.
     focus.current = { key: 'a:1', host: 'local' };
     Object.assign(d['adapter'], { focusNote: 'worktrees=1 active=1 layouts=1' });
@@ -1018,11 +1031,10 @@ describe('focus on a remote host', () => {
       [pane('t:1', { title: 'local' }), { ...remote('t:1'), title: 'remote' }],
       focus,
     );
-    const results: unknown[] = [];
-    d.onPairingResult = (r) => results.push(r);
+    const results: AssignResult[] = [];
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true, 't:1', 'ssh:box');
-    await d.assignFocusedTo('r2', 's2', false, true, 't:1', 'local');
+    results.push(await d.assignPane('s1', false, true, 't:1', 'ssh:box'));
+    results.push(await d.assignPane('s2', false, true, 't:1', 'local'));
     expect(results).toMatchObject([{ ok: true }, { ok: true }]);
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s1')).toMatchObject({ label: 'remote' });
