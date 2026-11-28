@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.11] - 2026-11-29
+
+The non-author review of 0.3.10 (`verify-bi`) found two holes in「押せば成功・失敗が見え、記録が残る」and the inspector height rule still broken for two inspectors. All four are fixed here; nothing else about what a press does changed.
+
+### Fixed
+
+- **A keyUp whose keyDown never arrived is a tap on every key, not only on Pane keys (高-1).** 0.3.10 took such a release as a tap for a Pane key only; Status, AI の残り (Claude・Codex・Grok), Attention and Bot keys dropped it in silence, with no log line. The handling now sits in the one base class all four extend (`InfoKey.onKeyUp`): a release whose press was seen does nothing (the press acted on keyDown, so nothing runs twice); a release with no press before it is logged as `keyUp without keyDown <kind> key=……: taken as a tap` and acted on exactly as a press would be (OK mark, alert or the key's mark, and the `press … -> ok|failed|nothing|kept` line). These four keys have no hold, so a release is never a hold's. Limit, unchanged and unavoidable: a press that was physically a hold but whose keyDown was dropped cannot be told from a tap.
+- **Status key: OK only for a listing that was read now (高-2).** `DeckController.refresh` keeps the keys' last view and does not throw when Orca is down, answers something that does not parse, or hangs past its deadline, and it asks nothing when a read just ran; 0.3.10 said OK after every one of these. The controller now tells how the last refresh ended (`readOutcome()`: `ok` / `failed` / `reused` / `timeout`), a press reads with `force` (never a read that was just done), and the key shows the alert and logs `-> failed` unless the outcome is `ok`.
+- **Attention key:「待ちなし」only when Orca was read and nothing waits (高-2).** An unreadable Orca lists no urgent panes, so 0.3.10 showed the green OK over「待ちなし」for Orca down too. A press now reads first (`force`); when the read did not end `ok` the key shows the alert (`-> failed`). The OK over「待ちなし」is shown only after a fresh listing with nothing urgent in it.
+- **AI の残り keys: OK only for numbers that were read now (高-2).** `QuotaCache` swallows a failed read (the keys show the last good values) and reads nothing within the shared two-minute interval; 0.3.10 said OK in both cases. The cache now tells how the last `refresh` ended (`outcome`: `ok` / `failed` / `reused`), and a press shows: a fresh read → the OK mark; a failed read → the alert (`-> failed`); within the interval → no mark and `-> kept` (nothing new was read, so nothing can be vouched for; the key's image already says「前の値」when the last read failed).
+- **Pane inspector: a long host > repo > branch label is cut from the middle with `…`, so the end of the branch name stays readable (低-1).** The native list cut it at its right edge with no sign (`…wip/20261128-a`), as it had since before 0.3.10. The label is now cut before it is given to the list: the last segment (the branch) is kept whole when it fits, the host at the start keeps at least 6 ems, `…` marks the cut. The path itself is unchanged (it still groups the panes; only the label shown is shortened).
+
+### Changed
+
+- **Every inspector fits a Stream Deck + settings pane of 200 px (中-1), measured in headless Chrome at 260 px wide.** No setting was taken away.
+  - AI の残り: 436 → **198 px** (Claude), 321 → **152 px** (Codex). The heading is gone (the inspector's own title says「AI の残り」; Pane and Bot have none either); each setting is one line (caption left, control right); the three windows (5時間・週・Fable, or 5時間・週・月) are on one line with the reset line below; the long hint is folded behind one line「キーに出るものと読み取りの間隔」(a click opens it); the name box's explanation is its tooltip; the press line is one line:「押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。」
+  - Setup (Status): 199 → **132 px** (two checks), 308 → **181 px** (a failed check with its fix button, a warning and an ok one). One line per check: mark, label, then the reason and「Fix: …」beside it (grey, wrapping to two lines at the most); the fix button sits on the check's line instead of on a line of its own.
+  - Pane 185 / 199 px and Bot 197 px as in 0.3.10 (already within 200 px; not changed).
+
+### Not checked on the device
+
+The OK and alert marks, the keyUp rescue and the inspector heights are from the code, unit tests and headless Chrome; nothing was tried on a Stream Deck, and no Orca was called (the tests run on fakes).
+
 ## [0.3.10] - 2026-11-29
 
 A press on a key is now seen to arrive. The report「STREAM DECK は表示だけでボタンが効いていない」had four causes stacked: the Status and AI の残り keys read again but showed nothing and logged nothing, a Bot key only brought Orca forward (nothing to see when it is already in front), an Attention key with nothing waiting did nothing, and a Pane key with no pane did nothing either.
