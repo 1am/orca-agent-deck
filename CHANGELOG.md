@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.7] - 2026-11-28
+
+### Added
+
+- **Bot keys: your own picture for the key.** The Orca Bot inspector has one more row,「絵」: the path of a PNG or JPEG file on your machine (typed, or picked with the file picker when the host passes the path). Only the path is saved. With a picture the key draws it round in place of the Bot's mark; the ring, the Needs-you count, the「?」and the name stay as they are, and a key with an empty path looks exactly as before. The file is read when the path changes and when the plugin starts, never on every redraw, and nothing but that one file is read. A file that is missing, damaged or over 5 MB leaves the key on its own mark (the inspector says「絵を読めない」) and the key keeps working. The plugin ships no picture; what a key shows is up to the path you give it.
+
 ## [0.3.6] - unreleased
 
 Orca Bot keys, auto-fill back on, and two fixes: every pane Orca lists reaches the deck again, and the Pane inspector fits a short settings pane.
