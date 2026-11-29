@@ -14,6 +14,7 @@ import { makeRaiser } from '@orca-agent-deck/window-raiser';
 import { currentHost } from './host.ts';
 import { watchHost } from './host-watch.ts';
 import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
+import { makeGlobalSettings } from './global-settings.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
@@ -38,18 +39,15 @@ const logFailure = (what: string) => (e: unknown) =>
 const runtime = new RuntimeClient();
 
 /**
- * The plugin's global settings (the Stream Deck profile's, not a key's). They hold the slot cache and,
- * since 0.3.15, the quota key's confirmation of Orca's "Never restart" setting: every write keeps what
- * else is stored, so the two never erase each other. Failure is logged by name only.
+ * The plugin's global settings (the Stream Deck profile's, not a key's): the slot cache and the quota
+ * key's confirmation of Orca's "Never restart" setting. Every write keeps what else is stored, and the
+ * writes run one at a time so two of them cannot erase each other (global-settings.ts). Failure is
+ * logged by name only.
  */
-const globalSettings = {
-  get: async (): Promise<Record<string, unknown>> =>
-    (await streamDeck.settings.getGlobalSettings()) as Record<string, unknown>,
-  set: async (patch: Record<string, unknown>): Promise<void> => {
-    const current = await globalSettings.get();
-    await streamDeck.settings.setGlobalSettings({ ...current, ...patch } as never);
-  },
-};
+const globalSettings = makeGlobalSettings({
+  getGlobalSettings: () => streamDeck.settings.getGlobalSettings(),
+  setGlobalSettings: (s) => streamDeck.settings.setGlobalSettings(s),
+});
 
 // Slot mappings live in the plugin's global settings so they survive restarts of the app and Orca.
 // Settings can only be read once connected (awaiting them before connect never settles: exit 13),

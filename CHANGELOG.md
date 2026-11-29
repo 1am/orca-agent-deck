@@ -18,6 +18,7 @@ A Claude account key of the Stream Deck plugin (B) now switches Orca's Claude ac
 
 ### Changed
 
+- The plugin's global settings (the slot cache, `hostAliases`, the confirmation above) are written as read → merge → write, one write at a time (verify-cf §1.3: two overlapping writes could each read the old value and the last one stored dropped the other's key). `src/global-settings.ts`; `global-settings.test.ts` pins two writes at once keeping both keys.
 - `QuotaCache.refresh(force)` reads again even inside the 2-minute window (after a switch) and waits for a read in flight; `QuotaView` carries `needsSignIn` and `identityMismatch`; `renderQuotaMark` draws a word on the quota key with the kept-mark band.
 
 ### Not changed
