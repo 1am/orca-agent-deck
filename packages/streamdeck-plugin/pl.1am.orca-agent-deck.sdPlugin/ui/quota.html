@@ -11,7 +11,7 @@
       }
       body {
         margin: 0;
-        padding: 4px 8px 6px;
+        padding: 1px 8px 3px;
         font:
           11px system-ui,
           sans-serif;
@@ -28,7 +28,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        margin-top: 3px;
+        margin-top: 2px;
       }
       .row:first-of-type {
         margin-top: 0;
@@ -47,17 +47,17 @@
         background: #3a3a3a;
         border: 1px solid #555;
         border-radius: 3px;
-        padding: 2px 4px;
+        padding: 1px 4px;
       }
       /* The numbers: one line of three windows (label above value), then one footer line. */
       table {
         width: 100%;
-        margin-top: 6px;
+        margin-top: 3px;
         border-collapse: collapse;
         line-height: 1.3;
       }
       td {
-        padding: 1px 0;
+        padding: 0;
         border-top: 1px solid #444;
         white-space: nowrap;
       }
@@ -68,19 +68,17 @@
       #values {
         font-size: 11px;
       }
+      /* The label and its value on one line (0.3.15: two lines did not leave room for the confirmation). */
       #values .win {
         text-align: left;
         width: 33%;
+        font-size: 12px;
       }
       #values .win b {
-        display: block;
-        font-size: 10px;
+        font-size: 9px;
         font-weight: 400;
         color: #9a9a9a;
-      }
-      #values .win span {
-        display: block;
-        font-size: 13px;
+        margin-right: 3px;
       }
       .warn {
         color: #ffd27a;
@@ -89,12 +87,14 @@
         color: #ff9e9e;
       }
       #stamp {
-        margin-top: 3px;
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.3;
         color: #9a9a9a;
       }
       .press,
       details {
-        margin-top: 3px;
+        margin-top: 2px;
         font-size: 10px;
         line-height: 1.3;
       }
@@ -103,6 +103,22 @@
         align-items: center;
         gap: 6px;
         color: #d8d8d8;
+      }
+      /* The folded hint sits on the press line (0.3.15): its summary is the press sentence. */
+      .press details {
+        flex: 1;
+        min-width: 0;
+        margin-top: 0;
+        overflow: hidden;
+      }
+      .press summary {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .press #hint {
+        white-space: normal;
+        margin-top: 2px;
       }
       .press label {
         flex: none;
@@ -118,6 +134,25 @@
       .press span {
         flex: 1;
         min-width: 0;
+        color: #9a9a9a;
+      }
+      /* The confirmation (0.3.15): the checkbox on one line, where the setting is on the next (10 px). */
+      .confirm {
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.3;
+        color: #d8d8d8;
+      }
+      .confirm label {
+        cursor: pointer;
+      }
+      .confirm input {
+        margin: 0 4px 0 0;
+        accent-color: #d8d8d8;
+      }
+      .confirm .where {
+        font-size: 8px;
+        line-height: 1.25;
         color: #9a9a9a;
       }
       /* The long hint, folded: one line says what it is about; it opens on a click. */
@@ -160,16 +195,28 @@
       <label
         id="switchRow"
         for="switch"
-        title="on: 1 回目で読み直して「切替?」と 5 秒出し、その間の 2 回目で Orca の Claude アカウントをこのキーのものに切り替えます"
+        title="on: 1 回目で「切替?」と 5 秒出し、その間の 2 回目で Orca の Claude アカウントをこのキーのものに切り替えます (Orca が keep と教えるか、下の印が付いているときだけ)"
         ><input id="switch" type="checkbox" />このキーで切り替える</label
       >
-      <span id="pressText">押すと「切替?」</span>
+      <details id="about">
+        <summary id="pressText">押すと「切替?」 ▸</summary>
+        <div id="hint"></div>
+      </details>
     </div>
-    <!-- The hint, folded (a click opens it): what the key shows, and the shared two-minute read. -->
-    <details id="about">
-      <summary>キーに出るものと読み取りの間隔 · 切替のやり方</summary>
-      <div id="hint"></div>
-    </details>
+    <!-- 0.3.15 (verify-cd): the one confirmation that lets a key switch when Orca does not publish its
+         running-sessions setting. One value for all four keys (the plugin keeps it in the global
+         settings), off by default; it says the user set Orca to Never restart. The path is one line. -->
+    <div class="confirm" id="confirmRow">
+      <label
+        for="confirm"
+        title="Orca の設定で Never restart を選んだことの確認です。付けると、Orca が設定を読ませないときでも 2 回目の押下で切り替えます。4 つのキー共通の 1 つの値です。"
+        ><input id="confirm" type="checkbox" />Orca の設定を Never restart にした</label
+      >
+      <div class="where">
+        Orca → Settings → AI Provider Accounts → Claude accounts → When you switch accounts while
+        Claude is running in terminals → Never restart
+      </div>
+    </div>
     <script src="pi.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
@@ -206,13 +253,19 @@
         $('nameRow').style.display = provider === 'claude' ? '' : 'none';
         // The switch is a Claude account key's (0.3.15); Codex and Grok keys only read.
         $('switchRow').style.display = provider === 'claude' ? '' : 'none';
+        $('confirmRow').style.display = provider === 'claude' ? '' : 'none';
+        const confirmed = m.switchConfirmed === true;
+        // The press sentence is the folded hint's summary (▸: one click opens what the key shows,
+        // among it what a press does without the confirmation: ✗「設定を確認」on the second press).
         $('pressText').textContent =
-          provider === 'claude'
+          (provider === 'claude'
             ? m.switchOn === false
               ? '押すと読み直すだけ'
               : '押すと「切替?」'
-            : '押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。';
+            : '押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。') + ' ▸';
         $('switch').checked = m.switchOn !== false;
+        $('confirm').checked = confirmed;
+        $('confirm').disabled = m.switchOn === false;
         if (document.activeElement !== $('name'))
           $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
         const rows =
@@ -278,7 +331,7 @@
                 : '更新 ' + new Date().toLocaleTimeString());
         $('hint').textContent =
           provider === 'claude'
-            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。切り替え (0.3.15、このキーで切り替えるが on のとき): 1 回目で読み直して「切替?」と 5 秒出し、その間の 2 回目で Orca の Claude アカウントをこのキーのアカウントに変えます (✓ 切替済。Orca の確認はありません)。off なら読み直すだけです。以後に新しく起こす Claude がそのアカウントになり、ステータスバーの表記も変わります。動いている Claude の席は、Orca の設定「When you switch accounts while Claude is running in terminals」が Never restart ならそのまま、Ask / Always restart では前のアカウントの席が再起動されることがあります。待機中の chat は次の turn から新しいアカウントです。使用中のアカウントには「使用中」、名前と中身が食い違うアカウントには「ずれ」、サインインが必要なアカウントには「要ログイン」と出して切り替えません。'
+            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。切り替え (0.3.15、このキーで切り替えるが on のとき): 1 回目で「切替?」と 5 秒出し (数字は 2 分の間隔の内なら前の値のまま)、その間の 2 回目で Orca の Claude アカウントをこのキーのアカウントに変えます (✓ 切替済。Orca の確認はありません)。切り替わるのは、Orca が設定を keep と教えるか、下の印「Orca の設定を Never restart にした」が付いているときだけです。それ以外 (読めない・ask・restart) は ✗「設定を確認 / Orca の設定」で切り替えません。off なら読み直すだけです。以後に新しく起こす Claude がそのアカウントになり、ステータスバーの表記も変わります。動いている Claude の席は、Orca の設定「When you switch accounts while Claude is running in terminals」が Never restart ならそのまま、Ask / Always restart では前のアカウントの席が再起動されることがあります (印は Orca の設定を変えません。Orca を Ask に戻したら印も外してください)。待機中の chat は次の turn から新しいアカウントです。使用中のアカウントには「使用中」、名前と中身が食い違うアカウントには「ずれ」、サインインが必要なアカウントには「要ログイン」と出して切り替えません。'
             : provider +
               ' の使用量を出します。キーには週の残り % と、そのリセットまでの時間を出し、読めた窓 (5時間・週・月) の棒も出します。Claude と同じ 1 回の読み取りを分け合います。アカウント番号は使いません。';
       }
@@ -316,6 +369,9 @@
         settings.switch = $('switch').checked;
         save();
       };
+      // The confirmation is not this key's setting: the plugin keeps one value for all four keys
+      // (global settings), so it is sent on its own and nothing is saved on the key.
+      $('confirm').onchange = () => send({ type: 'confirm', on: $('confirm').checked });
     </script>
   </body>
 </html>

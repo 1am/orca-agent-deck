@@ -21,8 +21,10 @@ const obj = (v: unknown): Record<string, unknown> | null =>
  * `settings.get`. Only that one key is looked at; the rest of the reply (Orca's whole client settings)
  * is dropped at once and never logged. `null` when the runtime could not be read or the reply does not
  * carry the key (the Orca 1.4.214 source does not publish it over the runtime socket: the host-owned
- * settings projection has no such field, host-owned-settings.ts:6-23), so `null` means "not known
- * here", never "ask".
+ * settings projection has no such field, host-owned-settings.ts:6-23; the installed 1.4.281 does not
+ * either, verify-cd §2), so `null` means "not known here", never "ask". A failed call is the same
+ * `null` (one log line with the error's name): the caller decides what "not known" allows — 0.3.15
+ * switches then only on the user's inspector confirmation (`quota.ts`, `SWITCH_WHEN_POLICY_UNKNOWN`).
  */
 export async function readClaudeRunningSessionsPolicy(
   client: ClientLike,
@@ -45,7 +47,9 @@ export async function readClaudeRunningSessionsPolicy(
  * Switches Orca's Claude account to `accountId` (by id, never by position): `accounts.selectClaude`
  * with `runningSessions: 'keep'`, so the host restarts none of the running Claude terminals it holds
  * itself (Orca source: claude-running-pane-account-move.ts:118-121 plans nothing under keep). A
- * desktop window follows its own setting for the terminals it holds (see the report). Orca itself
+ * desktop window follows its own setting for the terminals it holds: "Never restart" keeps them,
+ * "Ask" (the default) or "Always restart" restarts those of the previous account, with no dialog for a
+ * switch made elsewhere (see the report). Orca itself
  * refuses an account whose folder needs a sign-in or holds another login. Resolves to the active
  * account id Orca reports after the switch, or to null when the call failed (nothing is thrown).
  */

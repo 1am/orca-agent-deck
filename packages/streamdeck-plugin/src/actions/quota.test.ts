@@ -14,6 +14,7 @@ vi.mock('@elgato/streamdeck', () => ({
 const load = async () => await import('./quota.ts');
 const { KEPT_MS } = await import('./info-key.ts');
 const { SWITCH_ASK_MS, SWITCH_MARK_MS, SWITCH_WHEN_POLICY_UNKNOWN } = await load();
+const { SWITCH_UNCONFIRMED_MARK } = await load();
 const { RuntimeError, selectClaudeAccount } = await import('@orca-agent-deck/adapter-runtime');
 
 // Shape of `orca account list --json`; made-up values. The e-mail must never show up anywhere.
@@ -530,19 +531,34 @@ async function switchKey(
     settings?: Record<string, unknown>;
     /** What `settings.get` says of the running sessions (undefined: the key is not published). */
     policy?: 'keep' | 'ask' | 'restart';
+    /** `settings.get` throws (the call fails) instead of answering. */
+    policyFails?: boolean;
+    /** The Stream Deck global settings, as the app holds them (the confirmation lives there). */
+    globals?: Record<string, unknown>;
   } = {},
 ) {
   let activeId = o.activeId ?? 'id-2';
   const exec = vi.fn(async () => accountList('ok', activeId, o.flags));
+  // The global settings the app answers; every write is recorded and merged (as the app does).
+  const globals = { ...(o.globals ?? {}) };
+  const setGlobal = vi.fn(async (patch: Record<string, unknown>) => {
+    Object.assign(globals, patch);
+  });
+  const confirmStore = {
+    get: async () => ({ ...globals }),
+    set: (confirmed: boolean) => setGlobal({ quotaSwitchConfirmed: confirmed }),
+  };
   // The runtime socket, as Orca would answer it: every call is recorded (method and params).
   const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
-    if (method === 'settings.get')
+    if (method === 'settings.get') {
+      if (o.policyFails) throw new Error('socket closed');
       return {
         settings:
           o.policy === undefined
             ? { defaultTuiAgent: 'claude' }
             : { claudeAccountSwitchRunningSessions: o.policy, machineName: 'not logged' },
       };
+    }
     if (method === 'accounts.selectClaude') {
       activeId = String(params['accountId']);
       return { accounts: [], activeAccountId: activeId };
@@ -551,12 +567,35 @@ async function switchKey(
   });
   const { QuotaKey, accountListSource, accountSwitcher } = await load();
   const switcher = accountSwitcher({ call });
-  const key = new QuotaKey(async () => ({}) as never, accountListSource(exec), switcher);
+  const key = new QuotaKey(
+    async () => ({}) as never,
+    accountListSource(exec),
+    switcher,
+    confirmStore,
+  );
   const shown = ev('K1', {}, { accountId: 'id-1', name: 'secret', ...(o.settings ?? {}) });
   await key.onWillAppear(shown.event);
   // The appear line and the status lines of the first read are not a press's.
   vi.mocked((await import('@elgato/streamdeck')).default.logger.info).mockClear();
-  return { key, shown, exec, call, switcher, setActive: (id: string) => (activeId = id) };
+  return {
+    key,
+    shown,
+    exec,
+    call,
+    switcher,
+    globals,
+    setGlobal,
+    setActive: (id: string) => (activeId = id),
+  };
+}
+
+/** Two presses on `key` (the second inside the 5 s): what a switch comes to. */
+async function twoPresses(key: { onKeyDown(e: never): Promise<void> }, ms = 1000) {
+  const e = ev('K1');
+  await key.onKeyDown(e.event);
+  vi.advanceTimersByTime(ms);
+  await key.onKeyDown(e.event);
+  return e;
 }
 const logLines = async () => {
   const { default: sd } = await import('@elgato/streamdeck');
@@ -575,7 +614,17 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     vi.mocked((await import('@elgato/streamdeck')).default.logger.info).mockClear();
   });
 
-  it('one press: reads again and asks「切替?」for 5 s; nothing is called, neither OK nor alert', async () => {
+  it('one press inside the two-minute pace shows the numbers it has (no new read) and asks「切替?」', async () => {
+    const { key, shown, exec } = await switchKey();
+    expect(exec).toHaveBeenCalledTimes(1); // willAppear's read
+    setImageOf(shown).mockClear();
+    await key.onKeyDown(ev('K1').event);
+    expect(exec).toHaveBeenCalledTimes(1); // inside the interval: the first press reads nothing new
+    expect(sentImages(shown).at(-1)).toContain('>切替?<');
+    expect(sentImages(shown).at(-1)).toContain('data-label="secret"'); // the numbers it already had
+  });
+
+  it('one press: asks「切替?」for 5 s (a read at the shared pace, none inside it); nothing is called, neither OK nor alert', async () => {
     const { key, shown, call, exec } = await switchKey();
     setImageOf(shown).mockClear();
     const e = ev('K1');
@@ -776,37 +825,233 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(sentImages(shown).at(-1)).toContain('>前の値<');
   });
 
-  it('Orca publishes ask or restart: ✗「設定待ち」, the account is not switched', async () => {
-    for (const p of ['ask', 'restart'] as const) {
-      const { key, shown, call } = await switchKey({ policy: p });
+  it('(a) Orca publishes keep: the switch goes on, with or without the confirmation', async () => {
+    expect(SWITCH_WHEN_POLICY_UNKNOWN).toBe(false); // the default is the safe side (verify-cd)
+    for (const confirmed of [false, true]) {
+      vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
+      const { key, shown, call } = await switchKey({
+        policy: 'keep',
+        globals: { quotaSwitchConfirmed: confirmed },
+      });
       setImageOf(shown).mockClear();
-      const e = ev('K1');
-      await key.onKeyDown(e.event);
-      vi.advanceTimersByTime(1000);
-      await key.onKeyDown(e.event);
-      expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']); // read, then no switch
-      expect(sentImages(shown).at(-1)).toContain('✗ 設定待ち');
-      expect((e.event as { action: { showAlert: Mock } }).action.showAlert).toHaveBeenCalledTimes(
-        1,
-      );
-      expect((await logLines()).some((l) => l.includes(`(Orca ${p}s running sessions)`))).toBe(
-        true,
-      );
-      await vi.advanceTimersByTimeAsync(SWITCH_ASK_MS);
+      await twoPresses(key);
+      expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
+      expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
     }
   });
 
-  it('Orca does not publish the policy: SWITCH_WHEN_POLICY_UNKNOWN decides (true: the switch goes through)', async () => {
-    expect(SWITCH_WHEN_POLICY_UNKNOWN).toBe(true);
-    const { key, shown, call } = await switchKey(); // settings.get carries no such key
+  it('(b) the policy is not published but the inspector confirmed Never restart: the switch goes on', async () => {
+    const { key, shown, call } = await switchKey({ globals: { quotaSwitchConfirmed: true } });
     setImageOf(shown).mockClear();
-    const e = ev('K1');
-    await key.onKeyDown(e.event);
-    vi.advanceTimersByTime(1000);
-    await key.onKeyDown(e.event);
+    await twoPresses(key);
     expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
-    expect((await logLines()).some((l) => l.includes('running sessions=not published'))).toBe(true);
+    expect(call.mock.calls[1]![1]).toEqual({ accountId: 'id-1', runningSessions: 'keep' });
     expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
+    const lines = await logLines();
+    expect(lines.some((l) => l.includes('running sessions=not published'))).toBe(true);
+    expect(
+      lines.some((l) =>
+        l.includes(
+          'switch: policy not known, inspector confirmation=on, SWITCH_WHEN_POLICY_UNKNOWN=false',
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('neither (a) nor (b) — the policy not published, no confirmation: ✗「Orca設定を確認」, no switch', async () => {
+    expect(SWITCH_WHEN_POLICY_UNKNOWN).toBe(false);
+    const { key, shown, call, exec } = await switchKey(); // settings.get carries no such key
+    setImageOf(shown).mockClear();
+    const e = await twoPresses(key);
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']); // read, then no switch
+    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    expect((e.event as { action: { showAlert: Mock } }).action.showAlert).toHaveBeenCalledTimes(1);
+    const lines = await logLines();
+    expect(lines.some((l) => l.includes('running sessions=not published'))).toBe(true);
+    expect(
+      lines.some((l) => l.includes('(running-sessions policy not known, no confirmation)')),
+    ).toBe(true);
+    expect(lines.at(-1)).toMatch(/^press Quota key=K1 -> failed \d+ms$/);
+    expect(exec).toHaveBeenCalledTimes(1); // no re-read: nothing was switched
+  });
+
+  it('only `true` counts as the confirmation (anything else stored, or nothing, is off)', async () => {
+    for (const stored of [undefined, false, 'true', 1, null]) {
+      vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
+      const { key, shown, call } = await switchKey({
+        globals: stored === undefined ? {} : { quotaSwitchConfirmed: stored },
+      });
+      setImageOf(shown).mockClear();
+      await twoPresses(key);
+      expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']);
+      expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    }
+  });
+
+  it('settings.get fails: as not known — ✗「Orca設定を確認」without the confirmation, on with it', async () => {
+    for (const confirmed of [false, true]) {
+      vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
+      const { key, shown, call } = await switchKey({
+        policyFails: true,
+        globals: { quotaSwitchConfirmed: confirmed },
+      });
+      setImageOf(shown).mockClear();
+      await twoPresses(key);
+      const lines = await logLines();
+      expect(lines.some((l) => l.endsWith('settings.get: failed (Error)'))).toBe(true);
+      expect(lines.join('\n')).not.toContain('socket closed'); // the error's name only
+      if (confirmed) {
+        expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
+        expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
+      } else {
+        expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']);
+        expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+      }
+    }
+  });
+
+  it('the global settings cannot be read: the confirmation counts as off, ✗「Orca設定を確認」', async () => {
+    const { key, shown, call } = await switchKey({ globals: { quotaSwitchConfirmed: true } });
+    const store = key['confirmStore']!;
+    store.get = async () => {
+      throw new Error('not connected');
+    };
+    setImageOf(shown).mockClear();
+    await twoPresses(key);
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']);
+    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    const lines = await logLines();
+    expect(lines.some((l) => l.includes('switch confirm: not readable (Error)'))).toBe(true);
+    expect(lines.join('\n')).not.toContain('not connected');
+  });
+
+  it('Orca publishes ask or restart: ✗「Orca設定を確認」, the account is not switched — the confirmation does not override what Orca says', async () => {
+    for (const p of ['ask', 'restart'] as const) {
+      vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
+      for (const confirmed of [false, true]) {
+        vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
+        const { key, shown, call } = await switchKey({
+          policy: p,
+          globals: { quotaSwitchConfirmed: confirmed },
+        });
+        setImageOf(shown).mockClear();
+        const e = await twoPresses(key);
+        expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get']); // read, then no switch
+        expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+        expect((e.event as { action: { showAlert: Mock } }).action.showAlert).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(
+          (await logLines()).some(
+            (l) =>
+              l.includes(`(Orca ${p}s running sessions`) &&
+              (confirmed ? l.includes(', confirmation ignored)') : l.endsWith('sessions)')),
+          ),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('the PI confirm message: one value in the global settings (other keys kept), told back to every key', async () => {
+    const { key, globals, setGlobal, call } = await switchKey({
+      globals: { slots: { a: 1 }, hostAliases: { h: 'x' } },
+    });
+    expect(key.setting('K1').switchOn).toBe(true);
+    // The PI of K1 ticks the box: the plugin writes one key next to what else is stored.
+    ui.sendToPropertyInspector.mockClear();
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: true }).event);
+    expect(setGlobal).toHaveBeenCalledWith({ quotaSwitchConfirmed: true });
+    expect(globals).toEqual({
+      slots: { a: 1 },
+      hostAliases: { h: 'x' },
+      quotaSwitchConfirmed: true,
+    });
+    const told = ui.sendToPropertyInspector.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(told['switchConfirmed']).toBe(true);
+    // Another key's PI (K2, the current one now) is told the same value, and its key stores nothing.
+    ui.action = { id: 'K2' };
+    const k2 = ev('K2', {}, { accountId: 'id-3', name: 'secret' });
+    await key.onWillAppear(k2.event);
+    ui.sendToPropertyInspector.mockClear();
+    await key.onSendToPlugin(ev('K2', { type: 'load' }).event);
+    const m = ui.sendToPropertyInspector.mock.calls[0]![0] as Record<string, unknown>;
+    expect(m['switchConfirmed']).toBe(true);
+    expect(m['context']).toBe('K2');
+    expect(saved(k2)).not.toHaveBeenCalled(); // the confirmation is not a key setting
+    expect(call).not.toHaveBeenCalled();
+    // The confirmation is read again before a switch, so a value set on another key's PI counts.
+    expect(key['switchConfirmed']).toBe(true);
+    // Off again from K2's PI: the one value is false for both keys.
+    await key.onSendToPlugin(ev('K2', { type: 'confirm', on: false }).event);
+    expect(globals['quotaSwitchConfirmed']).toBe(false);
+    expect(globals['slots']).toEqual({ a: 1 });
+    ui.action = { id: 'K1' };
+    await key.onSendToPlugin(ev('K1', { type: 'load' }).event);
+    expect(
+      (ui.sendToPropertyInspector.mock.calls.at(-1)![0] as Record<string, unknown>)[
+        'switchConfirmed'
+      ],
+    ).toBe(false);
+    const lines = await logLines();
+    expect(lines.filter((l) => l.startsWith('switch confirm:'))).toEqual([
+      'switch confirm: on',
+      'switch confirm: off',
+    ]);
+  });
+
+  it('a confirm message that is not `on: true` is off (a missing or odd value never confirms)', async () => {
+    const { key, globals } = await switchKey();
+    for (const on of [undefined, false, 'true', 1, null]) {
+      await key.onSendToPlugin(ev('K1', { type: 'confirm', on }).event);
+      expect(globals['quotaSwitchConfirmed']).toBe(false);
+    }
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: true }).event);
+    expect(globals['quotaSwitchConfirmed']).toBe(true);
+  });
+
+  it('the confirmation is read before a switch even when the PI set it after the key appeared', async () => {
+    const { key, shown, call } = await switchKey();
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: true }).event);
+    setImageOf(shown).mockClear();
+    await twoPresses(key);
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
+  });
+
+  it('the confirmation set, then taken off: the second press refuses again', async () => {
+    const { key, shown, call, setActive } = await switchKey();
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: true }).event);
+    setImageOf(shown).mockClear();
+    await twoPresses(key);
+    expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
+    expect(call.mock.calls.filter((c) => c[0] === 'accounts.selectClaude')).toHaveLength(1);
+    // Taken off (on this key's PI or any other's), and Orca is back on id-2 (a switch made in Orca):
+    // after the two-minute pace the key sees it, and the next two presses refuse.
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: false }).event);
+    setActive('id-2');
+    await vi.advanceTimersByTimeAsync(125_000);
+    expect(key.view('K1').active).toBe(false);
+    setImageOf(shown).mockClear();
+    await twoPresses(key);
+    expect(call.mock.calls.filter((c) => c[0] === 'accounts.selectClaude')).toHaveLength(1);
+    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    expect((await logLines()).filter((l) => l.startsWith('switch confirm:'))).toEqual([
+      'switch confirm: on',
+      'switch confirm: off',
+    ]);
+  });
+
+  it('a key with no settings route (no global settings store) treats the confirmation as off', async () => {
+    const { key, shown, call } = await switchKey({ policy: 'keep' });
+    Object.assign(key, { confirmStore: undefined });
+    await key.onSendToPlugin(ev('K1', { type: 'confirm', on: true }).event);
+    expect(key['switchConfirmed']).toBe(false);
+    expect(
+      (await logLines()).some((l) => l.includes('switch confirm: not stored (no settings route)')),
+    ).toBe(true);
+    // keep still switches: (a) does not need the store.
+    setImageOf(shown).mockClear();
+    await twoPresses(key);
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
   });
 
   it('Codex and Grok keys never switch, whatever their settings say', async () => {
@@ -820,11 +1065,12 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(sentImages(shown).join()).not.toContain('切替');
   });
 
-  it('the inspector is told the switch flag and the sign-in / identity marks', async () => {
+  it('the inspector is told the switch flag, the confirmation and the sign-in / identity marks', async () => {
     const { key } = await switchKey({ flags: { needsSignIn: true } });
     await key.onSendToPlugin(ev('K1', { type: 'load' }).event);
     const m = ui.sendToPropertyInspector.mock.calls[0]![0] as Record<string, unknown>;
     expect(m['switchOn']).toBe(true);
+    expect(m['switchConfirmed']).toBe(false); // off until the PI's box is ticked
     expect(m['needsSignIn']).toBe(true);
     expect(m['identityMismatch']).toBe(false);
   });

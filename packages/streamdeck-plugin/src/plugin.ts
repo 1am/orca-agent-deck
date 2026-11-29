@@ -37,6 +37,20 @@ const logFailure = (what: string) => (e: unknown) =>
 
 const runtime = new RuntimeClient();
 
+/**
+ * The plugin's global settings (the Stream Deck profile's, not a key's). They hold the slot cache and,
+ * since 0.3.15, the quota key's confirmation of Orca's "Never restart" setting: every write keeps what
+ * else is stored, so the two never erase each other. Failure is logged by name only.
+ */
+const globalSettings = {
+  get: async (): Promise<Record<string, unknown>> =>
+    (await streamDeck.settings.getGlobalSettings()) as Record<string, unknown>,
+  set: async (patch: Record<string, unknown>): Promise<void> => {
+    const current = await globalSettings.get();
+    await streamDeck.settings.setGlobalSettings({ ...current, ...patch } as never);
+  },
+};
+
 // Slot mappings live in the plugin's global settings so they survive restarts of the app and Orca.
 // Settings can only be read once connected (awaiting them before connect never settles: exit 13),
 // so the controller is built lazily and actions are registered before connecting.
@@ -56,7 +70,7 @@ async function createController(): Promise<DeckController> {
         load: () => structuredClone(cache),
         save: (slots) => {
           cache = structuredClone(slots);
-          void streamDeck.settings.setGlobalSettings({ slots: cache } as never);
+          void globalSettings.set({ slots: cache }).catch(logFailure('global settings'));
         },
       },
       (m) => streamDeck.logger.info(m),
@@ -246,7 +260,10 @@ const attentionKey = new AttentionKey(controller);
 // CLI), one exec route for all of them. A Claude account key also switches Orca's account (0.3.15)
 // through the runtime socket itself (`settings.get` for one key, `accounts.selectClaude` with keep).
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
-const quotaKey = new QuotaKey(controller, accountListSource(execRoute), accountSwitcher(runtime));
+const quotaKey = new QuotaKey(controller, accountListSource(execRoute), accountSwitcher(runtime), {
+  get: () => globalSettings.get(),
+  set: (confirmed) => globalSettings.set({ quotaSwitchConfirmed: confirmed }),
+});
 // A Bot key press raises Orca, asks A (minor 6) to show the Bot's folder workspace in Orca's window, then
 // selects the open Home Chat tab (actions/bot.ts, adapter-runtime/bot-chat.ts). The workspace opener is made
 // here: it listens to the bridge from the start, so an answer is never missed between press and result.

@@ -52,13 +52,31 @@ export const SWITCH_ASK_MS = 5000;
 /** How long a key says what a switch came to (使用中・切替済・ずれ・要ログイン …). */
 export const SWITCH_MARK_MS = 2500;
 /**
- * Whether a key switches when Orca's running-sessions policy is not published to the runtime socket
- * (the Orca 1.4.214 source keeps「When you switch accounts while Claude is running in terminals」to
- * the desktop: `settings.get` does not carry it). True: the switch goes through with
- * `runningSessions: 'keep'` (the host restarts none of the terminals it holds itself), and a desktop
- * window follows its own setting for the terminals it holds. False: the key says ✗「設定待ち」instead.
+ * Whether a key switches when Orca's running-sessions policy is not known (not published over the
+ * runtime socket, or `settings.get` failed) AND the user has not confirmed in the inspector that Orca's
+ * setting is "Never restart". False (0.3.15, verify-cd): the key says ✗「Orca設定を確認」instead —
+ * Orca's default `ask` turns a switch made elsewhere into a restart of the previous account's terminals.
+ * True would switch with `runningSessions: 'keep'` and trust the desktop window's own setting.
  */
-export const SWITCH_WHEN_POLICY_UNKNOWN = true;
+export const SWITCH_WHEN_POLICY_UNKNOWN = false;
+
+/**
+ * What the key says when the policy is neither 'keep' nor confirmed: ✗ with a short word in the band's
+ * first line and where to look in the second (the band takes 124 px of ink at 18 px, so the one
+ * sentence「Orca設定を確認」of the docs is split over its two lines).
+ */
+export const SWITCH_UNCONFIRMED_MARK = '✗ 設定を確認';
+export const SWITCH_UNCONFIRMED_NOTE = 'Orca の設定';
+
+/**
+ * Where the inspector's confirmation「Orca の設定を Never restart にした」lives: the Stream Deck
+ * global settings, one value for all four keys. `get` answers what is stored (anything but `true` is
+ * off); `set` writes the one key next to what else is stored there.
+ */
+export type SwitchConfirmStore = {
+  get(): Promise<unknown>;
+  set(confirmed: boolean): Promise<void>;
+};
 
 /** The two runtime calls a switch makes; the real ones are made from the runtime client (`accountSwitcher`). */
 export type AccountSwitcher = {
@@ -160,14 +178,59 @@ export class QuotaKey extends InfoKey<QuotaView> {
   /** The per-account status lines of the last read (logged again only when they change). */
   private lastStatusLines = '';
   private readonly switcher: AccountSwitcher | undefined;
+  private readonly confirmStore: SwitchConfirmStore | undefined;
+  /** The inspector's confirmation, read from the global settings; off until the store says `true`. */
+  private switchConfirmed = false;
   constructor(
     create: () => Promise<DeckController>,
     source?: QuotaSource,
     switcher?: AccountSwitcher,
+    confirmStore?: SwitchConfirmStore,
   ) {
     super(create);
     this.switcher = switcher;
+    this.confirmStore = confirmStore;
     quotaCache(source).onRead = (read) => this.logStatus(read);
+    // The confirmation is not read here: the global settings answer only once the plugin is connected
+    // (awaiting them earlier never settles), so it is read on willAppear, from the PI and before a switch.
+  }
+
+  /** Whether a policy Orca did not tell may be switched under: the inspector's mark, else the constant. */
+  private switchConfirmedOrUnknown(): boolean {
+    return this.switchConfirmed || SWITCH_WHEN_POLICY_UNKNOWN;
+  }
+
+  /** The confirmation is read before a switch needs it; a store that cannot be read leaves it off. */
+  private async readConfirmation(): Promise<boolean> {
+    if (!this.confirmStore) return false;
+    try {
+      const stored = await this.confirmStore.get();
+      const o = (stored ?? {}) as Record<string, unknown>;
+      this.switchConfirmed = o['quotaSwitchConfirmed'] === true;
+    } catch (e) {
+      this.switchConfirmed = false;
+      log(`switch confirm: not readable (${e instanceof Error ? e.name : 'error'})`);
+    }
+    return this.switchConfirmed;
+  }
+
+  /**
+   * The inspector's checkbox「Orca の設定を Never restart にした」(0.3.15): one value in the Stream
+   * Deck global settings, so it counts for every Claude account key whichever key's inspector set it.
+   * The PI of the key that asked is told the value that is stored after the write.
+   */
+  private async setConfirmation(id: string, on: boolean): Promise<void> {
+    if (!this.confirmStore) {
+      log('switch confirm: not stored (no settings route)');
+      return;
+    }
+    try {
+      await this.confirmStore.set(on);
+    } catch (e) {
+      log(`switch confirm: not stored (${e instanceof Error ? e.name : 'error'})`);
+    }
+    await this.readConfirmation();
+    log(`switch confirm: ${this.switchConfirmed ? 'on' : 'off'}`);
   }
 
   /** Account, name and switch flag of a key; an account outside 1..4 (or none yet) shows the first. */
@@ -227,6 +290,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
     this.settings.set(ev.action.id, quotaSettings(ev.payload.settings));
+    await this.readConfirmation();
     await this.migrateLegacySetting(
       ev.action.id,
       ev.payload.settings,
@@ -248,10 +312,13 @@ export class QuotaKey extends InfoKey<QuotaView> {
     await this.replyState(ev.action.id);
   }
 
-  /** The PI asks for its state (`load`) or saves the account / name (`configure`). */
+  /**
+   * The PI asks for its state (`load`), saves the account / name (`configure`), or sets the one
+   * confirmation「Orca の設定を Never restart にした」(`confirm`, 0.3.15: global settings, all keys).
+   */
   override async onSendToPlugin(ev: SendToPluginEvent<never, never>): Promise<void> {
     const id = ev.action.id;
-    const m = ev.payload as { type?: string; settings?: QuotaSettings };
+    const m = ev.payload as { type?: string; settings?: QuotaSettings; on?: unknown };
     if (m.type === 'configure' && m.settings) {
       const parsed = quotaSettings(m.settings);
       this.settings.set(id, parsed);
@@ -263,6 +330,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
       }
       await this.repaint();
     }
+    if (m.type === 'confirm') await this.setConfirmation(id, m.on === true);
     await this.replyState(id);
   }
 
@@ -293,6 +361,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   /** Tells the PI what the key shows: numbers, times and local account choices only (no e-mail or token). */
   private async replyState(id: string): Promise<void> {
     if (!isCurrentPi(id)) return;
+    await this.readConfirmation();
     await quotaCache().refresh();
     const v = this.view(id);
     await replyToPi(id, {
@@ -306,6 +375,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
       needsSignIn: v.needsSignIn ?? false,
       identityMismatch: v.identityMismatch ?? false,
       switchOn: this.setting(id).switchOn,
+      switchConfirmed: this.switchConfirmed,
       name: v.name,
       active: v.active,
       level: v.level,
@@ -322,7 +392,8 @@ export class QuotaKey extends InfoKey<QuotaView> {
   /**
    * Press: read again now, bounded by the shared interval (a tap cannot hammer Orca). The key says
    * what came of it (0.3.10 said OK whatever happened): a read that got new numbers is OK; a read that
-   * failed (the key keeps its last good values) is the alert; within the interval nothing is read, so
+   * failed (the key keeps its last good values) is the alert; within the interval nothing is read (the
+   * first press of a Claude account key inside the 2 minutes shows「前の値」's numbers, not new ones), so
    * nothing new can be vouched for: neither OK nor alert (`kept`), and since 0.3.12 the key says so
    * for a moment (`keptMark`): its own image with「前の値」and how long a new read waits.
    */
@@ -379,7 +450,13 @@ export class QuotaKey extends InfoKey<QuotaView> {
     return 'nothing';
   }
 
-  /** The second press: the policy read, the switch by id, one fresh read of the accounts, the answer. */
+  /**
+   * The second press: the policy read, the switch by id, one fresh read of the accounts, the answer.
+   * The switch goes on only when (a) `settings.get` said 'keep', or (b) the user confirmed in the
+   * inspector that Orca's setting is "Never restart" (and the policy is not known to be ask / restart:
+   * what Orca says wins over the confirmation). Anything else — not published, `settings.get` failed,
+   * ask, restart — is ✗「Orca設定を確認」and no call.
+   */
   private async switchAccount(
     id: string,
     accountId: string,
@@ -392,18 +469,23 @@ export class QuotaKey extends InfoKey<QuotaView> {
       await say('✗ 切り替えず', 'Orca が答えない');
       return 'failed';
     }
+    // The store is read once at start; read it again so a confirmation set on another key counts now.
+    await this.readConfirmation();
     // The real calls never throw; a route that does is read as "not known" / "refused".
     const policy = await this.switcher.policy(trace).catch(() => null);
-    if (policy !== null && policy !== 'keep') {
-      trace(`switch: not (Orca ${policy}s running sessions)`);
-      await say('✗ 設定待ち', 'Orca: 再起動しない');
+    if (policy !== 'keep' && !(policy === null && this.switchConfirmedOrUnknown())) {
+      const why =
+        policy === null
+          ? 'running-sessions policy not known, no confirmation'
+          : `Orca ${policy}s running sessions${this.switchConfirmed ? ', confirmation ignored' : ''}`;
+      trace(`switch: not (${why})`);
+      await say(SWITCH_UNCONFIRMED_MARK, SWITCH_UNCONFIRMED_NOTE);
       return 'failed';
     }
-    if (policy === null && !SWITCH_WHEN_POLICY_UNKNOWN) {
-      trace('switch: not (running-sessions policy not published)');
-      await say('✗ 設定待ち', 'Orca: 再起動しない');
-      return 'failed';
-    }
+    if (policy === null)
+      trace(
+        `switch: policy not known, inspector confirmation=${this.switchConfirmed ? 'on' : 'off'}, SWITCH_WHEN_POLICY_UNKNOWN=${SWITCH_WHEN_POLICY_UNKNOWN}`,
+      );
     const r = await this.switcher
       .select(accountId, trace)
       .catch((): { ok: false; error: string } => ({ ok: false, error: 'Error' }));
