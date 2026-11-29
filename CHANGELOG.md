@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
 
+> [!IMPORTANT]
+> **Breaking change: update both plugins to 0.4.0 at the same time.** The Stream Deck plugin (in the Elgato Stream Deck app or in OpenDeck) and the Orca plugin speak a new bridge protocol, and a 0.4.0 plugin cannot talk to a 0.3 one. In return they connect over a private socket in your user folder that nothing else on the computer can reach, with no network port to pick or configure. Install `orca-agent-deck-0.4.0.streamDeckPlugin` in every Stream Deck app and OpenDeck you use, and `orca-agent-deck-orca-plugin-0.4.0.zip` in Orca. Until both sides are on 0.4.0, Agent Deck shows "Update Agent Deck".
+
 ### Added
 
 - **Orca's status bar shows how many panes need you.** The Agent Deck button says "2 need you" with a bell, the same count as the Attention key, and goes back to "Agent Deck" when they are answered.
@@ -14,7 +17,7 @@ The two plugins now talk over a private socket instead of a network port, Orca's
 ### Changed
 
 - **The two plugins now talk over a private socket in your user folder instead of a local network port.** Nothing else on the computer can reach it.
-- **Both plugins must be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.
+- **Breaking: the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin must both be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.
 
 ### Fixed
 
