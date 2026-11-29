@@ -55,7 +55,8 @@ for (const file of files) {
 const results = new Map<string, string>();
 const failures: string[] = [];
 const todo = jobs.filter((j) => !j.skip);
-const pool = Number(process.env['REPLAY_JOBS']) || 6;
+// On Windows every B of one user listens on the same pipe name (pipeName): scenarios run one at a time there.
+const pool = Number(process.env['REPLAY_JOBS']) || (process.platform === 'win32' ? 1 : 6);
 const workers = Array.from({ length: Math.min(pool, todo.length) }, async () => {
   for (let j = todo.shift(); j; j = todo.shift()) {
     const t = Date.now();

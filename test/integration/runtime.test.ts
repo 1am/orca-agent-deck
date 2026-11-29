@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { testSocketPath } from '../../packages/adapter-bridge/src/test-socket.ts';
 import { DeckController, MappingStore } from '../../packages/core/src/index.ts';
 import type { Exec } from '../../packages/adapter-cli/src/index.ts';
 import { RuntimeClient, makeRuntimeExec } from '../../packages/adapter-runtime/src/index.ts';
@@ -80,11 +81,11 @@ beforeEach(async () => {
   addPane(s, 'a');
   addPane(s, 'b');
   cliCalls = [];
-  rt = new FakeRuntime({ state: () => s, sockPath: join(dir, 'rt.sock'), metaPath });
+  rt = new FakeRuntime({ state: () => s, sockPath: testSocketPath(dir, 'rt.sock'), metaPath });
   await rt.start();
   server = new BridgeServer({
     discoveryPath: join(dir, 'bridge.json'),
-    socketPath: join(dir, 'bridge.sock'),
+    socketPath: testSocketPath(dir),
   });
   feed = new BridgeStatusFeed(server);
   await server.start();

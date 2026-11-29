@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { testSocketPath } from '../../packages/adapter-bridge/src/test-socket.ts';
 import { DeckController, MappingStore } from '../../packages/core/src/index.ts';
 import { CliAdapter, type Exec } from '../../packages/adapter-cli/src/index.ts';
 import {
@@ -60,7 +61,7 @@ const KEY_A = 'tab-1:leaf-a';
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-int-'));
   discoveryPath = join(dir, 'bridge.json');
-  server = new BridgeServer({ discoveryPath, socketPath: join(dir, 'bridge.sock') });
+  server = new BridgeServer({ discoveryPath, socketPath: testSocketPath(dir) });
   feed = new BridgeStatusFeed(server);
   await server.start();
   a = new BridgeSimulator(discoveryPath);

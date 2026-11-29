@@ -22,6 +22,7 @@ import { isPrivateFile } from './paths.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import { BridgeServer, MAX_PAYLOAD, MAX_PENDING } from './server.ts';
 import { lineSplitter } from './wire.ts';
+import { isWindows, testSocketPath } from './test-socket.ts';
 
 // Plugin A is plain JS that ships inside Orca, so it is loaded by path to stay untyped: its sources, which the bundle
 // orca-plugin/main.mjs is built from (scripts/build-orca-plugin.test.ts keeps the two equal).
@@ -100,7 +101,7 @@ beforeEach(async () => {
   // Where B puts them under a home of `dir` (fakeUserDirs), so plugin A's own default finds the same files.
   await mkdir(join(dir, '.orca-deck'), { recursive: true, mode: 0o700 });
   discoveryPath = join(dir, '.orca-deck', 'bridge.json');
-  socketPath = join(dir, '.orca-deck', 'bridge.sock');
+  socketPath = testSocketPath(join(dir, '.orca-deck'));
   serverLog = [];
   server = new BridgeServer({
     discoveryPath,
@@ -116,6 +117,12 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
+
+/**
+ * Where a newer B listens while the old one still runs: the same socket file on macOS and Linux (it takes the file
+ * over), its own pipe on Windows, where the name stays busy until the old B lets go (see the pipe takeover test).
+ */
+const takeoverPath = () => (isWindows ? testSocketPath(dir) : socketPath);
 
 const until = async (fn: () => boolean, ms = 3000) => {
   const end = Date.now() + ms;
@@ -215,7 +222,7 @@ describe('discovery file', () => {
 
   it('leaves a discovery file a newer B took over', async () => {
     await server.start();
-    const newer = new BridgeServer({ discoveryPath, socketPath });
+    const newer = new BridgeServer({ discoveryPath, socketPath: takeoverPath() });
     await newer.start();
     await server.stop();
     expect((await readFile(discoveryPath, 'utf8')).length).toBeGreaterThan(0);
@@ -226,15 +233,16 @@ describe('discovery file', () => {
   it('listens on a 0600 socket next to the discovery file and names it there', async () => {
     const d = await server.start();
     expect(d.socket).toBe(socketPath);
-    if (process.platform === 'win32') return;
+    expect(serverLog).toContain(`bridge listening on ${socketPath}`);
+    // A pipe has no file, mode or folder.
+    if (isWindows) return;
     const st = await lstat(socketPath);
     expect(st.isSocket()).toBe(true);
     expect(st.mode & 0o777).toBe(0o600);
-    expect(serverLog).toContain(`bridge listening on ${socketPath}`);
   });
 
-  it('replaces a stale socket file a crashed B left behind', async () => {
-    if (process.platform === 'win32') return;
+  // A pipe leaves no file behind when its B crashes.
+  it.skipIf(isWindows)('replaces a stale socket file a crashed B left behind', async () => {
     const crashed = createServer(() => {});
     await new Promise<void>((r) => crashed.listen(socketPath, r));
     // Keep the file, lose the listener: what a crash leaves.
@@ -248,32 +256,59 @@ describe('discovery file', () => {
     await until(() => server.connection !== null);
   });
 
-  it('a newer B takes the socket over while the old one still has A connected, and the old one leaves it alone', async () => {
-    if (process.platform === 'win32') return;
-    const { socket, token } = await server.start();
-    const old = rawClient(socket);
-    await old.open();
-    await login(old, token);
-    await until(() => server.connection !== null);
-    const newer = new BridgeServer({ discoveryPath, socketPath });
-    const d = await newer.start();
-    const fresh = rawClient(d.socket);
-    await fresh.open();
-    await login(fresh, d.token);
-    await until(() => newer.connection !== null);
-    // The old B's connection is a separate handle: it lives on until that B stops.
-    expect(old.closed()).toBe(false);
-    const ours = await lstat(socketPath);
-    await server.stop();
-    const after = await lstat(socketPath);
-    expect([after.dev, after.ino]).toEqual([ours.dev, ours.ino]);
-    const third = rawClient(socketPath);
-    await third.open();
-    await until(() => third.nonce() !== '');
-    third.ws.close();
-    await newer.stop();
-    await expect(lstat(socketPath)).rejects.toThrow();
-  });
+  // A pipe name cannot be taken over while its B holds it: the Windows counterpart is the pipe takeover test below.
+  it.skipIf(isWindows)(
+    'a newer B takes the socket over while the old one still has A connected, and the old one leaves it alone',
+    async () => {
+      const { socket, token } = await server.start();
+      const old = rawClient(socket);
+      await old.open();
+      await login(old, token);
+      await until(() => server.connection !== null);
+      const newer = new BridgeServer({ discoveryPath, socketPath });
+      const d = await newer.start();
+      const fresh = rawClient(d.socket);
+      await fresh.open();
+      await login(fresh, d.token);
+      await until(() => newer.connection !== null);
+      // The old B's connection is a separate handle: it lives on until that B stops.
+      expect(old.closed()).toBe(false);
+      const ours = await lstat(socketPath);
+      await server.stop();
+      const after = await lstat(socketPath);
+      expect([after.dev, after.ino]).toEqual([ours.dev, ours.ino]);
+      const third = rawClient(socketPath);
+      await third.open();
+      await until(() => third.nonce() !== '');
+      third.ws.close();
+      await newer.stop();
+      await expect(lstat(socketPath)).rejects.toThrow();
+    },
+  );
+
+  it.runIf(isWindows)(
+    'a newer B waits for the pipe name while the old B holds it, then takes it over',
+    async () => {
+      const { socket, token } = await server.start();
+      const old = rawClient(socket);
+      await old.open();
+      await login(old, token);
+      await until(() => server.connection !== null);
+      const newerLog: string[] = [];
+      const newer = new BridgeServer({ discoveryPath, socketPath, log: (m) => newerLog.push(m) });
+      const started = newer.start();
+      await until(() => newerLog.some((m) => m.includes('bridge socket busy')), 3000);
+      await server.stop();
+      const d = await started;
+      expect(d.socket).toBe(socketPath);
+      const fresh = rawClient(d.socket);
+      await fresh.open();
+      await login(fresh, d.token);
+      await until(() => newer.connection !== null);
+      await newer.stop();
+    },
+    15_000,
+  );
 
   it('refuses a socket path too long for the OS with a clear error', async () => {
     const { defaultSocketPath, pipeName, SOCKET_PATH_MAX } = await import('./wire.ts');
@@ -290,32 +325,38 @@ describe('discovery file', () => {
     expect(pipeName('')).toBe('\\\\.\\pipe\\orca-deck-user');
   });
 
-  it('creates the discovery dir as 0700 and fixes a looser existing one', async () => {
-    if (process.platform === 'win32') return;
-    const sub = join(dir, 'deck');
-    const s1 = new BridgeServer({ discoveryPath: join(sub, 'bridge.json'), socketPath });
-    await s1.start();
-    expect((await stat(sub)).mode & 0o777).toBe(0o700);
-    await s1.stop();
-    await chmod(sub, 0o755);
-    await s1.start();
-    expect((await stat(sub)).mode & 0o777).toBe(0o700);
-    await s1.stop();
-  });
+  // Folder modes mean nothing on Windows (the profile ACL protects the data dir).
+  it.skipIf(isWindows)(
+    'creates the discovery dir as 0700 and fixes a looser existing one',
+    async () => {
+      const sub = join(dir, 'deck');
+      const s1 = new BridgeServer({ discoveryPath: join(sub, 'bridge.json'), socketPath });
+      await s1.start();
+      expect((await stat(sub)).mode & 0o777).toBe(0o700);
+      await s1.stop();
+      await chmod(sub, 0o755);
+      await s1.start();
+      expect((await stat(sub)).mode & 0o777).toBe(0o700);
+      await s1.stop();
+    },
+  );
 
-  it('readDiscovery refuses a symlink and a group or world readable file', async () => {
-    if (process.platform === 'win32') return;
-    const d = await server.start();
-    const link = join(dir, 'link.json');
-    await symlink(discoveryPath, link);
-    expect(await readDiscovery(link)).toBeNull();
-    const loose = join(dir, 'loose.json');
-    await writeFile(loose, JSON.stringify(d), { mode: 0o644 });
-    await chmod(loose, 0o644);
-    expect(await readDiscovery(loose)).toBeNull();
-    expect(await isPrivateFile(loose)).toBe(false);
-    expect(await isPrivateFile(discoveryPath)).toBe(true);
-  });
+  // File modes mean nothing on Windows; its counterpart is the win32 regular-file test below.
+  it.skipIf(isWindows)(
+    'readDiscovery refuses a symlink and a group or world readable file',
+    async () => {
+      const d = await server.start();
+      const link = join(dir, 'link.json');
+      await symlink(discoveryPath, link);
+      expect(await readDiscovery(link)).toBeNull();
+      const loose = join(dir, 'loose.json');
+      await writeFile(loose, JSON.stringify(d), { mode: 0o644 });
+      await chmod(loose, 0o644);
+      expect(await readDiscovery(loose)).toBeNull();
+      expect(await isPrivateFile(loose)).toBe(false);
+      expect(await isPrivateFile(discoveryPath)).toBe(true);
+    },
+  );
 
   it('on win32 only the regular-file check applies, so a symlink is still refused', async () => {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -335,28 +376,34 @@ describe('discovery file', () => {
     }
   });
 
-  it('writeDiscovery replaces a symlink at the target instead of following it', async () => {
-    if (process.platform === 'win32') return;
-    const d = await server.start();
-    const victim = join(dir, 'victim.txt');
-    await writeFile(victim, 'keep');
-    const target = join(dir, 'planted.json');
-    await symlink(victim, target);
-    await writeDiscovery(target, d);
-    expect(await readFile(victim, 'utf8')).toBe('keep');
-    expect((await lstat(target)).isFile()).toBe(true);
-    expect((await stat(target)).mode & 0o777).toBe(0o600);
-  });
+  // Symlinks need extra rights on Windows.
+  it.skipIf(isWindows)(
+    'writeDiscovery replaces a symlink at the target instead of following it',
+    async () => {
+      const d = await server.start();
+      const victim = join(dir, 'victim.txt');
+      await writeFile(victim, 'keep');
+      const target = join(dir, 'planted.json');
+      await symlink(victim, target);
+      await writeDiscovery(target, d);
+      expect(await readFile(victim, 'utf8')).toBe('keep');
+      expect((await lstat(target)).isFile()).toBe(true);
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
+    },
+  );
 
-  it('plugin A will not use a discovery file that is world readable', async () => {
-    if (process.platform === 'win32') return;
-    await server.start();
-    await chmod(discoveryPath, 0o644);
-    const a = plugin.createBridge({ orcaVersion: 'x', discoveryPath, retryMs: 60_000 });
-    await a.ensure();
-    expect(a.status().state).toBe('b-not-running');
-    a.stop();
-  });
+  // File modes mean nothing on Windows.
+  it.skipIf(isWindows)(
+    'plugin A will not use a discovery file that is world readable',
+    async () => {
+      await server.start();
+      await chmod(discoveryPath, 0o644);
+      const a = plugin.createBridge({ orcaVersion: 'x', discoveryPath, retryMs: 60_000 });
+      await a.ensure();
+      expect(a.status().state).toBe('b-not-running');
+      a.stop();
+    },
+  );
 
   it('plugin A moves to a newer B that took over the discovery file, though the old B still lives', async () => {
     await server.start();
@@ -370,7 +417,7 @@ describe('discovery file', () => {
     });
     await a.ensure();
     await until(() => first.mock.calls.length === 1);
-    const newer = new BridgeServer({ discoveryPath, socketPath });
+    const newer = new BridgeServer({ discoveryPath, socketPath: takeoverPath() });
     const second = vi.fn();
     newer.on('hello', second);
     await newer.start();
@@ -759,8 +806,39 @@ describe('plugin A against a hostile peer on the bridge socket', () => {
     srv.close();
   });
 
-  it('will not connect to a socket outside the data dir, or to a file that is not a socket', async () => {
-    if (process.platform === 'win32') return;
+  // Socket files only; the Windows counterpart is the foreign pipe test below.
+  it.skipIf(isWindows)(
+    'will not connect to a socket outside the data dir, or to a file that is not a socket',
+    async () => {
+      const logs: string[] = [];
+      const a = plugin.createBridge({
+        orcaVersion: 'x',
+        discoveryPath,
+        retryMs: 60_000,
+        log: (m: string) => logs.push(m),
+      });
+      const elsewhere = await mkdtemp(join(tmpdir(), 'other-'));
+      const outside = createServer(() => {});
+      await new Promise<void>((r) => outside.listen(join(elsewhere, 'bridge.sock'), r));
+      for (const socket of [join(elsewhere, 'bridge.sock'), discoveryPath]) {
+        await writeFile(
+          discoveryPath,
+          JSON.stringify({ v: PROTOCOL_VERSION, socket, token: 't', pid: 1 }),
+          {
+            mode: 0o600,
+          },
+        );
+        await a.ensure();
+        expect(a.status().state).toBe('b-not-running');
+      }
+      expect(logs.join('\n')).toContain('names no socket of this user');
+      a.stop();
+      outside.close();
+      await rm(elsewhere, { recursive: true, force: true });
+    },
+  );
+
+  it.runIf(isWindows)('will not connect to a pipe that is not ours', async () => {
     const logs: string[] = [];
     const a = plugin.createBridge({
       orcaVersion: 'x',
@@ -768,24 +846,19 @@ describe('plugin A against a hostile peer on the bridge socket', () => {
       retryMs: 60_000,
       log: (m: string) => logs.push(m),
     });
-    const elsewhere = await mkdtemp(join(tmpdir(), 'other-'));
+    const foreign = '\\\\.\\pipe\\someone-else';
     const outside = createServer(() => {});
-    await new Promise<void>((r) => outside.listen(join(elsewhere, 'bridge.sock'), r));
-    for (const socket of [join(elsewhere, 'bridge.sock'), discoveryPath]) {
-      await writeFile(
-        discoveryPath,
-        JSON.stringify({ v: PROTOCOL_VERSION, socket, token: 't', pid: 1 }),
-        {
-          mode: 0o600,
-        },
-      );
-      await a.ensure();
-      expect(a.status().state).toBe('b-not-running');
-    }
+    await new Promise<void>((r) => outside.listen(foreign, r));
+    await writeFile(
+      discoveryPath,
+      JSON.stringify({ v: PROTOCOL_VERSION, socket: foreign, token: 't', pid: 1 }),
+      { mode: 0o600 },
+    );
+    await a.ensure();
+    expect(a.status().state).toBe('b-not-running');
     expect(logs.join('\n')).toContain('names no socket of this user');
     a.stop();
     outside.close();
-    await rm(elsewhere, { recursive: true, force: true });
   });
 
   it('says to update when the discovery file names a port (a 0.3.x Stream Deck plugin)', async () => {
