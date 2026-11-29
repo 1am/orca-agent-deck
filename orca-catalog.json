@@ -46,32 +46,7 @@
               "name": "workspace.removed"
             }
           ],
-          "capabilities": ["agent:read", "workspace:read", "storage:own"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Agent Deck for Orca",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:read", "storage:own"]
         },
         {
           "version": "0.2.1",
@@ -106,32 +81,7 @@
               "name": "workspace.removed"
             }
           ],
-          "capabilities": ["agent:read", "workspace:read", "storage:own"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Agent Deck for Orca",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:read", "storage:own"]
         },
         {
           "version": "0.2.0",
@@ -166,32 +116,7 @@
               "name": "workspace.removed"
             }
           ],
-          "capabilities": ["agent:read", "workspace:read", "storage:own"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Orca Agent Deck",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:read", "storage:own"]
         },
         {
           "version": "0.1.2",
@@ -226,32 +151,7 @@
               "name": "workspace.removed"
             }
           ],
-          "capabilities": ["agent:read", "workspace:read", "storage:own"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Orca Agent Deck",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:read", "storage:own"]
         },
         {
           "version": "0.1.1",
@@ -286,32 +186,7 @@
               "name": "workspace.removed"
             }
           ],
-          "capabilities": ["agent:read", "workspace:read", "storage:own"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Orca Agent Deck",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:read", "storage:own"]
         }
       ]
     },
@@ -326,9 +201,9 @@
       "categories": [],
       "releases": [
         {
-          "version": "0.3.2",
-          "commit": "0d231f70f0665e97698fc1d82065603da3251bee",
-          "contentHash": "c0531cf1e142ca7448491af45924eeb41ae1046c0f1c1ef0bb80632602d3a1cc",
+          "version": "0.4.0",
+          "commit": "1755eb72eeb17e6974eb386a7c967ed7808629f2",
+          "contentHash": "a91a5dfb9784328d7d4967d7baf89515bcf73500c62e01a33749a878ef70af70",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Agent Deck for Orca",
@@ -379,7 +254,7 @@
             "cover": {
               "path": "orca-plugin/images/cover.png",
               "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
+              "sha256": "2454f3c90a3f7079268cc08b1ce20569c423674d888653ff8b6e7186694470f7",
               "width": 1600,
               "height": 1000
             },
@@ -387,7 +262,7 @@
               {
                 "path": "orca-plugin/images/deck.png",
                 "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
+                "sha256": "e5a8480f97bcbf1d27ec08fe27e50a76c680cf9006ab4bf28c3841eb7dc7b947",
                 "width": 1920,
                 "height": 1200
               },
@@ -400,6 +275,50 @@
               }
             ]
           }
+        },
+        {
+          "version": "0.3.2",
+          "commit": "0d231f70f0665e97698fc1d82065603da3251bee",
+          "contentHash": "c0531cf1e142ca7448491af45924eeb41ae1046c0f1c1ef0bb80632602d3a1cc",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Agent Deck for Orca",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Agent Deck"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Open panel"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Show status"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Record events"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Uninstall"
+            },
+            {
+              "kind": "events",
+              "name": "agent.status.changed"
+            },
+            {
+              "kind": "keybindings",
+              "name": "Mod+Alt+K",
+              "detail": "deck.map"
+            },
+            {
+              "kind": "statusBarItems",
+              "name": "Agent Deck"
+            }
+          ],
+          "capabilities": ["agent:read", "workspace:write"]
         },
         {
           "version": "0.3.1",
@@ -443,39 +362,7 @@
               "name": "Agent Deck"
             }
           ],
-          "capabilities": ["agent:read", "workspace:write"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Agent Deck for Orca",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              },
-              {
-                "path": "orca-plugin/images/desk.jpg",
-                "alt": "A Stream Deck in front of a laptop, its keys lit with agent status colors and one key counting 1 agent that needs you",
-                "sha256": "fee60629c40d439f2fb315ac3201c50a5b3ae3f19f4c8de4eabb9ad1dffb7494",
-                "width": 1920,
-                "height": 1656
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:write"]
         },
         {
           "version": "0.3.0",
@@ -519,32 +406,7 @@
               "name": "Agent Deck"
             }
           ],
-          "capabilities": ["agent:read", "workspace:write"],
-          "images": {
-            "icon": {
-              "path": "orca-plugin/images/icon.png",
-              "alt": "Agent Deck for Orca",
-              "sha256": "e9db045d1cf330937b3774c86cc6af156744f7580dfe05305e8f261f77c4e416",
-              "width": 512,
-              "height": 512
-            },
-            "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "b07fbe48c19bafb54ee1a71075d662e54158f015e5c17501610c96a3f630e0cd",
-              "width": 1600,
-              "height": 1000
-            },
-            "screenshots": [
-              {
-                "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-                "sha256": "1e88ece0ccdbc3afe5f9fb72db863ec73165c5b178fdcd86ebf28e801c4ed6e5",
-                "width": 1920,
-                "height": 1200
-              }
-            ]
-          }
+          "capabilities": ["agent:read", "workspace:write"]
         }
       ]
     }
