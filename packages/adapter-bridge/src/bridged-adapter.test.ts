@@ -159,6 +159,13 @@ describe('nothing A sends drives Orca', () => {
     openPanel: { v, type: 'openPanel', requestId: 'r', panelId: 'deck' },
     panelSelect: { v, type: 'panelSelect', on: true },
     holdResult: { v, type: 'holdResult', requestId: 'r', action: 'hidden' },
+    openWorkspaceResult: {
+      v,
+      type: 'openWorkspaceResult',
+      requestId: 'r',
+      ok: false,
+      reason: 'refused',
+    },
   };
   // Hostile variants: fields that look like commands must stay inert data.
   const hostile = [
@@ -175,7 +182,14 @@ describe('nothing A sends drives Orca', () => {
   ];
 
   it('covers every message type A can send', () => {
-    const types = messageFromA.options.map((o) => o.shape.type.value).sort();
+    // pairResult and openWorkspaceResult are intersections: the type literal is on the left of the union.
+    const typeOf = (o: {
+      shape?: { type: { value: string } };
+      _def: { left?: unknown };
+    }): string => (o.shape ? o.shape.type.value : typeOf(o._def.left as typeof o));
+    const types = (messageFromA.options as unknown as Parameters<typeof typeOf>[0][])
+      .map(typeOf)
+      .sort();
     expect(Object.keys(samples).sort()).toEqual(types);
   });
 

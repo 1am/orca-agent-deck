@@ -39,6 +39,9 @@ const plugin = (await import(pluginPath.href)) as {
     opts?: {
       onKeyPicked?: (key: number) => void;
       onHold?: (key: number) => Promise<'hidden' | 'show'>;
+      onOpenWorkspace?: (
+        workspaceId: string,
+      ) => Promise<{ ok: true } | { ok: false; reason: 'unavailable' | 'refused' }>;
       deckWaitMs?: number;
       log?: (m: string) => void;
     },
@@ -54,6 +57,12 @@ const plugin = (await import(pluginPath.href)) as {
     onMessage: (msg: object) => void;
   };
   hideRightSidebar: (orca: unknown, log?: (m: string) => void) => Promise<boolean>;
+  openWorkspaceInHost: (
+    orca: unknown,
+    workspaceId: unknown,
+    log?: (m: string) => void,
+  ) => Promise<{ ok: true } | { ok: false; reason: 'unavailable' | 'refused' }>;
+  folderWorkspaceRef: (workspaceId: unknown) => string | null;
   default: (orca: unknown) => Promise<void>;
 };
 
@@ -312,7 +321,7 @@ describe('server handshake', () => {
       v: 1,
       type: 'helloAck',
       deck: { connected: true, devices: [{ model: 'Mobile', keys: 15 }] },
-      minor: 5,
+      minor: 6,
     });
     // A hello without a minor is a v0.2.x A: minor 0.
     const info = { orcaVersion: '1.4.245', pluginVersion: '0.1.0', minor: 0 };
@@ -720,7 +729,7 @@ describe('plugin A client against the real server', () => {
     expect(server.connection).toEqual({
       orcaVersion: '1.4.245',
       pluginVersion: plugin.PLUGIN_VERSION,
-      minor: 5,
+      minor: 6,
     });
     expect(onAck).toHaveBeenCalledOnce();
     expect(a.status().deck).toEqual({ connected: true, devices: [{ model: 'Mobile', keys: 15 }] });
@@ -1235,6 +1244,73 @@ describe('panel api: deck taps select keys in the panel', () => {
     expect(bad.sent, 'no request id: nothing to answer').toEqual([]);
   });
 
+  it('answers openWorkspace with what the host did, and refuses an id that is not folder:<id> without asking', async () => {
+    const b = fakeBridge(6);
+    const asked: string[] = [];
+    let answer: Promise<{ ok: true } | { ok: false; reason: 'unavailable' | 'refused' }> =
+      Promise.resolve({ ok: true });
+    const api = plugin.createPanelApi(b.bridge, {
+      onOpenWorkspace: (id) => (asked.push(id), answer),
+    });
+    api.onMessage({ type: 'openWorkspace', requestId: 'r1', workspaceId: 'folder:fw-1' });
+    await vi.waitFor(() => expect(b.sent).toHaveLength(1));
+    expect(b.sent[0]).toEqual({ v: 1, type: 'openWorkspaceResult', requestId: 'r1', ok: true });
+    answer = Promise.resolve({ ok: false, reason: 'refused' });
+    api.onMessage({ type: 'openWorkspace', requestId: 'r2', workspaceId: 'folder:fw-1' });
+    await vi.waitFor(() => expect(b.sent).toHaveLength(2));
+    expect(b.sent[1]).toEqual({
+      v: 1,
+      type: 'openWorkspaceResult',
+      requestId: 'r2',
+      ok: false,
+      reason: 'refused',
+    });
+    // Not a folder workspace id: refused here, the host is never asked.
+    for (const bad of [
+      'id:folder:fw-1',
+      'worktree:w1',
+      'folder:',
+      'folder:a b',
+      '',
+      undefined,
+      7,
+    ]) {
+      b.sent.length = 0;
+      api.onMessage({ type: 'openWorkspace', requestId: 'r3', workspaceId: bad });
+      await vi.waitFor(() => expect(b.sent).toHaveLength(1));
+      expect(b.sent[0]).toEqual({
+        v: 1,
+        type: 'openWorkspaceResult',
+        requestId: 'r3',
+        ok: false,
+        reason: 'refused',
+      });
+    }
+    expect(asked).toEqual(['folder:fw-1', 'folder:fw-1']);
+    // No request id: nothing to answer. A handler that throws: refused, never a crash.
+    b.sent.length = 0;
+    plugin
+      .createPanelApi(b.bridge)
+      .onMessage({ type: 'openWorkspace', workspaceId: 'folder:fw-1' });
+    expect(b.sent).toEqual([]);
+    const failing = fakeBridge(6);
+    plugin
+      .createPanelApi(failing.bridge, {
+        onOpenWorkspace: async () => {
+          throw new Error('boom');
+        },
+      })
+      .onMessage({ type: 'openWorkspace', requestId: 'r4', workspaceId: 'folder:fw-1' });
+    await vi.waitFor(() => expect(failing.sent).toHaveLength(1));
+    expect(failing.sent[0]).toEqual({
+      v: 1,
+      type: 'openWorkspaceResult',
+      requestId: 'r4',
+      ok: false,
+      reason: 'refused',
+    });
+  });
+
   it('sends nothing to an older B or while disconnected', () => {
     const old = fakeBridge(2);
     plugin.createPanelApi(old.bridge).select(true);
@@ -1337,5 +1413,94 @@ describe('hiding the right sidebar', () => {
     };
     expect(await plugin.hideRightSidebar(orca, (m) => logged.push(m))).toBe(false);
     expect(logged[0]).toContain('capability_denied');
+  });
+});
+
+describe("opening a Bot's folder workspace through the host API (minor 6)", () => {
+  const host = (
+    answer: (method: string, params: unknown) => Promise<unknown> = async () => ({ opened: true }),
+    has: (m: string) => boolean | undefined = () => true,
+  ) => {
+    const calls: { method: string; params: unknown }[] = [];
+    return {
+      calls,
+      orca: {
+        host: {
+          has,
+          call: async (method: string, params: unknown) => {
+            calls.push({ method, params });
+            return answer(method, params);
+          },
+        },
+      },
+    };
+  };
+
+  it('calls workspace.open with exactly the folder:<id> it was given, and nothing else', async () => {
+    const { orca, calls } = host();
+    const logged: string[] = [];
+    expect(await plugin.openWorkspaceInHost(orca, 'folder:fw-1', (m) => logged.push(m))).toEqual({
+      ok: true,
+    });
+    expect(calls).toEqual(
+      [['workspace.open', { workspaceId: 'folder:fw-1' }]].map(([m, p]) => ({
+        method: m,
+        params: p,
+      })),
+    );
+    expect(logged).toEqual(['workspace open: ok']);
+  });
+
+  it('refuses an id that is not folder:<id> without calling Orca', async () => {
+    const { orca, calls } = host();
+    for (const bad of [
+      'id:folder:fw-1',
+      'worktree:w1',
+      'folder:',
+      'folder:a b',
+      'folder:a:b',
+      'fw-1',
+      '',
+      null,
+      7,
+    ]) {
+      expect(await plugin.openWorkspaceInHost(orca, bad)).toEqual({ ok: false, reason: 'refused' });
+      expect(plugin.folderWorkspaceRef(bad)).toBeNull();
+    }
+    expect(calls).toEqual([]);
+    expect(plugin.folderWorkspaceRef('folder:fw-1')).toBe('folder:fw-1');
+  });
+
+  it('says unavailable, once in the log, when this Orca has no host API or no workspace.open', async () => {
+    const logged: string[] = [];
+    const none = { commands: { register: () => {} } };
+    expect(await plugin.openWorkspaceInHost(none, 'folder:fw-1', (m) => logged.push(m))).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(await plugin.openWorkspaceInHost(none, 'folder:fw-1', (m) => logged.push(m))).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(logged).toHaveLength(1);
+    const { orca, calls } = host(undefined, (m) => m !== 'workspace.open');
+    expect(await plugin.openWorkspaceInHost(orca, 'folder:fw-1')).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('says refused and logs the reason (cut) when Orca does not open the workspace', async () => {
+    const logged: string[] = [];
+    const { orca } = host(async () => {
+      throw new Error(`workspace_not_found ${'x'.repeat(400)}`);
+    });
+    expect(await plugin.openWorkspaceInHost(orca, 'folder:fw-1', (m) => logged.push(m))).toEqual({
+      ok: false,
+      reason: 'refused',
+    });
+    expect(logged[0]).toMatch(/^workspace open: refused \(workspace_not_found /);
+    expect(logged[0]!.length).toBeLessThan(240);
   });
 });

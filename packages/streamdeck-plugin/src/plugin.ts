@@ -19,7 +19,7 @@ import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
 import { QuotaKey, accountListSource } from './actions/quota.ts';
 import { BotKey, botReadSource } from './actions/bot.ts';
-import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
+import { BridgedAdapter, WorkspaceOpener } from '@orca-agent-deck/adapter-bridge';
 import { log, shortId } from './log.ts';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
@@ -246,10 +246,24 @@ const attentionKey = new AttentionKey(controller);
 // CLI), one exec route for all of them.
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
 const quotaKey = new QuotaKey(controller, accountListSource(execRoute));
-// A Bot key press raises Orca and selects the Bot's open Home Chat tab (the window follows only while
-// it shows the Bot's workspace; see actions/bot.ts for why it opens no chat and says no「switched」).
-const botKey = new BotKey(controller, botReadSource(execRoute), raise, undefined, (matchName) =>
-  showBotChat(runtime, matchName),
+// A Bot key press raises Orca, asks A (minor 6) to show the Bot's folder workspace in Orca's window, then
+// selects the open Home Chat tab (actions/bot.ts, adapter-runtime/bot-chat.ts). The workspace opener is made
+// here: it listens to the bridge from the start, so an answer is never missed between press and result.
+const workspaceOpener = new WorkspaceOpener(bridgeServer, undefined, (m) =>
+  streamDeck.logger.info(m),
+);
+const botKey = new BotKey(
+  controller,
+  botReadSource(execRoute),
+  raise,
+  undefined,
+  (matchName, trace) =>
+    showBotChat(
+      runtime,
+      matchName,
+      (folderWorkspaceId) => workspaceOpener.open(folderWorkspaceId),
+      trace,
+    ),
 );
 paneSlot.setInfoKeys([
   { kind: 'status', source: statusKey },

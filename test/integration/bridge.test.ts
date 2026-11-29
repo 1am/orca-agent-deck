@@ -8,7 +8,9 @@ import {
   BridgeServer,
   BridgeStatusFeed,
   BridgedAdapter,
+  WorkspaceOpener,
 } from '../../packages/adapter-bridge/src/index.ts';
+import { showBotChat } from '../../packages/adapter-runtime/src/bot-chat.ts';
 import {
   BridgeSimulator,
   addPane,
@@ -263,5 +265,131 @@ describe('connection lifecycle', () => {
     cliCalls = 0;
     expect(feed.status(KEY_A)?.state).toBe('working'); // reading the feed spawns nothing
     expect(cliCalls).toBe(0);
+  });
+});
+
+describe('a Bot key press asks A to show the Bot workspace (bridge minor 6, over the real socket)', () => {
+  const BOT = {
+    bots: [{ id: 'b1', name: 'Orca Bots', chatSessionId: 'sess-1', folderWorkspaceId: 'fw-1' }],
+  };
+  const OPEN = {
+    tabs: [{ type: 'agent-session', id: 'x', sessionId: 'sess-1', title: 'Home' }],
+  };
+  /** A runtime that answers from fixed results and records every call. */
+  const runtime = (results: Record<string, unknown>) => {
+    const calls: { method: string; params: unknown }[] = [];
+    return {
+      calls,
+      client: {
+        call: async (method: string, params: Record<string, unknown> = {}) => {
+          calls.push({ method, params });
+          const r = results[method];
+          if (r instanceof Error) throw r;
+          return r ?? {};
+        },
+      },
+    };
+  };
+  /** What A (the simulator) got besides the handshake, and a way to answer the one openWorkspace. */
+  const asked = () => a.received.find((m) => m['type'] === 'openWorkspace');
+  const answer = (r: object) => {
+    const m = asked();
+    if (!m) throw new Error('no openWorkspace arrived');
+    a.send({ v: 1, type: 'openWorkspaceResult', requestId: m['requestId'], ...r });
+  };
+
+  it('A of minor 6: openWorkspace(folder:<id>) crosses the socket, and the ok answer lets the tab be selected', async () => {
+    await a.connect({ minor: 6 });
+    const opener = new WorkspaceOpener(server);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    const press = showBotChat(r.client, 'Orca Bots', (id) => opener.open(id));
+    await until(() => asked() !== undefined);
+    const m = asked()!;
+    expect(m).toEqual({
+      v: 1,
+      type: 'openWorkspace',
+      requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      workspaceId: 'folder:fw-1',
+    });
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']); // not yet
+    answer({ ok: true });
+    expect(await press).toBe('switched');
+    expect(r.calls.map((c) => c.method)).toEqual([
+      'bots.list',
+      'session.tabs.list',
+      'session.tabs.activate',
+    ]);
+    expect(r.calls[2]!.params).toEqual({
+      worktree: 'id:folder:fw-1',
+      tabId: 'agent-session:sess-1',
+      navigation: 'host',
+    });
+  });
+
+  it('A answers refused: open-failed, and the tab is not selected', async () => {
+    await a.connect({ minor: 6 });
+    const opener = new WorkspaceOpener(server);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    const press = showBotChat(r.client, 'Orca Bots', (id) => opener.open(id));
+    await until(() => asked() !== undefined);
+    answer({ ok: false, reason: 'refused' });
+    expect(await press).toBe('open-failed');
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']);
+  });
+
+  it('A of minor 5: never asked, a-outdated', async () => {
+    await a.connect({ minor: 5 });
+    const opener = new WorkspaceOpener(server);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    expect(await showBotChat(r.client, 'Orca Bots', (id) => opener.open(id))).toBe('a-outdated');
+    expect(asked()).toBeUndefined();
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']);
+  });
+
+  it('no A connected: a-unavailable', async () => {
+    const opener = new WorkspaceOpener(server, 100);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    expect(await showBotChat(r.client, 'Orca Bots', (id) => opener.open(id))).toBe('a-unavailable');
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']);
+  });
+
+  it('A connected but silent: a-timeout after the wait', async () => {
+    await a.connect({ minor: 6 });
+    const opener = new WorkspaceOpener(server, 150);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    const t0 = Date.now();
+    expect(await showBotChat(r.client, 'Orca Bots', (id) => opener.open(id))).toBe('a-timeout');
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(100);
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']);
+  });
+
+  it('A goes away while asked: a-unavailable, the tab is not selected', async () => {
+    await a.connect({ minor: 6 });
+    const opener = new WorkspaceOpener(server);
+    const r = runtime({ 'bots.list': BOT, 'session.tabs.list': OPEN });
+    const press = showBotChat(r.client, 'Orca Bots', (id) => opener.open(id));
+    await until(() => asked() !== undefined);
+    a.close();
+    expect(await press).toBe('a-unavailable');
+    expect(r.calls.map((c) => c.method)).toEqual(['bots.list', 'session.tabs.list']);
+  });
+
+  it('the workspace is shown first, then the tab selected: an activate failure after ok is activate-failed', async () => {
+    await a.connect({ minor: 6 });
+    const opener = new WorkspaceOpener(server);
+    const r = runtime({
+      'bots.list': BOT,
+      'session.tabs.list': OPEN,
+      'session.tabs.activate': new Error('tab_not_found'),
+    });
+    const press = showBotChat(r.client, 'Orca Bots', (id) => opener.open(id));
+    await until(() => asked() !== undefined);
+    answer({ ok: true });
+    expect(await press).toBe('activate-failed');
+    expect(r.calls.map((c) => c.method)).toEqual([
+      'bots.list',
+      'session.tabs.list',
+      'session.tabs.activate',
+    ]);
   });
 });

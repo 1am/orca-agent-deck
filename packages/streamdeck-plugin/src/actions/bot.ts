@@ -18,7 +18,7 @@ import {
   type BotView,
   type DeckController,
 } from '@orca-agent-deck/core';
-import type { BotChatShow } from '@orca-agent-deck/adapter-runtime';
+import type { BotChatShow, BotChatTrace } from '@orca-agent-deck/adapter-runtime';
 import { InfoKey, type PressResult } from './info-key.ts';
 import { log, shortId } from '../log.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
@@ -67,7 +67,7 @@ export function botCache(source?: () => Promise<BotFetchOutcome>): BotCache {
 }
 
 /** What a press does about the Bot's Home Chat (`showBotChat`); absent: a press only raises Orca. */
-export type BotChatShower = (matchName: string) => Promise<BotChatShow>;
+export type BotChatShower = (matchName: string, trace: BotChatTrace) => Promise<BotChatShow>;
 
 /** How long a key shows what a press did (`NOT_OPEN_MS`, Stream Deck shows the image). */
 export const NOT_OPEN_MS = 2500;
@@ -102,44 +102,42 @@ function fit(text: string, size: number): string {
   return width > 124 ? ' textLength="124" lengthAdjust="spacingAndGlyphs"' : '';
 }
 
-/** What a press says on the key for each outcome (0.3.10: never silent, and not an OK mark when the chat may not be in view). */
+/**
+ * What a press says on the key for each outcome: only what happened, never a possibility. `switched` shows
+ * the OK mark and no strip (the chat is on screen); everything else is the alert and a strip with a reason.
+ */
 export const BOT_PRESS_MARK = {
-  /** Orca accepted selecting the open Home Chat's tab; whether the window shows it cannot be read (0.3.9). */
-  activated: ['Chat を選択', '別の場所なら前だけ'] as [string, string],
-  'not-open': ['開いていません', 'Orca を前に出した'] as [string, string],
-  'no-chat': ['Home Chat なし', 'Orca を前に出した'] as [string, string],
+  /** The workspace is shown and the Home Chat's tab selected (the OK mark, no strip). */
+  switched: null,
+  'not-open': ['開いていません', '切り替えず'] as [string, string],
+  'no-chat': ['Home Chat なし', '切り替えず'] as [string, string],
   /** The Bot was renamed: no Bot of that name. */
   missing: ['Bot が見つからない'] as [string],
   /** Nothing could be read: Orca came forward, that is all the key did. */
+  failed: ['Orca を読めない', '切り替えず'] as [string, string],
+  'a-unavailable': ['切り替えず', 'Orca 側の更新待ち'] as [string, string],
+  'a-outdated': ['切り替えず', 'Orca 側の更新待ち'] as [string, string],
+  'a-timeout': ['切り替えず', 'Orca が答えない'] as [string, string],
+  'open-failed': ['切り替えず', '作業場所を開けない'] as [string, string],
+  /** Orca shows the Bot's workspace now, but did not select the chat's tab. */
+  'activate-failed': ['Chat を選べない', '作業場所は切り替え'] as [string, string],
+  /** No runtime route: Orca came forward, that is all (the OK mark: that is what the press is for then). */
   raised: ['Orca を前に出した'] as [string],
-  /** Orca refused to select the tab (the alert as well). */
-  failed: ['Chat を選べない', 'Orca を前に出した'] as [string, string],
-};
+} satisfies Record<BotChatShow | 'raised', [string, string] | [string] | null>;
 
 /**
- * One Bot key. A press brings Orca forward and, when the Bot's Home Chat tab is already open, asks
- * Orca to select it. Orca's window follows only while it already displays the Bot's workspace: from
- * another workspace (a coding session, another Bot) the window keeps what it shows, and no runtime
- * method changes that (Orca `main` e7f001a3: `worktree.activate` resolves through
- * `resolveGitWorktreeSelector`, which never matches a folder workspace, `workspace-selectors.ts`;
- * a folder workspace is switched only inside the window, `worktree-activation.ts`
- * `activateAndRevealFolderWorkspaceWithOutcome`; the tab selection sent by `session.tabs.activate`
- * is dropped for another workspace, `terminal-ui-routing-ipc-bridge.ts` `onFocusEditorTab`). Which
- * workspace the window displays cannot be read either (`sidebarInputs.reportView` and
- * `layout.reportView` are write-only per connection; `worktree.ps` rows carry `isActive: false`),
- * so the key cannot tell「switched」from「not switched」and says nothing for either. It opens no
- * chat and sends nothing: Orca's own path to a Bot's Home Chat is the runtime method
- * `bots.chat.open` (fe6bd53a `src/main/runtime/rpc/methods/bots-kickoff.ts`), and that is not a
- * view: under the Chat's lock it creates the Home Chat when the bot has none that runs its agent
- * (`bot-chat-session.ts` `open` -> `replace`: closes the old chat, creates one, moves queued mail,
- * drops unread mail), renames replaced Home Chats (`releaseReplacedHomes`), and may *send* the bot
- * its first kickoff again when the first one ended silent (`retryBotKickoff`, while the bot is
- * still `firstRun`). The other show-a-chat method, `agentSession.reveal`, marks the thread seen, and
- * the `orca://bot` link is `bots.chat.open`. So the key calls none of them: it reads the Bot and
- * its tabs (`bots.list`, `session.tabs.list`) and, only for a tab that is open, selects it
- * (`session.tabs.activate`, navigation `host`). No open tab, no chat session: Orca is brought
- * forward and the key says「開いていません」for a moment. An unreadable runtime or a failed
- * activation: Orca is only brought forward, as before.
+ * One Bot key. A press brings Orca forward and shows the Bot's Home Chat in its window: `showBotChat`
+ * (packages/adapter-runtime/src/bot-chat.ts) reads the Bot and its tabs, asks plugin A to show the Bot's
+ * folder workspace (`openWorkspace`, bridge minor 6 -> Orca's `workspace.open`, a plugin host API only A
+ * can call) and then selects the open Home Chat tab (`session.tabs.activate`, navigation `host`). Orca's
+ * window drops a tab selection for a workspace it does not show, so without the first step the screen
+ * stays where it was (0.3.13 and before: the key said「別の場所なら前だけ」, a guess). Now every outcome
+ * is one that happened: `switched` is the OK mark; no A, an A older than minor 6, a refusal, no open tab
+ * or a failed selection is the alert with the reason on the key. It opens no chat and sends nothing: Orca's
+ * own path to a Bot's Home Chat is the runtime method `bots.chat.open`, and that is not a view (it creates
+ * or replaces the Home Chat and may send the kickoff); `agentSession.reveal` marks the thread seen, and the
+ * `orca://bot` link is `bots.chat.open`. So the key calls none of them. A key without a runtime route
+ * only raises Orca, as before.
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.bot' })
 export class BotKey extends InfoKey<BotView> {
@@ -266,26 +264,29 @@ export class BotKey extends InfoKey<BotView> {
     // Orca comes forward first: it does not depend on the runtime reads below, however slow they are.
     const raised = this.raiseWindow?.();
     await botCache().refresh(true);
-    const outcome = await this.showChat(bot);
-    await raised;
-    const mark = BOT_PRESS_MARK[outcome === 'activated' ? 'activated' : (outcome ?? 'raised')];
-    log(`press Bot key=${shortId(id)} bot=${bot} -> ${outcome ?? 'raised only'}`);
-    // The key says what the press did, in a word or two. Orca refusing the tab selection is the one
-    // failure (the alert); a chat that is not open, a Bot that is gone, or a selection Orca took but
-    // may not show is not a success either: the mark, no OK mark.
-    await this.flash(
-      id,
-      renderBotMark(this.view(id), this.pictures.get(id) ?? null, mark),
-      MARK_MS,
+    // One line per step of the press (what was asked, what came back), then the outcome.
+    const outcome = await this.showChat(bot, (step, detail) =>
+      log(`press Bot key=${shortId(id)} ${detail ? `${step} ${detail}` : step}`),
     );
-    if (outcome === 'failed') return 'failed';
-    return outcome === undefined ? 'ok' : 'nothing';
+    await raised;
+    log(`press Bot key=${shortId(id)} bot=${bot} -> ${outcome ?? 'raised only'}`);
+    const mark = outcome === undefined ? 'raised' : outcome;
+    if (BOT_PRESS_MARK[mark]) {
+      await this.flash(
+        id,
+        renderBotMark(this.view(id), this.pictures.get(id) ?? null, BOT_PRESS_MARK[mark]!),
+        MARK_MS,
+      );
+    }
+    // `switched` (the chat is on screen) and a key with no runtime route (Orca raised) are the OK mark;
+    // every other outcome is a press that did not switch, and says so (the alert).
+    return mark === 'switched' || mark === 'raised' ? 'ok' : 'failed';
   }
 
-  private async showChat(bot: BotKeyId): Promise<BotChatShow | undefined> {
+  private async showChat(bot: BotKeyId, trace: BotChatTrace): Promise<BotChatShow | undefined> {
     if (!this.show) return undefined;
     try {
-      return await this.show(botDefinition(bot).matchName);
+      return await this.show(botDefinition(bot).matchName, trace);
     } catch {
       return 'failed';
     }

@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.14] - unreleased
+
+A Bot key now switches Orca's window to the Bot.「STREAM DECKのボタンを表示だけでなく切り替えとして有効にせよ」「Botボタンを押しても切り替わらない」: the press reached the plugin and Orca accepted `session.tabs.activate`, but Orca's window drops a tab selection for a workspace it does not show, so from another workspace the screen never moved (0.3.13 said「Chat を選択 / 別の場所なら前だけ」, a guess). 0.3.14 shows the workspace first, through the Orca-side plugin, and then selects the tab. **Both plugins change: the Orca plugin (A) goes 0.3.2 → 0.3.14, the Stream Deck plugin (B) 0.3.13 → 0.3.14.** With an A older than 0.3.14 the Bot key does not switch: it shows ✗ and「Orca 側の更新待ち」.
+
+### Added
+
+- **Bridge protocol minor 6: `openWorkspace` (B → A) and `openWorkspaceResult` (A → B).** For a Bot key press, B asks A to show a folder workspace in Orca's window; A calls the plugin host API `workspace.open` with exactly that `workspaceId` (`folder:<id>`) and nothing else, and answers `ok`, or `unavailable` (this Orca has no such host API) or `refused` (Orca did not open it, or the id was not `folder:<id>`, which A refuses without asking Orca). B sends it only to a connected A of minor 6 or more and waits at most 5 s. A's capabilities are unchanged (`agent:read`, `workspace:write` already covers `workspace.open`), so this adds no permission.
+- **Orca plugin 0.3.14** (`orca-plugin/main.mjs`): the minor 6 answer above (`openWorkspaceInHost`), the third host call of the plugin beside `commands.run` and `statusBar.update`.
+
+### Changed
+
+- **Bot key: a press shows the Bot (`switched` is the OK mark).** `bots.list` → `session.tabs.list` (the Home Chat tab must be open: nothing is opened) → `openWorkspace` through A → `session.tabs.activate` (navigation `host`). The OK mark (✓) only when the workspace was shown **and** the tab selected. Every other outcome is the alert (✗) with what happened on the key for 2.5 s:「開いていません / 切り替えず」(no open Home Chat tab, nothing switched),「Home Chat なし / 切り替えず」,「Bot が見つからない」,「切り替えず / Orca 側の更新待ち」(no A connected, or an A older than 0.3.14: the tab is not selected either),「切り替えず / Orca が答えない」(A did not answer in 5 s),「切り替えず / 作業場所を開けない」(`workspace.open` refused or unavailable),「Chat を選べない / 作業場所は切り替え」(the workspace was shown, the tab selection failed),「Orca を読めない / 切り替えず」(the runtime could not be read). A key with no runtime route still only raises Orca (✓,「Orca を前に出した」). No mark speaks of a possibility any more.
+- **Log: one line per step of a Bot press.** `press Bot key=<6 chars>` (keyDown), then one line each for `bots.list`, the tab check (`tab: Home Chat open` / `tab: Home Chat not open`), the workspace (`open workspace: ok` / `open workspace: <reason>`), the activation (`activate: ok` / `activate: failed (<Error name>)`), then `press Bot key=<6 chars> bot=<key> -> <outcome>` and `press Bot key=<6 chars> -> ok|failed <ms>`. Ids stay at 6 characters; no chat text, name or session id is logged. A logs `workspace open: ok` or `workspace open: refused (<Orca's reason, 200 chars at most>)`.
+- **Bot inspector:**「押すと Orca を前に出し、その Bot の作業場所に切り替えて、開いている Home Chat を選びます (Orca 側の plugin が 0.3.14 以降であること)。chat は開きません。切り替わったときだけ ✓、それ以外は ✗ と理由がキーに 2.5 秒出ます。」
+
+### Not changed
+
+- The key still calls none of `bots.chat.open`, `agentSession.reveal`, `orca://bot`, nor anything that creates, sends or marks a chat (`BOT_CHAT_SHOW_METHODS` is the same three runtime methods). The switch is what a click on the workspace in Orca's sidebar does: Orca may persist the active workspace and treat what becomes visible as seen, as for any workspace change.
+- UUIDs of the Stream Deck actions, the Orca plugin id, its capabilities, `~/.orca-deck`, the profiles.
+
+### Not checked on the device
+
+Nothing was tried on a Stream Deck or in Orca: the switch itself (`workspace.open` → `session.tabs.activate` in the same window) is from Orca's source and the tests (real bridge socket, fake A and fake runtime). Whether a Bot whose folder workspace is on a remote/paired host can be shown this way is open: `workspace.open` takes no host, so an id that exists on two hosts picks the first.
+
 ## [0.3.13] - unreleased
 
 The non-author review of 0.3.12 (`verify-bm`) found one place where the Property Inspector's console still printed an id-shaped value whole, and that the new kept mark's band covered the top of the key's footer. Both (中 1・低 1) are fixed here; nothing else changed.

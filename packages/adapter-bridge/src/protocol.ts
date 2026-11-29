@@ -13,8 +13,10 @@ export const PROTOCOL_VERSION = 1;
  *    `pairRequest`, `pairCancel`, `unmapRequest` and `pairState` are no longer sent or read (an A that still sends one is ignored).
  *    `deckState.layout` (what sits at every position of the deck) is an additive optional field of the same minor.
  * 5: a hold asks A first (`holdKey`, `holdResult`): with the panel in view A hides the right sidebar instead.
+ * 6: a Bot key press asks A to show the Bot's folder workspace (`openWorkspace`, `openWorkspaceResult`): only A,
+ *    inside Orca, can call the host API `workspace.open`; B then selects the Home Chat tab.
  */
-export const PROTOCOL_MINOR = 5;
+export const PROTOCOL_MINOR = 6;
 
 /** Thrown for a message whose major `v` we do not speak; B shows "update Agent Deck for Orca plugin". */
 export class UnsupportedVersionError extends Error {
@@ -143,6 +145,18 @@ export const openPanelResult = base('openPanelResult')
       z.object({ ok: z.literal(false), reason: z.enum(['unavailable', 'refused']) }),
     ]),
   );
+/**
+ * Minor 6: the answer to `openWorkspace`. `unavailable`: this Orca has no host API to open a workspace;
+ * `refused`: it did not open the one asked for.
+ */
+export const openWorkspaceResult = base('openWorkspaceResult')
+  .extend({ requestId: z.string() })
+  .and(
+    z.union([
+      z.object({ ok: z.literal(true) }),
+      z.object({ ok: z.literal(false), reason: z.enum(['unavailable', 'refused']) }),
+    ]),
+  );
 /** Minor 3: a key tapped on the deck while `panelSelect` is on, or (minor 4) held, after `openPanel`: the panel opens its details. */
 export const keyPicked = base('keyPicked').extend({ key });
 /** Minor 5: B asks A what a hold on a key should do (B sends it only to an A of minor 5 or more). */
@@ -151,6 +165,16 @@ export const holdKey = base('holdKey').extend({ requestId: z.string(), key });
 export const holdResult = base('holdResult').extend({
   requestId: z.string(),
   action: z.enum(['hidden', 'show']),
+});
+/**
+ * Minor 6: a Bot key press. B asks A to show the folder workspace `workspaceId` (`folder:<id>`, the form of
+ * `workspace.list` and of the host API `workspace.open`, never a runtime `id:folder:<id>` selector); A answers
+ * `openWorkspaceResult`. B sends it only to an A of minor 6 or more, after `session.tabs.list` said the Home Chat
+ * tab is open.
+ */
+export const openWorkspace = base('openWorkspace').extend({
+  requestId: z.string(),
+  workspaceId: z.string().regex(/^folder:[^\s:]{1,200}$/),
 });
 export const requestSnapshot = base('requestSnapshot');
 const slot = z.object({ page: z.number().int().min(1), index: z.number().int().min(1) });
@@ -190,6 +214,7 @@ export const messageFromA = z.union([
   openPanel,
   panelSelect,
   holdResult,
+  openWorkspaceResult,
 ]);
 export const messageFromB = z.union([
   challenge,
@@ -201,6 +226,7 @@ export const messageFromB = z.union([
   openPanelResult,
   keyPicked,
   holdKey,
+  openWorkspace,
 ]);
 
 export type MessageFromA = z.infer<typeof messageFromA>;

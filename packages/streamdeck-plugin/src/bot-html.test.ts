@@ -23,8 +23,8 @@ describe('the Orca Bot inspector', () => {
   it('has no heading above the select, and says what a press does and does not do', () => {
     expect(html).not.toMatch(/<h\d/);
     expect(html).not.toMatch(/<div[^>]*id="[^"]*"[^>]*hidden/);
-    // What a press does, as Orca 1.4.281 behaves (verify-ay 高-1): the open Home Chat is selected, and
-    // the window switches to it only while it shows the Bot's workspace; from elsewhere Orca only comes forward.
+    // What a press does (0.3.14): Orca comes forward, the Bot's workspace is shown (through plugin A
+    // 0.3.14+) and the open Home Chat is selected; the key says ✓ only when both happened.
     const flat = (id: string) =>
       /<div id="id">([\s\S]*?)<\/div>/
         .exec(html.replace(`id="${id}"`, 'id="id"'))![1]!
@@ -32,10 +32,11 @@ describe('the Orca Bot inspector', () => {
     // What a press does is its own line (0.3.10: every inspector starts with 押すと …).
     const press = flat('press');
     expect(press).toContain('押すと Orca を前に出し');
-    expect(press).toContain('開いている Home Chat を選びます');
-    expect(press).toContain('作業場所を表示しているときだけ');
-    expect(press).toContain('ほかでは前に出るだけ');
+    expect(press).toContain('その Bot の作業場所に切り替えて、開いている Home Chat を選びます');
+    expect(press).toContain('0.3.14 以降であること');
+    expect(press).toContain('切り替わったときだけ ✓');
     expect(press).toContain('chat は開きません');
+    expect(press).not.toContain('表示しているときだけ'); // the 0.3.9 text: a possibility, not what happened
     const hint = flat('hint');
     expect(hint).toContain('「見つからない」');
     expect(hint).not.toContain('押すと'); // one place says it

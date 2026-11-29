@@ -223,7 +223,7 @@ describe('Bot key picture: a late file and quick path changes', () => {
   });
 });
 
-describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise Orca)', () => {
+describe('Bot key press (0.3.14: show the Bot, else the alert with the reason)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.resetModules();
@@ -233,10 +233,39 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
 
   const down = (action: ReturnType<typeof act>) => ({ action }) as never;
 
-  /** A key with a Bot picture on it, shown once; `show` answers `outcome`. */
-  const makeKey = async (
-    outcome: 'activated' | 'not-open' | 'no-chat' | 'missing' | 'failed' | 'throws' | 'none',
-  ) => {
+  /** Every outcome `showBotChat` can answer, plus `throws` (the show itself) and `none` (no runtime route). */
+  type Outcome =
+    | 'switched'
+    | 'not-open'
+    | 'no-chat'
+    | 'missing'
+    | 'failed'
+    | 'a-unavailable'
+    | 'a-outdated'
+    | 'a-timeout'
+    | 'open-failed'
+    | 'activate-failed'
+    | 'throws'
+    | 'none';
+
+  /** What the key says for each outcome that did not switch (`switched` shows no strip). */
+  const MARK: Record<
+    Exclude<Outcome, 'switched' | 'throws' | 'none'>,
+    [string, string] | [string]
+  > = {
+    'not-open': ['開いていません', '切り替えず'],
+    'no-chat': ['Home Chat なし', '切り替えず'],
+    missing: ['Bot が見つからない'],
+    failed: ['Orca を読めない', '切り替えず'],
+    'a-unavailable': ['切り替えず', 'Orca 側の更新待ち'],
+    'a-outdated': ['切り替えず', 'Orca 側の更新待ち'],
+    'a-timeout': ['切り替えず', 'Orca が答えない'],
+    'open-failed': ['切り替えず', '作業場所を開けない'],
+    'activate-failed': ['Chat を選べない', '作業場所は切り替え'],
+  };
+
+  /** A key with a Bot picture on it, shown once; `show` answers `outcome` and traces two steps. */
+  const makeKey = async (outcome: Outcome) => {
     const { BotKey } = await load();
     const { KeyPictures } = await import('../key-picture.ts');
     const read = vi.fn(async () => PICTURE);
@@ -252,9 +281,11 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     const show =
       outcome === 'none'
         ? undefined
-        : vi.fn(async () => {
+        : vi.fn(async (_name: string, trace: (s: string, d?: string) => void) => {
             sawRaise = raisedFirst;
+            trace('bots.list');
             if (outcome === 'throws') throw new Error('boom');
+            trace('tab: Home Chat open');
             return outcome;
           });
     const key = new BotKey(async () => ({}) as never, source, raise, new KeyPictures(read), show);
@@ -265,36 +296,89 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     return { key, k, raise, show, source, sawRaise: () => sawRaise, own };
   };
 
-  it('an open Home Chat: reads the Bot by its exact name, selects the tab, and raises Orca first', async () => {
-    const { key, k, raise, show, sawRaise, source } = await makeKey('activated');
+  it('switched: raises Orca first, shows the OK mark, no strip, and one log line per step', async () => {
+    const { key, k, raise, show, sawRaise, source } = await makeKey('switched');
     source.mockClear();
+    const { default: sd } = await import('@elgato/streamdeck');
+    const info = vi.mocked(sd.logger.info);
+    info.mockClear();
     await key.onKeyDown(down(k));
-    expect(show).toHaveBeenCalledWith('Cursorvers Bot');
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show!.mock.calls[0]![0]).toBe('Cursorvers Bot');
     expect(raise).toHaveBeenCalledTimes(1);
     // Orca is raised before the state is read again, however slow that read is.
     expect(source.mock.invocationCallOrder[0]).toBeGreaterThan(raise.mock.invocationCallOrder[0]!);
     expect(sawRaise()).toBe(true);
-    // Selected: the key says so, and that the window may show another workspace (what Orca shows
-    // cannot be read, 0.3.9). Not an OK mark: it may not have switched.
-    expect(lastSvg(k)).toContain('Chat を選択');
-    expect(lastSvg(k)).toContain('別の場所なら前だけ');
-    expect(k.showOk).not.toHaveBeenCalled();
+    // Switched: the OK mark and nothing over the key's own image.
+    expect(k.showOk).toHaveBeenCalledTimes(1);
     expect(k.showAlert).not.toHaveBeenCalled();
+    expect(k.setImage).not.toHaveBeenCalled();
+    // press, each step of the show, the outcome, the answer: one line each, the key by its first 6 characters.
+    const lines = info.mock.calls.map((c) => String(c[0]));
+    expect(lines).toEqual([
+      'press Bot key=K1',
+      'press Bot key=K1 bots.list',
+      'press Bot key=K1 tab: Home Chat open',
+      'press Bot key=K1 bot=cursorvers -> switched',
+      expect.stringMatching(/^press Bot key=K1 -> ok \d+ms$/),
+    ]);
   });
 
-  it('no open tab: nothing to activate, Orca is raised, and the key says so for a moment', async () => {
-    const { key, k, raise, show, own } = await makeKey('not-open');
-    await key.onKeyDown(down(k));
-    expect(show).toHaveBeenCalledTimes(1);
-    expect(raise).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('開いていません');
-    expect(lastSvg(k)).toContain(`href="${PICTURE}"`); // the key keeps its own image under the mark
-    // A periodic redraw inside the mark leaves it; the mark ends with the key's own image (2.5 s).
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(k.setImage).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(k.setImage).toHaveBeenCalledTimes(2);
-    expect(lastSvg(k)).toBe(own);
+  it.each([
+    'not-open',
+    'no-chat',
+    'missing',
+    'failed',
+    'a-unavailable',
+    'a-outdated',
+    'a-timeout',
+    'open-failed',
+    'activate-failed',
+  ] as const)(
+    '%s: the alert, the strip says what happened and why, no OK mark',
+    async (outcome) => {
+      const { key, k, raise, own } = await makeKey(outcome);
+      await key.onKeyDown(down(k));
+      expect(raise).toHaveBeenCalledTimes(1);
+      expect(k.setImage).toHaveBeenCalledTimes(1);
+      const [first, second] = MARK[outcome];
+      expect(lastSvg(k)).toContain(first);
+      if (second) expect(lastSvg(k)).toContain(second);
+      expect(lastSvg(k)).toContain(`href="${PICTURE}"`); // the key keeps its own image under the mark
+      expect(k.showOk).not.toHaveBeenCalled();
+      expect(k.showAlert).toHaveBeenCalledTimes(1);
+      // The mark ends with the key's own image (2.5 s).
+      await vi.advanceTimersByTimeAsync(2600);
+      expect(lastSvg(k)).toBe(own);
+    },
+  );
+
+  it.each(Object.keys(MARK) as (keyof typeof MARK)[])(
+    '%s: the log has one line per step, the outcome line and the answer line (failed)',
+    async (outcome) => {
+      const { key, k } = await makeKey(outcome);
+      const { default: sd } = await import('@elgato/streamdeck');
+      const info = vi.mocked(sd.logger.info);
+      info.mockClear();
+      await key.onKeyDown(down(k));
+      const lines = info.mock.calls.map((c) => String(c[0]));
+      expect(lines).toEqual([
+        'press Bot key=K1',
+        'press Bot key=K1 bots.list',
+        'press Bot key=K1 tab: Home Chat open',
+        `press Bot key=K1 bot=cursorvers -> ${outcome}`,
+        expect.stringMatching(/^press Bot key=K1 -> failed \d+ms$/),
+      ]);
+    },
+  );
+
+  it('no possibility on the key any more: no mark speaks of what might happen elsewhere', async () => {
+    const { BOT_PRESS_MARK } = await load();
+    const all = Object.values(BOT_PRESS_MARK).flatMap((m) => m ?? []);
+    expect(all.length).toBeGreaterThan(0);
+    for (const line of all) expect(line).not.toMatch(/なら|かもしれ|前だけ/);
+    expect(all).not.toContain('Chat を選択');
+    expect(BOT_PRESS_MARK.switched).toBeNull();
   });
 
   it('a second press inside the mark keeps the mark for its own full time (the first timer ends nothing)', async () => {
@@ -311,48 +395,14 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     expect(lastSvg(k)).toBe(own);
   });
 
-  it('a key that takes no image keeps working: the mark ends and the press is not an alert', async () => {
+  it('a key that takes no image keeps working: the mark ends and the answer is still the alert', async () => {
     const { key, k } = await makeKey('not-open');
     k.setImage.mockRejectedValueOnce(new Error('key gone'));
     await key.onKeyDown(down(k));
     await vi.advanceTimersByTimeAsync(2600);
     expect(k.setImage).toHaveBeenCalledTimes(2);
-    expect(k.showAlert).not.toHaveBeenCalled();
+    expect(k.showAlert).toHaveBeenCalledTimes(1);
   });
-
-  it('no chat session: the mark says so (a reason, not a blank), nothing to activate, no OK mark', async () => {
-    const { key, k, raise } = await makeKey('no-chat');
-    await key.onKeyDown(down(k));
-    expect(raise).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('Home Chat なし');
-    expect(lastSvg(k)).toContain('Orca を前に出した');
-    expect(k.showOk).not.toHaveBeenCalled();
-  });
-
-  it.each(['activated', 'not-open', 'no-chat'] as const)(
-    'a press that did not (certainly) switch (%s): the key says what happened and why, no OK mark, no alert, two log lines',
-    async (outcome) => {
-      const { key, k, raise } = await makeKey(outcome);
-      const { default: sd } = await import('@elgato/streamdeck');
-      const info = vi.mocked(sd.logger.info);
-      info.mockClear();
-      await key.onKeyDown(down(k));
-      expect(raise).toHaveBeenCalledTimes(1);
-      expect(k.setImage).toHaveBeenCalledTimes(1);
-      expect(k.showOk).not.toHaveBeenCalled();
-      expect(k.showAlert).not.toHaveBeenCalled();
-      const first = {
-        activated: 'Chat を選択',
-        'not-open': '開いていません',
-        'no-chat': 'Home Chat なし',
-      }[outcome];
-      expect(lastSvg(k)).toContain(first);
-      const lines = info.mock.calls.map((c) => String(c[0]));
-      expect(lines[0]).toBe('press Bot key=K1');
-      expect(lines[1]).toBe(`press Bot key=K1 bot=cursorvers -> ${outcome}`);
-      expect(lines[2]).toMatch(/^press Bot key=K1 -> nothing \d+ms$/);
-    },
-  );
 
   it('a press with no runtime route (raised only): the key says「Orca を前に出した」and shows OK', async () => {
     const { key, k, raise } = await makeKey('none');
@@ -368,17 +418,7 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     );
   });
 
-  it('a failed tab activation: Orca is raised, the key shows the alert, and its mark still says what was tried', async () => {
-    const { key, k, raise } = await makeKey('failed');
-    await key.onKeyDown(down(k));
-    expect(raise).toHaveBeenCalledTimes(1);
-    expect(k.setImage).toHaveBeenCalledTimes(1);
-    expect(lastSvg(k)).toContain('Chat を選べない');
-    expect(k.showOk).not.toHaveBeenCalled();
-    expect(k.showAlert).toHaveBeenCalledTimes(1);
-  });
-
-  it('a show that throws: Orca is raised, no mark, the alert, and only the error name is logged', async () => {
+  it('a show that throws: Orca is raised, the alert with its strip, and only the error name is logged', async () => {
     const { key, k, raise } = await makeKey('throws');
     const { default: sd } = await import('@elgato/streamdeck');
     const info = vi.mocked(sd.logger.info);
@@ -386,13 +426,17 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
     await key.onKeyDown(down(k));
     expect(raise).toHaveBeenCalledTimes(1);
     expect(k.setImage).toHaveBeenCalledTimes(1);
+    expect(lastSvg(k)).toContain('Orca を読めない');
+    expect(k.showOk).not.toHaveBeenCalled();
     expect(k.showAlert).toHaveBeenCalledTimes(1);
     // The key's own catch turns the throw into `failed`; the runtime text never reaches the log.
     const lines = info.mock.calls.map((c) => String(c[0]));
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toMatch(/^press Bot key=K1$/);
-    expect(lines[1]).toMatch(/^press Bot key=K1 bot=cursorvers -> failed$/);
-    expect(lines[2]).toMatch(/^press Bot key=K1 -> failed \d+ms$/);
+    expect(lines).toEqual([
+      'press Bot key=K1',
+      'press Bot key=K1 bots.list',
+      'press Bot key=K1 bot=cursorvers -> failed',
+      expect.stringMatching(/^press Bot key=K1 -> failed \d+ms$/),
+    ]);
     expect(lines.join('\n')).not.toContain('boom');
   });
 
@@ -408,16 +452,16 @@ describe('Bot key press (0.3.8: select the open Home Chat tab, else only raise O
         stale: false,
       },
       null,
-      ['開いていません', 'Orca を前に出した'],
+      ['切り替えず', 'Orca 側の更新待ち'],
     );
     expect(svg).toContain('data-state="needs"');
-    expect(svg).toContain('開いていません</text>');
-    expect(svg).toContain('Orca を前に出した</text></svg>');
+    expect(svg).toContain('切り替えず</text>');
+    expect(svg).toContain('Orca 側の更新待ち</text></svg>');
     expect(svg.match(/<svg /g)).toHaveLength(1);
   });
 });
 
-describe('the Bot press mark (0.3.10)', () => {
+describe('the Bot press mark (0.3.10, 0.3.14)', () => {
   it('every mark line fits the 128 px strip: a long one is squeezed with textLength', async () => {
     const { renderBotMark, BOT_PRESS_MARK } = await load();
     const view = {
@@ -429,6 +473,7 @@ describe('the Bot press mark (0.3.10)', () => {
       stale: false,
     } as never;
     for (const lines of Object.values(BOT_PRESS_MARK)) {
+      if (!lines) continue; // `switched`: the OK mark, no strip
       const svg = renderBotMark(view, null, lines);
       const texts = [...svg.matchAll(/<text x="72" y="(?:66|75|84)"([^>]*)>([^<]*)<\/text>/g)];
       expect(texts.map((m) => m[2])).toEqual(lines);
@@ -450,10 +495,10 @@ describe('the Bot press mark (0.3.10)', () => {
         stale: false,
       },
       null,
-      ['Chat を選択', '別の場所なら前だけ'],
+      ['切り替えず', 'Orca 側の更新待ち'],
     );
-    expect(svg).toContain('>Chat を選択</text>');
-    expect(svg).toContain('別の場所なら前だけ</text>');
+    expect(svg).toContain('>切り替えず</text>');
+    expect(svg).toContain('Orca 側の更新待ち</text>');
     expect(svg.match(/<svg /g)).toHaveLength(1);
     // One line: the strip is lower and there is no second line.
     const one = renderBotMark(

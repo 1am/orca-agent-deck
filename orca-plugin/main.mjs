@@ -11,8 +11,8 @@ import { dirname, join, posix, win32 } from 'node:path';
 import { URL } from 'node:url';
 
 export const PROTOCOL_VERSION = 1;
-/** Additive features of this major: 1 = the deck grid for the sidebar panel, 2 = B opens that panel for us, 3 = a deck press selects the key in that panel (see docs/bridge-protocol.md). */
-export const PROTOCOL_MINOR = 5;
+/** Additive features of this major: 1 = the deck grid for the sidebar panel, 2 = B opens that panel for us, 3 = a deck press selects the key in that panel, 6 = B asks us to show a folder workspace (see docs/bridge-protocol.md). */
+export const PROTOCOL_MINOR = 6;
 const pluginVersion = () => {
   try {
     const manifest = JSON.parse(readFileSync(new URL('orca-plugin.json', import.meta.url), 'utf8'));
@@ -774,6 +774,45 @@ export async function hideRightSidebar(orca, log = () => {}) {
 }
 
 /**
+ * A folder workspace as the plugin host API names it (`workspace.open`, `workspace.list`): `folder:<id>`, the id
+ * without whitespace or a colon. Never the runtime's selector form (`id:folder:<id>`): the host API would take
+ * that for a Git worktree and fail.
+ */
+export const FOLDER_WORKSPACE = /^folder:[^\s:]{1,200}$/;
+/** `folder:<id>` for the `workspaceId` of a minor 6 `openWorkspace`, else null (anything else is refused, not sent on). */
+export function folderWorkspaceRef(workspaceId) {
+  return typeof workspaceId === 'string' && FOLDER_WORKSPACE.test(workspaceId) ? workspaceId : null;
+}
+
+/**
+ * Shows a folder workspace in Orca's window for a Bot key press: `workspace.open` (host API, workspace:write,
+ * worker only), nothing else. The one host method this plugin calls besides `commands.run` and
+ * `statusBar.update`; no capability was added for it. `unavailable` when this Orca has no host API to call
+ * (an older Orca); `refused` when it did not open the workspace (unknown id, no window, access withdrawn).
+ * A workspace id that is not `folder:<id>` is refused without asking Orca.
+ */
+export async function openWorkspaceInHost(orca, workspaceId, log = () => {}) {
+  const ref = folderWorkspaceRef(workspaceId);
+  if (!ref) return { ok: false, reason: 'refused' };
+  if (typeof orca.host?.call !== 'function' || orca.host.has?.('workspace.open') === false) {
+    if (!missingLogged.has(orca)) {
+      missingLogged.add(orca);
+      log('workspace open: this Orca has no host API to open a workspace');
+    }
+    return { ok: false, reason: 'unavailable' };
+  }
+  try {
+    await orca.host.call('workspace.open', { workspaceId: ref });
+    log('workspace open: ok');
+    return { ok: true };
+  } catch (err) {
+    // Orca's reason for the refusal (a code such as workspace_not_found), never content: 200 characters at most.
+    log(`workspace open: refused (${String(err?.message ?? err?.code ?? err).slice(0, 200)})`);
+    return { ok: false, reason: 'refused' };
+  }
+}
+
+/**
  * What the Agent Deck sidebar panel asks the worker (`plugin.request` in the panel, `orca.panels.handle`
  * here). The deck is B's: this only asks for its state and forwards clicks as `assignKey` / `unmapKey`, and
  * B checks the key and resolves the focused pane. `deckState` and `pairResult` arrive through `onMessage`.
@@ -788,6 +827,8 @@ export function createPanelApi(
     deckWaitMs = DECK_WAIT_MS,
     resultWaitMs = RESULT_WAIT_MS,
     openWaitMs = OPEN_WAIT_MS,
+    /** Minor 6: shows a folder workspace through the host API (`openWorkspaceInHost`); a worker without it says `unavailable`. */
+    onOpenWorkspace = async () => ({ ok: false, reason: 'unavailable' }),
     log = () => {},
   } = {},
 ) {
@@ -923,6 +964,23 @@ export function createPanelApi(
         pending.has(msg.requestId)
       ) {
         pending.get(msg.requestId)(omit(msg, ['type', 'v', 'requestId']));
+      } else if (msg.type === 'openWorkspace' && typeof msg.requestId === 'string') {
+        // A Bot key press (minor 6): B named a folder workspace; show it, or say why not. Anything but
+        // `folder:<id>` is refused here and never reaches Orca.
+        void Promise.resolve(
+          folderWorkspaceRef(msg.workspaceId)
+            ? onOpenWorkspace(msg.workspaceId)
+            : { ok: false, reason: 'refused' },
+        )
+          .catch(() => ({ ok: false, reason: 'refused' }))
+          .then((r) =>
+            bridge.send({
+              v: PROTOCOL_VERSION,
+              type: 'openWorkspaceResult',
+              requestId: msg.requestId,
+              ...r,
+            }),
+          );
       } else if (msg.type === 'holdKey' && typeof msg.requestId === 'string') {
         // B asks what a hold on a key should do: hide the sidebar while the panel is in view, else show the panel.
         void Promise.resolve(onHold(msg.key))
@@ -1050,6 +1108,7 @@ export default async function activate(orca) {
     onOpened: () => orca.panels?.post?.('panel.opened', {}),
     onKeyPicked: (key) => orca.panels?.post?.('deck.keyPicked', { key }),
     onHold: async () => ((await hideIfInView()) ? 'hidden' : 'show'),
+    onOpenWorkspace: (workspaceId) => openWorkspaceInHost(orca, workspaceId, log),
     log,
   });
   orca.panels?.handle?.('deck.get', () => panelApi.get());

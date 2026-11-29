@@ -1,23 +1,37 @@
-/** What a Bot key's press did with the Bot's Home Chat. Only `activated` asked Orca to select a tab. */
+/** What a Bot key's press did with the Bot's Home Chat. */
 export type BotChatShow =
   /**
-   * The Home Chat was open and Orca accepted selecting its tab. Orca's window shows that tab only
-   * when it already displays the Bot's workspace: Orca's own window drops the selection when it shows
-   * another workspace (`src/renderer/src/hooks/ipc-events/terminal/terminal-ui-routing-ipc-bridge.ts`,
-   * the `!userInitiated && store.activeWorktreeId !== worktreeId` return), no runtime method switches
-   * a folder workspace into view (`worktree.activate` never matches one: `workspace-selectors.ts`
-   * `resolveGitWorktreeSelector`) and none reports which workspace is in view. So this is not a
-   * promise that the chat is on screen.
+   * The Bot's folder workspace is shown in Orca's window and Orca accepted selecting the Home Chat's tab:
+   * what Orca's own sidebar click and a tab click do, so the chat is on screen. Both steps answered, in
+   * this order (`openWorkspace` through plugin A, then `session.tabs.activate`).
    */
-  | 'activated'
+  | 'switched'
+  /** The Bot has a chat session but its tab is not open: nothing is switched or opened. */
+  | 'not-open'
   /** The Bot has no chat session. */
   | 'no-chat'
-  /** The Bot has a chat session but its tab is not open: nothing is opened. */
-  | 'not-open'
   /** No Bot of that exact name (or more than one). */
   | 'missing'
-  /** The runtime could not be read or the activation failed (`tab_not_found` after the check, ...). */
-  | 'failed';
+  /** The runtime could not be read (`bots.list`, `session.tabs.list`). */
+  | 'failed'
+  /** No plugin A is connected (Orca not running the plugin, or it went away): the workspace is not switched. */
+  | 'a-unavailable'
+  /** Plugin A speaks a bridge minor below 6: the Orca-side plugin needs an update; nothing is switched. */
+  | 'a-outdated'
+  /** A did not answer in time; whether the workspace was switched is unknown, the tab is not selected. */
+  | 'a-timeout'
+  /** Orca did not open the Bot's workspace (`workspace.open` refused, or this Orca has no such host API). */
+  | 'open-failed'
+  /** The workspace was switched, but Orca refused to select the Home Chat's tab. */
+  | 'activate-failed';
+
+/** Every step of the press, for the log: one line each (what was asked, what came back). */
+export type BotChatTrace = (step: string, detail?: string) => void;
+
+/** Opens the Bot's folder workspace in Orca's window through plugin A (bridge minor 6). */
+export type BotWorkspaceOpener = (
+  folderWorkspaceId: unknown,
+) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
 /** The runtime methods this reads or calls. Nothing else, and never one that opens, sends or marks a chat. */
 export const BOT_CHAT_SHOW_METHODS = [
@@ -35,42 +49,80 @@ const obj = (v: unknown): Record<string, unknown> | null =>
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 
 /**
- * Selects the tab of the Home Chat of the Bot named `matchName` when, and only when, that tab is
- * already open: `bots.list` finds the Bot by that exact name, `session.tabs.list` says whether a tab
- * of its `chatSessionId` is open, and then `session.tabs.activate` (host navigation only) selects
- * that tab. Whether Orca's window then shows the chat depends on what it displays: it switches to the
- * tab when it already shows the Bot's workspace, and keeps showing the other workspace otherwise
- * (see `activated`). That changes which tab is looked at, nothing else: no message, no chat created
- * or replaced, no thread marked seen. A chat that is not open is left as it is (there is no
- * side-effect-free way to open one); `bots.chat.open`, `agentSession.reveal` and the `orca://bot`
- * link are never called. Never throws: what could not be done is the outcome.
+ * Shows the Home Chat of the Bot named `matchName` in Orca's window, in three steps, each only when the one
+ * before it held:
+ * 1. `bots.list` finds the Bot by that exact name and its `chatSessionId` and `folderWorkspaceId`;
+ *    `session.tabs.list` says whether a tab of that chat session is open. Not open: `not-open`, and nothing
+ *    is switched (there is no side-effect-free way to open one).
+ * 2. `openWorkspace(folderWorkspaceId)` asks plugin A to show the Bot's folder workspace in Orca's window
+ *    (`workspace.open`, a plugin host API only A can call). Orca's window drops a tab selection for a
+ *    workspace it does not show, so this comes first; without it (no A, an A older than minor 6, a refusal)
+ *    the tab is not selected at all: `a-unavailable`, `a-outdated`, `a-timeout`, `open-failed`.
+ * 3. `session.tabs.activate` (host navigation only) selects the tab, now in the workspace the window shows.
+ * What this changes is the view: which workspace Orca's window shows, which tab is selected. No message, no
+ * chat created or replaced, no thread marked seen by this code (`bots.chat.open`, `agentSession.reveal` and
+ * the `orca://bot` link are never called). Never throws: what could not be done is the outcome.
  */
-export async function showBotChat(client: BotLike, matchName: string): Promise<BotChatShow> {
-  const name = matchName;
+export async function showBotChat(
+  client: BotLike,
+  matchName: string,
+  openWorkspace: BotWorkspaceOpener,
+  trace: BotChatTrace = () => {},
+): Promise<BotChatShow> {
   try {
+    trace('bots.list');
     const list = obj(await client.call('bots.list', {}));
     if (!Array.isArray(list?.['bots'])) return 'failed';
-    const matches = list['bots'].map(obj).filter((b) => b?.['name'] === name);
-    if (matches.length !== 1) return 'missing';
+    const matches = list['bots'].map(obj).filter((b) => b?.['name'] === matchName);
+    if (matches.length !== 1) {
+      trace(`bot: ${matches.length === 0 ? 'none' : 'two or more'} of that name`);
+      return 'missing';
+    }
     const chatSessionId = str(matches[0]!['chatSessionId']);
-    if (!chatSessionId) return 'no-chat';
+    if (!chatSessionId) {
+      trace('bot: no chat session');
+      return 'no-chat';
+    }
     const folderWorkspaceId = str(matches[0]!['folderWorkspaceId']);
-    if (!folderWorkspaceId) return 'failed';
+    if (!folderWorkspaceId) {
+      trace('bot: no folder workspace id');
+      return 'failed';
+    }
     const worktree = `id:folder:${folderWorkspaceId}`;
     const tabs = obj(await client.call('session.tabs.list', { worktree }));
     if (!Array.isArray(tabs?.['tabs'])) return 'failed';
+    // Unknown is not open: only a row that says so leads to the switch and the activation.
     const open = tabs['tabs'].some(
       (t) => obj(t)?.['type'] === 'agent-session' && obj(t)?.['sessionId'] === chatSessionId,
     );
-    // Unknown is not open: only a row that says so leads to the activation.
-    if (!open) return 'not-open';
-    await client.call('session.tabs.activate', {
-      worktree,
-      tabId: `agent-session:${chatSessionId}`,
-      navigation: 'host',
-    });
-    return 'activated';
-  } catch {
+    if (!open) {
+      trace('tab: Home Chat not open');
+      return 'not-open';
+    }
+    trace('tab: Home Chat open');
+    const opened = await openWorkspace(folderWorkspaceId);
+    if (!opened.ok) {
+      trace(`open workspace: ${opened.reason}`);
+      if (opened.reason === 'no-a') return 'a-unavailable';
+      if (opened.reason === 'old-a') return 'a-outdated';
+      if (opened.reason === 'timeout') return 'a-timeout';
+      return 'open-failed';
+    }
+    trace('open workspace: ok');
+    try {
+      await client.call('session.tabs.activate', {
+        worktree,
+        tabId: `agent-session:${chatSessionId}`,
+        navigation: 'host',
+      });
+    } catch (e) {
+      trace(`activate: failed (${e instanceof Error ? e.name : 'error'})`);
+      return 'activate-failed';
+    }
+    trace('activate: ok');
+    return 'switched';
+  } catch (e) {
+    trace(`read: failed (${e instanceof Error ? e.name : 'error'})`);
     return 'failed';
   }
 }
