@@ -9,6 +9,7 @@ import {
   openPluginPanel,
 } from '@orca-agent-deck/adapter-runtime';
 import { makeRaiser } from '@orca-agent-deck/window-raiser';
+import { appearance, globalSettings } from './appearance.ts';
 import { currentHost } from './host.ts';
 import { deckPusher } from './deck-push.ts';
 import { watchHost } from './host-watch.ts';
@@ -38,6 +39,9 @@ async function createController(): Promise<DeckController> {
     slots?: Slots;
     hostAliases?: Record<string, string>;
   };
+  // Every write merges into these: the slots cache, host aliases and the key appearance share them.
+  globalSettings.attach(globals, (all) => streamDeck.settings.setGlobalSettings(all as never));
+  appearance.load();
   const saved = globals.slots ?? {};
   let cache = saved;
   // Host settings are only a cache: the mappings live in ~/.orca-deck/mappings.json so they survive
@@ -49,7 +53,7 @@ async function createController(): Promise<DeckController> {
         load: () => structuredClone(cache),
         save: (slots) => {
           cache = structuredClone(slots);
-          void streamDeck.settings.setGlobalSettings({ slots: cache } as never);
+          void globalSettings.update({ slots: cache });
         },
       },
       (m) => streamDeck.logger.info(m),
@@ -220,6 +224,12 @@ paneSlot.setInfoKeys([
 ]);
 streamDeck.actions.registerAction(statusKey);
 streamDeck.actions.registerAction(attentionKey);
+// A new key theme or high contrast (Property Inspector, Appearance): every key on every device, right away.
+appearance.onChange(() => {
+  void paneSlot.nudge().catch(logFailure('key refresh'));
+  void statusKey.repaint().catch(logFailure('key refresh'));
+  void attentionKey.repaint().catch(logFailure('key refresh'));
+});
 await streamDeck.connect();
 const host = currentHost();
 streamDeck.logger.info(

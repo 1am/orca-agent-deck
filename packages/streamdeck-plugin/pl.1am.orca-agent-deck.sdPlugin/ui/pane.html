@@ -59,6 +59,7 @@
     <select id="pane" size="10"></select>
     <button id="clear">Unassign</button>
     <div id="hint"></div>
+    <div id="appearance"></div>
     <script src="pi.js"></script>
     <script>
       let panes = [],
@@ -136,6 +137,7 @@
         },
         (m) => m.panes.length > 0,
       );
+      appearanceGroup(send);
     </script>
   </body>
 </html>

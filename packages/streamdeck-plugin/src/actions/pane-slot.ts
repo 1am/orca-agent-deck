@@ -18,7 +18,8 @@ import {
   type LayoutCell,
   type SlotView,
 } from '@orca-agent-deck/core';
-import { isCurrentPi, replyToPi } from './pi.ts';
+import { appearance } from '../appearance.ts';
+import { isCurrentPi, replyAppearance, replyToPi } from './pi.ts';
 import { KeyCanvas } from './key-canvas.ts';
 
 const HINT_MS = 3000;
@@ -28,6 +29,8 @@ type PluginEvent = Parameters<NonNullable<SingletonAction['onSendToPlugin']>>[0]
 interface PiMessage {
   type?: string;
   paneKey?: string | null;
+  keyTheme?: unknown;
+  highContrast?: unknown;
 }
 
 /**
@@ -191,6 +194,10 @@ export class PaneSlot extends SingletonAction {
   override async onSendToPlugin(ev: PluginEvent): Promise<void> {
     const c = await this.controller();
     const m = ev.payload as PiMessage;
+    if (m.type === 'appearance') {
+      await appearance.set({ keyTheme: m.keyTheme, highContrast: m.highContrast });
+      return replyAppearance(ev.action.id);
+    }
     if (m.type === 'clear' || (m.type === 'configure' && !m.paneKey)) {
       // Unassign, or a pick of no pane (the second button of a 0.3.x inspector): the key is emptied.
       c.clear(ev.action.id);
@@ -199,6 +206,7 @@ export class PaneSlot extends SingletonAction {
       c.configure(ev.action.id, { paneKey: m.paneKey ?? null });
       await this.refresh();
     } else {
+      await replyAppearance(ev.action.id);
       // A `load` can arrive before the first snapshot is in (the app opens the inspector as the plugin starts).
       await this.refresh();
     }
@@ -358,7 +366,7 @@ export class PaneSlot extends SingletonAction {
         const n = this.indexes.get(id);
         const svg = renderKey(
           { ...shown, keyNumber: n === undefined ? undefined : String(n) },
-          { size: 144, spin: this.spin },
+          { size: 144, spin: this.spin, ...appearance.options() },
         );
         await this.canvas.draw(id, k, svg);
       }),

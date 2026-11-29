@@ -7,6 +7,7 @@ import {
 } from '@elgato/streamdeck';
 import { renderInfoKey, type DeckController, type InfoModel } from '@orca-agent-deck/core';
 
+import { appearance } from '../appearance.ts';
 import { KeyCanvas } from './key-canvas.ts';
 
 /** Base for the Status and Attention keys: shows `model()` of the shared controller, redrawn on change. */
@@ -45,12 +46,13 @@ export abstract class InfoKey extends SingletonAction {
     if ((await this.press(c)) === 'failed') await ev.action.showAlert();
   }
 
-  private async repaint(): Promise<void> {
+  /** Draws the current model on every key of this action. */
+  async repaint(): Promise<void> {
     if (this.canvas.keys.size === 0) return;
     const c = await this.create();
     await c.refresh([]);
     const model = this.model(c);
-    const svg = renderInfoKey(model, { size: 144 });
+    const svg = renderInfoKey(model, { size: 144, ...appearance.options() });
     await Promise.all([...this.canvas.keys].map(([id, k]) => this.canvas.draw(id, k, svg)));
   }
 }
