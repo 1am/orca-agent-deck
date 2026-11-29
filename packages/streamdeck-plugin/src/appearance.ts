@@ -60,14 +60,23 @@ export class AppearanceState {
     this.settings = settings;
   }
 
+  private loaded = false;
+
   /** Reads the appearance from the global settings (once they are attached). */
   load(): void {
     this.current = parseAppearance(this.settings.get());
+    this.loaded = true;
+  }
+
+  /** Resolves once the stored appearance is read. */
+  async ready(): Promise<void> {
+    await this.settings.ready;
+    if (!this.loaded) this.load();
   }
 
   /** A change from a Property Inspector: stored (merged) and every listener told, when it differs. */
   async set(patch: unknown): Promise<void> {
-    await this.settings.ready;
+    await this.ready();
     const p = patch !== null && typeof patch === 'object' ? patch : {};
     const next = parseAppearance({ ...this.current, ...p });
     if (next.keyTheme === this.current.keyTheme && next.highContrast === this.current.highContrast)

@@ -33,15 +33,13 @@ const runtime = new RuntimeClient();
 
 // Slot mappings live in the plugin's global settings so they survive restarts of the app and Orca.
 // Settings can only be read once connected (awaiting them before connect never settles: exit 13),
-// so the controller is built lazily and actions are registered before connecting.
+// so the controller is built lazily, after `loadGlobals`, and actions are registered before connecting.
 async function createController(): Promise<DeckController> {
-  const globals = (await streamDeck.settings.getGlobalSettings()) as {
+  await globalSettings.ready;
+  const globals = globalSettings.get() as {
     slots?: Slots;
     hostAliases?: Record<string, string>;
   };
-  // Every write merges into these: the slots cache, host aliases and the key appearance share them.
-  globalSettings.attach(globals, (all) => streamDeck.settings.setGlobalSettings(all as never));
-  appearance.load();
   const saved = globals.slots ?? {};
   let cache = saved;
   // Host settings are only a cache: the mappings live in ~/.orca-deck/mappings.json so they survive
@@ -231,6 +229,15 @@ appearance.onChange(() => {
   void attentionKey.repaint().catch(logFailure('key refresh'));
 });
 await streamDeck.connect();
+/**
+ * Reads the global settings once, right after connect, so an inspector opened before the first key never sees the
+ * default appearance. Every later write merges into them: the slots cache, host aliases and the appearance share them.
+ */
+void (async () => {
+  const globals = (await streamDeck.settings.getGlobalSettings()) as Record<string, unknown>;
+  globalSettings.attach(globals, (all) => streamDeck.settings.setGlobalSettings(all as never));
+  appearance.load();
+})().catch(logFailure('global settings'));
 const host = currentHost();
 streamDeck.logger.info(
   `host: ${host.host} (${host.basis}), app ${host.version}, os ${host.os}, node ${process.version}`,

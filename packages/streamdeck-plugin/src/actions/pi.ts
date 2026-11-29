@@ -27,5 +27,8 @@ export async function replyToPi(id: string, payload: object): Promise<void> {
 }
 
 /** The Appearance group of an inspector: the key theme and high contrast as they are now. */
-export const replyAppearance = (id: string): Promise<void> =>
-  replyToPi(id, { type: 'appearance', ...appearance.current });
+export async function replyAppearance(id: string): Promise<void> {
+  // Never the defaults before the stored choice is read: the inspector would send them back with its next change.
+  await appearance.ready();
+  await replyToPi(id, { type: 'appearance', ...appearance.current });
+}
