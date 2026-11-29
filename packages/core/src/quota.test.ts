@@ -458,7 +458,24 @@ describe('quotaView', () => {
 
     it('id in the list: that account, no missing mark, as before', () => {
       const byId = v({ accountId: 'a2', name: 'renota' });
-      expect(byId).toMatchObject({ weekly: win2(22), nameMismatch: true });
+      expect(byId).toMatchObject({ weekly: win2(22), nameMismatch: false }); // renota begins renota2021 (0.3.16)
+      expect(v({ accountId: 'a2', name: 'masa' })).toMatchObject({
+        weekly: win2(22),
+        nameMismatch: true,
+      });
+      expect(v({ accountId: 'a2', name: 'renota202' })).toMatchObject({ nameMismatch: true }); // 9 characters: not a prefix
+      expect(v({ accountId: 'a3', name: 'ma' })).toMatchObject({ nameMismatch: false }); // ma begins masa only
+      expect(v({ accountId: 'a3', name: 'Masa' })).toMatchObject({ nameMismatch: true }); // case matters
+      const two = {
+        accounts: [
+          ...accounts,
+          read('ok', { index: 4, id: 'a4', defaultName: 'mark', weekly: win2(44) }),
+        ],
+        at: T,
+      };
+      expect(
+        quotaView(1, { last: null, fresh: two, now: T, accountId: 'a3', name: 'ma' }),
+      ).toMatchObject({ nameMismatch: true }); // ma begins masa and mark
       expect(byId.accountMissing).toBeUndefined();
       expect(byId.matchedByName).toBeUndefined();
     });
@@ -499,9 +516,37 @@ describe('quotaView', () => {
       });
     });
 
-    it('no account with the saved name (the renota key: renota ≠ renota2021): not in the list, the footer says so', () => {
+    it('the saved name begins exactly one local part (renota → renota2021, 0.3.16): that account, marked', () => {
       expect(v({ accountId: 'old-copy', name: 'renota' })).toMatchObject({
-        name: 'renota',
+        index: 2,
+        name: 'renota', // the key keeps its own short name
+        weekly: win2(22),
+        accountMissing: true,
+        matchedByName: true,
+        nameMismatch: false,
+      });
+      expect(v({ accountId: 'old-copy', name: 'mas' })).toMatchObject({
+        index: 3,
+        matchedByName: true,
+      });
+      expect(v({ accountId: 'old-copy', name: 'Masa' }).matchedByName).toBeUndefined(); // case matters
+      expect(
+        quotaView(1, {
+          last: null,
+          fresh: {
+            accounts: [...accounts, read('ok', { index: 4, id: 'a4', defaultName: 'mark' })],
+            at: T,
+          },
+          now: T,
+          accountId: 'old-copy',
+          name: 'ma',
+        }),
+      ).toMatchObject({ accountMissing: true, footer: { kind: 'none', text: 'アカウント不在' } });
+    });
+
+    it('no account with the saved name: not in the list, the footer says so', () => {
+      expect(v({ accountId: 'old-copy', name: 'nobody' })).toMatchObject({
+        name: 'nobody',
         accountMissing: true,
         weekly: null,
         level: 'unknown',
@@ -520,6 +565,56 @@ describe('quotaView', () => {
     it('the match is exact and trimmed, and never by local-part prefix', () => {
       expect(v({ accountId: 'old-copy', name: ' renota2021 ' }).matchedByName).toBe(true);
       expect(v({ accountId: 'old-copy', name: 'renota202' }).matchedByName).toBeUndefined();
+    });
+
+    it('repointQuotaAccount (0.3.16): the account the name points at, when the id is missing or names another', async () => {
+      const { repointQuotaAccount, matchAccountForName, nameFitsLocalPart, QUOTA_NAME_MAX } =
+        await import('./quota.ts');
+      expect(QUOTA_NAME_MAX).toBe(6);
+      // Today's four keys (the list: dev, renota2021, masa; ids shortened).
+      expect(repointQuotaAccount(fresh, { accountId: 'gone', name: 'renota' })).toEqual({
+        accountId: 'a2',
+        account: 2,
+        reason: 'missing',
+        how: 'prefix',
+      });
+      expect(repointQuotaAccount(fresh, { accountId: 'a2', name: 'masa' })).toEqual({
+        accountId: 'a3',
+        account: 3,
+        reason: 'mismatch',
+        how: 'exact',
+      });
+      // The id already is the account the name points at (also by its beginning): nothing to do.
+      expect(repointQuotaAccount(fresh, { accountId: 'a3', name: 'masa' })).toBeNull();
+      expect(repointQuotaAccount(fresh, { accountId: 'a2', name: 'renota' })).toBeNull();
+      expect(repointQuotaAccount(fresh, { accountId: 'a1', name: 'dev' })).toBeNull();
+      // No single account by the name, no name, no list: nothing.
+      expect(repointQuotaAccount(fresh, { accountId: 'a1', name: 'nobody' })).toBeNull();
+      expect(repointQuotaAccount(fresh, { accountId: 'a1', name: '  ' })).toBeNull();
+      expect(repointQuotaAccount(fresh, { accountId: null, name: 'dev' })).toBeNull(); // null id: not a Claude id key
+      expect(repointQuotaAccount(null, { accountId: 'gone', name: 'dev' })).toBeNull();
+      const two = {
+        accounts: [...accounts, read('ok', { index: 4, id: 'a4', defaultName: 'mark' })],
+        at: T,
+      };
+      expect(repointQuotaAccount(two, { accountId: 'gone', name: 'ma' })).toBeNull(); // masa, mark
+      expect(repointQuotaAccount(two, { accountId: 'a1', name: 'ma' })).toBeNull();
+      // A row without an id is never a destination.
+      expect(
+        repointQuotaAccount(
+          { accounts: [read('ok', { index: 1, id: null, defaultName: 'dev' })], at: T },
+          { accountId: 'gone', name: 'dev' },
+        ),
+      ).toBeNull();
+      // The matcher and the fit.
+      expect(matchAccountForName(fresh, 'masa')?.how).toBe('exact');
+      expect(matchAccountForName(fresh, 'mas')?.account.id).toBe('a3');
+      expect(matchAccountForName(fresh, 'renota2021')?.how).toBe('exact');
+      expect(matchAccountForName(fresh, 'renota2')).toBeNull(); // 7 characters: no prefix
+      expect(matchAccountForName(fresh, 'Dev')).toBeNull();
+      expect(nameFitsLocalPart('masa', 'masa.stage1')).toBe(true);
+      expect(nameFitsLocalPart('masa.x', 'masa.stage1')).toBe(false);
+      expect(nameFitsLocalPart('masa', 'masa')).toBe(true);
     });
 
     it('matchAccountByName: one exact local-part name, else null', async () => {

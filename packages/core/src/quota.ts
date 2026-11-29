@@ -162,6 +162,73 @@ export function matchAccountByName(
   return matches.length === 1 ? matches[0]! : null;
 }
 
+/** How many characters of a name the inspector takes (0.3.16): a saved name this short may be a prefix. */
+export const QUOTA_NAME_MAX = 6;
+
+/**
+ * Whether a key's saved name fits an account's local part (0.3.16): the whole of it, or — when the
+ * name is as short as the inspector takes (6 characters or fewer) — its beginning. Case matters.
+ */
+export function nameFitsLocalPart(name: string, localPart: string | null | undefined): boolean {
+  if (localPart == null || name === '') return false;
+  return name === localPart || (name.length <= QUOTA_NAME_MAX && localPart.startsWith(name));
+}
+
+/**
+ * The account a key's saved name points to (0.3.16): (i) exactly one account whose local part is that
+ * name; else (ii) when the name is 6 characters or fewer, exactly one whose local part begins with it.
+ * 0 or 2+ matches, an empty name, a row without an id: null. `how` says which rule found it.
+ */
+export function matchAccountForName(
+  read: QuotaRead | null,
+  name?: string | null,
+): { account: QuotaAccount; how: 'exact' | 'prefix' } | null {
+  const wanted = (name ?? '').trim();
+  if (!read || !wanted) return null;
+  const exact = matchAccountByName(read, wanted);
+  if (exact) return { account: exact, how: 'exact' };
+  if (wanted.length > QUOTA_NAME_MAX) return null;
+  const prefixed = read.accounts.filter(
+    (a) => a.id !== null && a.defaultName?.startsWith(wanted) === true,
+  );
+  return prefixed.length === 1 ? { account: prefixed[0]!, how: 'prefix' } : null;
+}
+
+/**
+ * Whether a key's saved name points at another account than `account` (0.3.16): the name is not
+ * empty, the account has a local part, and `matchAccountForName` does not name that account.
+ */
+function namePointsElsewhere(read: QuotaRead | null, name: string, account: QuotaAccount): boolean {
+  if (name === '' || account.defaultName == null) return false;
+  return matchAccountForName(read, name)?.account.id !== account.id;
+}
+
+/**
+ * Where a Claude key's saved id is pointed again (0.3.16), from a fresh successful list only: to the
+ * account its saved name points to (`matchAccountForName`) when the saved id is not in the list
+ * (`missing`) or names another account than the saved name fits (`mismatch`). Null when nothing is to
+ * change: no id yet (a number-only key is the legacy migration's), no name, no single account by
+ * that name, or the saved id already is that account's.
+ */
+export function repointQuotaAccount(
+  read: QuotaRead | null,
+  o: { accountId: string | null; name?: string | null },
+): {
+  accountId: string;
+  account: number;
+  reason: 'missing' | 'mismatch';
+  how: 'exact' | 'prefix';
+} | null {
+  const m = o.accountId === null ? null : matchAccountForName(read, o.name);
+  if (!m || m.account.id === null) return null;
+  const current =
+    o.accountId === null ? null : (read?.accounts.find((a) => a.id === o.accountId) ?? null);
+  if (current === null)
+    return { accountId: m.account.id, account: m.account.index, reason: 'missing', how: m.how };
+  if (!namePointsElsewhere(read, (o.name ?? '').trim(), current)) return null;
+  return { accountId: m.account.id, account: m.account.index, reason: 'mismatch', how: m.how };
+}
+
 /** Only the local part of an e-mail address, bounded so no whole address can survive this module. */
 function emailLocalPart(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -461,13 +528,16 @@ export function quotaView(
   const configuredId = o.accountId ?? null;
   const byId = (read: QuotaRead | null, id: string | null): QuotaAccount | null =>
     id === null ? null : (read?.accounts.find((a) => a.id === id) ?? null);
-  // An id that is not in the latest successful list is read by name when exactly one account has the
-  // key's saved name (0.3.15). Display only: `accountMissing` stays true, so the press never switches.
-  const idInList =
-    configuredId !== null && o.fresh !== null && byId(o.fresh, configuredId) !== null;
+  // The list the stops are judged against (0.3.16): the latest read, or while that failed (no fresh
+  // list, the keys show the last good values) the last good one. The stops never lapse with a read.
+  const guard = o.fresh ?? o.last;
+  // An id that is not in the latest successful list is read by name when the name points at exactly
+  // one account (0.3.15; 0.3.16 the beginning of a longer local part counts too). Display only:
+  // `accountMissing` stays true, so the press never switches (the key is pointed again after a fresh read).
+  const idInList = configuredId !== null && guard !== null && byId(guard, configuredId) !== null;
   const byName =
-    configuredId !== null && !idInList && o.fresh !== null
-      ? matchAccountByName(o.fresh, o.name)
+    configuredId !== null && !idInList && guard !== null
+      ? (matchAccountForName(guard, o.name)?.account ?? null)
       : null;
   const id = idInList ? configuredId : (byName?.id ?? configuredId);
   const find = (read: QuotaRead | null): QuotaAccount | null =>
@@ -476,8 +546,11 @@ export function quotaView(
       : (read?.accounts.find((a) => a.index === index) ?? null);
   const last = find(o.last);
   const fresh = find(o.fresh);
-  // A configured id that disappeared from a successful list is missing: never fall onto another account.
-  if (configuredId !== null && o.fresh !== null && fresh === null) {
+  const judged = find(guard);
+  // A configured id that is not in the latest successful list (and matched no account by name) is
+  // missing: never fall onto another account. Judged on the fresh list, or on the last good one while
+  // the latest read failed (0.3.16: the mark stays, so the press keeps refusing).
+  if (configuredId !== null && guard !== null && judged === null) {
     return {
       index,
       provider: 'claude',
@@ -538,8 +611,10 @@ export function quotaView(
     fable: a?.fable ?? null,
     // A key read by name (its id is not in Orca's list) keeps the missing mark; the press refuses it.
     ...(byName !== null ? { accountMissing: true, matchedByName: true } : {}),
-    nameMismatch:
-      configured !== '' && identity?.defaultName != null && configured !== identity.defaultName,
+    // The saved name must point at the account it shows (`matchAccountForName`: the whole local part,
+    // or its beginning when the name is 6 characters or fewer and that beginning names one account
+    // only, 0.3.16); else「ずれ」.
+    nameMismatch: identity !== null && namePointsElsewhere(guard, configured, identity),
     needsSignIn: identity?.needsSignIn === true,
     identityMismatch: identity?.identityMismatch === true,
     stale,

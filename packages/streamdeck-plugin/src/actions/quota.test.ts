@@ -523,6 +523,318 @@ describe('quota key', () => {
   });
 });
 
+describe('quota key: a Claude key is pointed at the account its name names (0.3.16)', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+    vi.resetModules();
+    ui.sendToPropertyInspector.mockClear();
+    ui.action = { id: 'K1' };
+    vi.mocked((await import('@elgato/streamdeck')).default.logger.info).mockClear();
+  });
+
+  /**
+   * Today's list as Orca gives it (local parts only; ids cut to 6 characters): renota2021, flux,
+   * dev, masa.stage1 — and with `mark`, mark in flux's place (another local part beginning with「ma」).
+   */
+  const todaysList = (o: { activeId?: string; mark?: boolean } = {}) => {
+    const parsed = JSON.parse(accountList('ok', o.activeId ?? 'bbbb02')) as {
+      result: { claude: { activeAccountId: string; accounts: Record<string, unknown>[] } };
+    };
+    // Orca's list is read four accounts deep (the deck has four keys), so `mark` takes flux's place.
+    parsed.result.claude.accounts = o.mark
+      ? [
+          { id: 'aaaa01', email: 'renota2021@example.test' },
+          { id: 'eeee05', email: 'mark@example.test' },
+          { id: 'cccc03', email: 'dev@example.test' },
+          { id: 'dddd04', email: 'masa.stage1@example.test' },
+        ]
+      : [
+          { id: 'aaaa01', email: 'renota2021@example.test' },
+          { id: 'bbbb02', email: 'flux@example.test' },
+          { id: 'cccc03', email: 'dev@example.test' },
+          { id: 'dddd04', email: 'masa.stage1@example.test' },
+        ];
+    return JSON.stringify(parsed);
+  };
+
+  /** The keys of today's deck, with the settings their profiles hold (ids shortened; not Orca's). */
+  const TODAY = [
+    {
+      id: 'K-renota',
+      settings: {
+        provider: 'claude',
+        account: 1,
+        accountId: 'ffff99',
+        name: 'renota',
+        switch: true,
+      },
+    },
+    {
+      id: 'K-flux',
+      settings: { provider: 'claude', account: 2, accountId: 'aaaa01', name: 'flux', switch: true },
+    },
+    {
+      id: 'K-dev',
+      settings: { provider: 'claude', account: 3, accountId: 'bbbb02', name: 'dev', switch: true },
+    },
+    {
+      id: 'K-masa',
+      settings: { provider: 'claude', account: 4, accountId: 'dddd04', name: 'masa', switch: true },
+    },
+  ];
+
+  /** A key set over a fake list (the real adapter over a fake runtime); the reads fail while `failing` is set. */
+  async function pointedDeck(
+    keys: { id: string; settings: Record<string, unknown> }[],
+    o: { mark?: boolean; activeId?: string; policy?: 'keep'; throwOnWrite?: boolean } = {},
+  ) {
+    let failing = false;
+    const exec = vi.fn(async () => {
+      if (failing) throw new Error('orca down');
+      return todaysList({ mark: o.mark, activeId: o.activeId });
+    });
+    const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'settings.get')
+        return {
+          settings:
+            o.policy === undefined
+              ? { defaultTuiAgent: 'claude' }
+              : { claudeAccountSwitchRunningSessions: o.policy },
+        };
+      if (method === 'accounts.selectClaude')
+        return { accounts: [], activeAccountId: String(params['accountId']) };
+      throw new Error(`unexpected ${method}`);
+    });
+    const { QuotaKey, accountListSource, accountSwitcher } = await load();
+    const key = new QuotaKey(
+      async () => ({}) as never,
+      accountListSource(exec),
+      accountSwitcher({ call }),
+    );
+    const shown = new Map<string, ReturnType<typeof ev>>();
+    for (const k of keys) {
+      const e = ev(k.id, {}, k.settings);
+      if (o.throwOnWrite)
+        (e.event as { action: { setSettings: Mock } }).action.setSettings.mockRejectedValue(
+          new Error('closed'),
+        );
+      await key.onWillAppear(e.event);
+      shown.set(k.id, e);
+    }
+    for (const e of shown.values()) setImageOf(e).mockClear();
+    return { key, shown, exec, call, setFailing: (v: boolean) => (failing = v) };
+  }
+  const writes = (e: ReturnType<typeof ev>) =>
+    (e.event as { action: { setSettings: Mock } }).action.setSettings.mock.calls.map((c) => c[0]);
+  const repointLines = async () => (await logLines()).filter((l) => l.includes('quota repoint'));
+  const stored = (id: string) => TODAY.find((k) => k.id === id)!.settings['name'];
+
+  it("today's four keys: renota → renota2021 (missing, prefix), flux → flux (mismatch, exact), dev → dev (mismatch, exact), masa stays and is no longer「ずれ」; one line each; not a switch", async () => {
+    const d = await pointedDeck(TODAY);
+    const expectKey = (id: string, accountId: string, account: number, name: string) => {
+      expect(d.key.setting(id)).toMatchObject({
+        provider: 'claude',
+        accountId,
+        account,
+        name,
+        switchOn: true,
+      });
+    };
+    expectKey('K-renota', 'aaaa01', 1, 'renota');
+    expectKey('K-flux', 'bbbb02', 2, 'flux');
+    expectKey('K-dev', 'cccc03', 3, 'dev');
+    expectKey('K-masa', 'dddd04', 4, 'masa');
+    // What the app is asked to keep: the key's settings with the id and the account number changed, the name as it was.
+    for (const [id, accountId, account] of [
+      ['K-renota', 'aaaa01', 1],
+      ['K-flux', 'bbbb02', 2],
+      ['K-dev', 'cccc03', 3],
+    ] as const) {
+      const w = writes(d.shown.get(id)!);
+      expect(w).toHaveLength(1);
+      expect(w[0]).toEqual({
+        provider: 'claude',
+        account,
+        accountId,
+        name: stored(id),
+        switch: true,
+      });
+    }
+    expect(writes(d.shown.get('K-masa')!)).toHaveLength(0);
+    // The key shows the account it was pointed at, with no missing or mismatch mark.
+    expect(d.key.view('K-renota')).toMatchObject({ index: 1, name: 'renota', nameMismatch: false });
+    expect(d.key.view('K-renota').accountMissing).toBeUndefined();
+    expect(d.key.view('K-renota').matchedByName).toBeUndefined();
+    expect(d.key.view('K-flux')).toMatchObject({ index: 2, name: 'flux', nameMismatch: false });
+    expect(d.key.view('K-masa')).toMatchObject({ index: 4, name: 'masa', nameMismatch: false });
+    // One line per pointed key: key (6), from id (6), to id (6), reason, rule. Never a name or an address.
+    const lines = await repointLines();
+    expect(lines).toEqual([
+      'quota repoint key=K-reno id=ffff99 -> aaaa01 (missing, prefix)',
+      'quota repoint key=K-flux id=aaaa01 -> bbbb02 (mismatch, exact)',
+      'quota repoint key=K-dev id=bbbb02 -> cccc03 (mismatch, exact)',
+    ]);
+    expect(lines.join('\n')).not.toContain('@');
+    // Not a switch: the repoint called nothing on Orca.
+    expect(d.call).not.toHaveBeenCalled();
+    // A later read (due again) writes nothing more: every key already is where its name points.
+    vi.advanceTimersByTime(120_000);
+    await d.key.onKeyDown(ev('K-masa').event);
+    expect(writes(d.shown.get('K-renota')!)).toHaveLength(1);
+    expect(await repointLines()).toHaveLength(3);
+  });
+
+  it('Codex and Grok keys are not touched, whatever id or name their profile holds', async () => {
+    const d = await pointedDeck([
+      {
+        id: 'K-codex',
+        settings: { provider: 'codex', accountId: 'ffff99', name: 'renota', switch: true },
+      },
+      {
+        id: 'K-grok',
+        settings: { provider: 'grok', account: 2, accountId: 'aaaa01', name: 'flux' },
+      },
+    ]);
+    expect(d.key.setting('K-codex')).toMatchObject({
+      provider: 'codex',
+      accountId: null,
+      name: null,
+    });
+    expect(writes(d.shown.get('K-codex')!)).toHaveLength(0);
+    expect(writes(d.shown.get('K-grok')!)).toHaveLength(0);
+    expect(await repointLines()).toHaveLength(0);
+  });
+
+  it('a name that begins two local parts (ma → masa.stage1, mark) points at no one account: nothing written, the press says「ずれ」; masa itself (one beginning) still fits', async () => {
+    const d = await pointedDeck(
+      [
+        {
+          id: 'K-ma',
+          settings: {
+            provider: 'claude',
+            account: 1,
+            accountId: 'aaaa01',
+            name: 'ma',
+            switch: true,
+          },
+        },
+        {
+          id: 'K-masa',
+          settings: {
+            provider: 'claude',
+            account: 4,
+            accountId: 'dddd04',
+            name: 'masa',
+            switch: true,
+          },
+        },
+      ],
+      { mark: true, policy: 'keep' },
+    );
+    expect(d.key.setting('K-ma')).toMatchObject({ accountId: 'aaaa01', name: 'ma' });
+    expect(d.key.view('K-ma')).toMatchObject({ nameMismatch: true });
+    expect(writes(d.shown.get('K-ma')!)).toHaveLength(0);
+    expect(writes(d.shown.get('K-masa')!)).toHaveLength(0);
+    expect(await repointLines()).toHaveLength(0);
+    const e = ev('K-ma');
+    await d.key.onKeyDown(e.event);
+    vi.advanceTimersByTime(1000);
+    await d.key.onKeyDown(e.event);
+    expect(sentImages(d.shown.get('K-ma')!).at(-1)).toContain('✗ ずれ');
+    expect(d.call).not.toHaveBeenCalled();
+    expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(false);
+    // masa: its id is masa.stage1's, and masa begins that local part alone → no「ずれ」.
+    expect(d.key.view('K-masa')).toMatchObject({ nameMismatch: false });
+  });
+
+  it('masa: the press arms (no「ずれ」); the second press switches by its id as before — policy keep read, selectClaude with dddd04 and keep', async () => {
+    const d = await pointedDeck([TODAY[3]!], { policy: 'keep' });
+    const e = ev('K-masa');
+    await d.key.onKeyDown(e.event);
+    expect(sentImages(d.shown.get('K-masa')!).at(-1)).toContain('切替?');
+    expect(d.call).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    await d.key.onKeyDown(e.event);
+    expect(d.call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
+    expect(d.call.mock.calls[1]![1]).toEqual({ accountId: 'dddd04', runningSessions: 'keep' });
+    expect(writes(d.shown.get('K-masa')!)).toHaveLength(0);
+  });
+
+  it('a pointed key without the policy and without the confirmation does not switch (the conditions are not loosened)', async () => {
+    const d = await pointedDeck([TODAY[0]!]); // renota → aaaa01 on appear
+    const e = ev('K-renota');
+    await d.key.onKeyDown(e.event);
+    vi.advanceTimersByTime(1000);
+    await d.key.onKeyDown(e.event);
+    expect(d.call.mock.calls.map((c) => c[0])).toEqual(['settings.get']);
+    expect(sentImages(d.shown.get('K-renota')!).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+  });
+
+  it('nothing is written while the read fails or inside the interval; the first read that succeeds writes once', async () => {
+    const d = await pointedDeck([TODAY[0]!]);
+    expect(writes(d.shown.get('K-renota')!)).toHaveLength(1); // the appear read succeeded: already pointed
+    d.setFailing(true);
+    vi.advanceTimersByTime(120_000);
+    // The app brings the old id back (profile restore) while the list cannot be read.
+    await d.key.onDidReceiveSettings(ev('K-renota', {}, TODAY[0]!.settings).event as never);
+    expect(d.key.setting('K-renota').accountId).toBe('ffff99');
+    await d.key.onKeyDown(ev('K-renota').event); // due: fails
+    await d.key.onKeyDown(ev('K-renota').event); // inside the interval: reused, nothing read
+    expect(d.key.setting('K-renota').accountId).toBe('ffff99');
+    expect(writes(d.shown.get('K-renota')!)).toHaveLength(1);
+    expect(await repointLines()).toEqual([
+      'quota repoint key=K-reno id=ffff99 -> aaaa01 (missing, prefix)', // the appear read's
+    ]);
+    // Inside the interval, Orca readable again but not re-read: still nothing.
+    d.setFailing(false);
+    await d.key.onKeyDown(ev('K-renota').event);
+    expect(d.key.setting('K-renota').accountId).toBe('ffff99');
+    // The due read succeeds: pointed again, once.
+    vi.advanceTimersByTime(120_000);
+    await d.key.onKeyDown(ev('K-renota').event);
+    expect(d.key.setting('K-renota').accountId).toBe('aaaa01');
+    expect(writes(d.shown.get('K-renota')!)).toHaveLength(2);
+    expect(await repointLines()).toEqual([
+      'quota repoint key=K-reno id=ffff99 -> aaaa01 (missing, prefix)',
+      'quota repoint key=K-reno id=ffff99 -> aaaa01 (missing, prefix)',
+    ]);
+  });
+
+  it('a write the app refuses: the key is pointed for now (the press asks, no「ずれ」), the log says not stored with the error name only', async () => {
+    const d = await pointedDeck([TODAY[1]!], {
+      throwOnWrite: true,
+      policy: 'keep',
+      activeId: 'cccc03',
+    });
+    expect(d.key.setting('K-flux')).toMatchObject({ accountId: 'bbbb02', name: 'flux' });
+    expect(d.key.view('K-flux')).toMatchObject({ nameMismatch: false });
+    expect(await repointLines()).toEqual([
+      'quota repoint key=K-flux id=aaaa01 -> bbbb02 (mismatch, exact) not stored (Error)',
+    ]);
+    await d.key.onKeyDown(ev('K-flux').event);
+    expect(sentImages(d.shown.get('K-flux')!).at(-1)).toContain('切替?');
+    expect(d.call).not.toHaveBeenCalled();
+  });
+
+  it('a key armed under an old id is no longer armed once it is pointed again (the next press asks first)', async () => {
+    const d = await pointedDeck([TODAY[3]!], { policy: 'keep' });
+    const e = ev('K-masa');
+    await d.key.onKeyDown(e.event);
+    expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
+    // The app brings an old id back; the next fresh read points the key again.
+    await d.key.onDidReceiveSettings(
+      ev('K-masa', {}, { ...TODAY[3]!.settings, accountId: 'aaaa01' }).event as never,
+    );
+    vi.advanceTimersByTime(120_000);
+    await d.key.onKeyDown(e.event);
+    expect(d.key.setting('K-masa').accountId).toBe('dddd04');
+    expect(d.call).not.toHaveBeenCalled();
+    expect(sentImages(d.shown.get('K-masa')!).at(-1)).toContain('切替?'); // asked again, not switched
+    expect((await logLines()).filter((l) => l.includes('switch: armed'))).toHaveLength(2);
+  });
+});
+
 /** A switch flow with a fake exec (the account list) and the real adapter over a fake runtime client; the key is shown as K1 on account 1. */
 async function switchKey(
   o: {
@@ -535,10 +847,15 @@ async function switchKey(
     policyFails?: boolean;
     /** The Stream Deck global settings, as the app holds them (the confirmation lives there). */
     globals?: Record<string, unknown>;
+    /** 0.3.16: from `failRead` on, every read of the list throws (the key keeps its last good values). */
+    failRead?: () => boolean;
   } = {},
 ) {
   let activeId = o.activeId ?? 'id-2';
-  const exec = vi.fn(async () => accountList('ok', activeId, o.flags));
+  const exec = vi.fn(async () => {
+    if (o.failRead?.()) throw new Error('orca down');
+    return accountList('ok', activeId, o.flags);
+  });
   // The global settings the app answers; every write is recorded and merged (as the app does).
   const globals = { ...(o.globals ?? {}) };
   const setGlobal = vi.fn(async (patch: Record<string, unknown>) => {
@@ -715,47 +1032,78 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(marks.showAlert).not.toHaveBeenCalled();
   });
 
-  it('the id is not in the list and one account has the saved name: shown by name, ✗「設定を確認 / PI で選び直す」on both presses, never switched', async () => {
+  it('the id is not in the list and the name points at one account (0.3.16): pointed again at once — setSettings with that id, the name as it was; the key then arms as before, nothing called', async () => {
     const { key, shown, call } = await switchKey({
       settings: { accountId: 'old-copy', name: 'secret' },
     });
-    expect(key.setting('K1')).toMatchObject({ accountId: 'old-copy' });
-    // The numbers shown are the account found by name (id-1 is「secret」), marked as missing.
-    expect(key.view('K1')).toMatchObject({
-      matchedByName: true,
-      accountMissing: true,
-      weekly: { remaining: 50 },
+    expect(key.setting('K1')).toMatchObject({ accountId: 'id-1', name: 'secret', account: 1 });
+    // The app's copy: the id and the account number inside the settings the key had; nothing else changed.
+    expect(saved(shown)).toHaveBeenCalledTimes(1);
+    expect(saved(shown).mock.calls[0]![0]).toEqual({ accountId: 'id-1', name: 'secret' });
+    expect(key.view('K1')).toMatchObject({ weekly: { remaining: 50 } });
+    expect(key.view('K1').matchedByName).toBeUndefined();
+    expect(key.view('K1').accountMissing).toBeUndefined();
+    // The PI is told the new id, not the missing mark.
+    ui.sendToPropertyInspector.mockClear();
+    await key.onPropertyInspectorDidAppear({ action: { id: 'K1' } });
+    expect(ui.sendToPropertyInspector.mock.calls.at(-1)![0]).toMatchObject({
+      accountId: 'id-1',
+      accountMissing: false,
+      matchedByName: false,
     });
+    setImageOf(shown).mockClear();
+    const e = ev('K1');
+    await key.onKeyDown(e.event);
+    expect(sentImages(shown).at(-1)).toContain('切替?');
+    expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('an old id the app delivers while the list cannot be read: shown by name (the last good list), ✗「設定を確認 / PI で選び直す」on both presses, pointed again only after a fresh read', async () => {
+    let failing = false;
+    const { key, shown, call } = await switchKey({
+      settings: { accountId: 'id-1', name: 'secret' },
+      failRead: () => failing,
+    });
+    failing = true;
+    vi.advanceTimersByTime(120_000);
+    // The app restores the profile's old id (copied key, profile restore) after the read failed.
+    await key.onDidReceiveSettings(
+      ev('K1', {}, { accountId: 'old-copy', name: 'secret' }).event as never,
+    );
+    expect(key.view('K1')).toMatchObject({
+      accountMissing: true,
+      matchedByName: true,
+      stale: true,
+    });
+    expect(saved(shown)).not.toHaveBeenCalled(); // nothing is written without a fresh list
     setImageOf(shown).mockClear();
     const e = ev('K1');
     await key.onKeyDown(e.event);
     expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
     expect(sentImages(shown).at(-1)).toContain('PI で選び直す');
-    expect(sentImages(shown).at(-1)).not.toContain('切替?');
     vi.advanceTimersByTime(1000);
     await key.onKeyDown(e.event);
-    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    expect(sentImages(shown).at(-1)).toContain('PI で選び直す');
     expect(call).not.toHaveBeenCalled();
-    const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
-    expect(marks.showAlert).toHaveBeenCalledTimes(2);
-    expect(marks.showOk).not.toHaveBeenCalled();
-    const lines = await logLines();
-    expect(lines.filter((l) => l.includes('account read by name'))).toHaveLength(2);
-    expect(lines.some((l) => l.includes('switch: armed'))).toBe(false);
-    // The PI is told the key's id is not in the list and that it was read by name.
-    ui.sendToPropertyInspector.mockClear();
-    await key.onPropertyInspectorDidAppear({ action: { id: 'K1' } });
-    const told = ui.sendToPropertyInspector.mock.calls.at(-1)![0] as Record<string, unknown>;
-    expect(told).toMatchObject({
-      accountMissing: true,
-      matchedByName: true,
-      accountId: 'old-copy',
-    });
+    expect(saved(shown)).not.toHaveBeenCalled();
+    expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(false);
+    // A fresh read that succeeds points the key again.
+    failing = false;
+    vi.advanceTimersByTime(120_000);
+    await key.onKeyDown(e.event);
+    expect(key.setting('K1').accountId).toBe('id-1');
+    expect(saved(shown)).toHaveBeenCalledTimes(1);
+    expect(
+      (await logLines()).some((l) =>
+        l.includes('quota repoint key=K1 id=old-co -> id-1 (missing, exact)'),
+      ),
+    ).toBe(true);
   });
 
   it('the id is not in the list and no account has the saved name: 「アカウントなし」as before, never switched', async () => {
     const { key, shown, call } = await switchKey({
-      settings: { accountId: 'old-copy', name: 'renota' },
+      settings: { accountId: 'old-copy', name: 'nobody' },
     });
     expect(key.view('K1')).toMatchObject({ accountMissing: true });
     expect(key.view('K1').matchedByName).toBeUndefined();
@@ -1106,6 +1454,146 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     setImageOf(shown).mockClear();
     await twoPresses(key);
     expect(call.mock.calls.map((c) => c[0])).toEqual(['settings.get', 'accounts.selectClaude']);
+  });
+
+  describe('after the account list could not be re-read (0.3.16: the two minutes of the last good values)', () => {
+    /** `switchKey` with a read that starts failing once `failing` is set; the key is then pressed inside the interval. */
+    const degradedKey = async (o: Parameters<typeof switchKey>[0] = {}) => {
+      let failing = false;
+      const r = await switchKey({ ...o, failRead: () => failing });
+      const e = ev('K1');
+      failing = true;
+      // The due read fails: that press is the alert, as before. The next one (inside the interval) reads nothing.
+      vi.advanceTimersByTime(120_000);
+      await r.key.onKeyDown(e.event);
+      const marks = (e.event as { action: { showAlert: Mock } }).action;
+      expect(marks.showAlert).toHaveBeenCalledTimes(1);
+      marks.showAlert.mockClear();
+      const sd = (await import('@elgato/streamdeck')).default;
+      vi.mocked(sd.logger.info).mockClear();
+      setImageOf(r.shown).mockClear();
+      return { ...r, e, sd };
+    };
+    /** Two presses inside the interval: the images sent and the lines logged. */
+    const pressTwiceInside = async (r: Awaited<ReturnType<typeof degradedKey>>) => {
+      await r.key.onKeyDown(r.e.event);
+      const first = sentImages(r.shown).at(-1)!;
+      vi.advanceTimersByTime(1000);
+      await r.key.onKeyDown(r.e.event);
+      const lines = vi.mocked(r.sd.logger.info).mock.calls.map((c) => String(c[0]));
+      const marks = (r.e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
+      return { first, last: sentImages(r.shown).at(-1)!, lines, marks };
+    };
+    const neverArmedOrCalled = (r: { call: Mock }, lines: string[]) => {
+      expect(r.call).not.toHaveBeenCalled();
+      expect(lines.some((l) => l.includes('switch: armed'))).toBe(false);
+    };
+
+    it('an id that is in the list: ✗「切り替えず / 一覧を読めず」on both presses, not armed, no call; the numbers and the stale mark stay', async () => {
+      const r = await degradedKey({ policy: 'keep' });
+      expect(r.key.view('K1')).toMatchObject({ stale: true, weekly: { remaining: 50 } });
+      expect(r.key.view('K1').accountMissing).toBeUndefined();
+      const { first, last, lines, marks } = await pressTwiceInside(r);
+      for (const img of [first, last]) {
+        expect(img).toContain('✗ 切り替えず');
+        expect(img).toContain('一覧を読めず');
+        expect(img).not.toContain('切替?');
+      }
+      neverArmedOrCalled(r, lines);
+      expect(
+        lines.filter((l) => l.includes('account list not re-read since the failure')),
+      ).toHaveLength(2);
+      expect(marks.showAlert).toHaveBeenCalledTimes(2);
+      expect(marks.showOk).not.toHaveBeenCalled();
+    });
+
+    it('a key armed before the failure: the second press inside the 5 s does not switch either (no settings.get, no selectClaude)', async () => {
+      let failing = false;
+      const r = await switchKey({ policy: 'keep', failRead: () => failing });
+      const e = ev('K1');
+      await r.key.onKeyDown(e.event); // armed on the good list
+      expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
+      failing = true;
+      vi.advanceTimersByTime(120_000);
+      await r.key.onKeyDown(e.event); // due: fails, the alert
+      vi.advanceTimersByTime(1000);
+      setImageOf(r.shown).mockClear();
+      await r.key.onKeyDown(e.event); // inside 5 s of the arming, but the list is not vouched for
+      expect(sentImages(r.shown).at(-1)).toContain('一覧を読めず');
+      expect(r.call).not.toHaveBeenCalled();
+    });
+
+    it('an old id the app delivers during the failure (one account has the saved name): ✗「設定を確認 / PI で選び直す」on both presses, never armed, never called, nothing written', async () => {
+      const r = await degradedKey({ settings: { accountId: 'id-1', name: 'secret' } });
+      await r.key.onDidReceiveSettings(
+        ev('K1', {}, { accountId: 'old-copy', name: 'secret' }).event as never,
+      );
+      // The display: that account's numbers from the last good list, marked as read by name.
+      expect(r.key.view('K1')).toMatchObject({
+        accountMissing: true,
+        matchedByName: true,
+        stale: true,
+        weekly: { remaining: 50 },
+      });
+      const { first, last, lines } = await pressTwiceInside(r);
+      for (const img of [first, last]) {
+        expect(img).toContain(SWITCH_UNCONFIRMED_MARK);
+        expect(img).toContain('PI で選び直す');
+        expect(img).not.toContain('一覧を読めず');
+        expect(img).not.toContain('切替?');
+      }
+      neverArmedOrCalled(r, lines);
+      expect(saved(r.shown)).not.toHaveBeenCalled();
+      expect(lines.filter((l) => l.includes('account read by name'))).toHaveLength(2);
+    });
+
+    it('the id is not in the list and no account has the saved name: ✗「切り替えず / アカウントなし」, never armed, never called', async () => {
+      const r = await degradedKey({ settings: { accountId: 'old-copy', name: 'nobody' } });
+      expect(r.key.view('K1')).toMatchObject({ accountMissing: true });
+      const { first, last, lines } = await pressTwiceInside(r);
+      for (const img of [first, last]) {
+        expect(img).toContain('アカウントなし');
+        expect(img).not.toContain('一覧を読めず');
+      }
+      neverArmedOrCalled(r, lines);
+    });
+
+    it('name and account differ: ✗「ずれ / 名前と中身…」on both presses (the band cuts the reason as before), never armed, never called', async () => {
+      const r = await degradedKey({ settings: { name: 'flux' } });
+      expect(r.key.view('K1')).toMatchObject({ nameMismatch: true, stale: true });
+      const { first, last, lines } = await pressTwiceInside(r);
+      for (const img of [first, last]) {
+        expect(img).toContain('✗ ずれ');
+        expect(img).toContain('名前と中身');
+        expect(img).not.toContain('一覧を読めず');
+        expect(img).not.toContain('切替?');
+      }
+      neverArmedOrCalled(r, lines);
+      expect(lines.filter((l) => l.includes('name and account differ'))).toHaveLength(2);
+    });
+
+    it('Orca says the folder holds another login: ✗「ずれ」on both presses, never armed, never called', async () => {
+      const r = await degradedKey({ flags: { identityMismatch: true } });
+      const { first, last, lines } = await pressTwiceInside(r);
+      for (const img of [first, last]) expect(img).toContain('✗ ずれ');
+      neverArmedOrCalled(r, lines);
+      expect(lines.filter((l) => l.includes('Orca says so'))).toHaveLength(2);
+    });
+
+    it('a read that succeeds again ends the refusal: the key arms as before', async () => {
+      let failing = false;
+      const r = await switchKey({ policy: 'keep', failRead: () => failing });
+      const e = ev('K1');
+      failing = true;
+      vi.advanceTimersByTime(120_000);
+      await r.key.onKeyDown(e.event);
+      failing = false;
+      vi.advanceTimersByTime(120_000);
+      vi.mocked((await import('@elgato/streamdeck')).default.logger.info).mockClear();
+      await r.key.onKeyDown(e.event);
+      expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
+      expect(r.call).not.toHaveBeenCalled();
+    });
   });
 
   it('Codex and Grok keys never switch, whatever their settings say', async () => {

@@ -13,6 +13,7 @@ import {
   renderQuotaKey,
   renderQuotaKeptMark,
   renderQuotaMark,
+  repointQuotaAccount,
   resolveLegacyAccountId,
   formatClock,
   type DeckController,
@@ -178,6 +179,8 @@ export function quotaCache(source?: QuotaSource): QuotaCache {
 export class QuotaKey extends InfoKey<QuotaView> {
   protected readonly kind = 'Quota';
   private readonly settings = new Map<string, QuotaKeySetting>();
+  /** Each key's settings as the app holds them (0.3.16: a repoint rewrites the id inside them). */
+  private readonly raw = new Map<string, Record<string, unknown>>();
   /** Keys whose last press asked「切替?」, and until when a second press switches. */
   private readonly armed = new Map<string, number>();
   /** The per-account status lines of the last read (logged again only when they change). */
@@ -280,8 +283,66 @@ export class QuotaKey extends InfoKey<QuotaView> {
 
   /** Reads no panes: the quota comes from the shared cache, at its own pace. */
   protected override async read(): Promise<DeckController> {
-    await quotaCache().refresh();
+    await this.readAccounts();
     return this.create();
+  }
+
+  /** One shared read at its pace, then — only when it got a fresh list — the keys are pointed again. */
+  private async readAccounts(): Promise<'ok' | 'failed' | 'reused'> {
+    await quotaCache().refresh();
+    const o = quotaCache().outcome;
+    if (o === 'ok') await this.repointKeys();
+    return o;
+  }
+
+  /**
+   * A key that appears while the latest list already says it is to be pointed again does not wait
+   * for the next due read (up to two minutes): one fresh read now. Inside the interval otherwise
+   * nothing would be read, and nothing is written without a fresh list.
+   */
+  private async readForRepoint(id: string): Promise<void> {
+    const s = this.setting(id);
+    if (s.provider !== 'claude' || s.accountId === null) return;
+    if (!repointQuotaAccount(quotaCache().current, { accountId: s.accountId, name: s.name }))
+      return;
+    await quotaCache().refresh(true);
+    if (quotaCache().outcome === 'ok') await this.repointKeys();
+  }
+
+  /**
+   * Points each Claude key at the account its saved name names (0.3.16), from a fresh successful list
+   * only: after a failed read, or inside the interval (nothing read), nothing is written. A key is
+   * pointed again when its saved id is not in the list (`missing`) or its name points at another
+   * account than its id (`mismatch`): `repointQuotaAccount` finds the one account by the name —
+   * exact, or the beginning of a longer local part when the name is 6 characters or fewer — else the
+   * key stays as it is (and its stops stay). Written with the SDK's `setSettings`: the id and the
+   * account number, the name as it was; the app keeps that with the profile. Not a switch: Orca is
+   * not called, the switch conditions are not touched. One line per key.
+   */
+  private async repointKeys(): Promise<void> {
+    const read = quotaCache().current;
+    if (!read || quotaCache().outcome !== 'ok') return;
+    for (const [id, s] of [...this.settings]) {
+      if (s.provider !== 'claude') continue;
+      const r = repointQuotaAccount(read, { accountId: s.accountId, name: s.name });
+      if (!r) continue;
+      this.settings.set(id, { ...s, accountId: r.accountId, account: r.account });
+      this.armed.delete(id);
+      const raw = this.raw.get(id) ?? {};
+      const stored = {
+        ...raw,
+        accountId: r.accountId,
+        ...('account' in raw ? { account: r.account } : {}),
+      };
+      const line = `quota repoint key=${shortId(id)} id=${s.accountId ? shortId(s.accountId) : 'none'} -> ${shortId(r.accountId)} (${r.reason}, ${r.how})`;
+      try {
+        const wrote = await this.persistSettings(id, stored);
+        this.raw.set(id, stored);
+        log(wrote ? line : `${line} not stored (key not on the deck)`);
+      } catch (e) {
+        log(`${line} not stored (${e instanceof Error ? e.name : 'error'})`);
+      }
+    }
   }
 
   protected model(_c: DeckController, id: string): QuotaView {
@@ -295,24 +356,32 @@ export class QuotaKey extends InfoKey<QuotaView> {
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
     if (!ev.action.isKey()) return;
     this.settings.set(ev.action.id, quotaSettings(ev.payload.settings));
+    this.raw.set(ev.action.id, { ...(ev.payload.settings as Record<string, unknown>) });
+    // The key is on the deck first (the base class notes it and draws it): a repoint writes through it.
+    await super.onWillAppear(ev);
     await this.readConfirmation();
+    const before = this.setting(ev.action.id);
     await this.migrateLegacySetting(
       ev.action.id,
       ev.payload.settings,
       ev.action as unknown as { setSettings?: (settings: QuotaSettings) => Promise<void> },
     );
-    await super.onWillAppear(ev);
+    await this.readForRepoint(ev.action.id);
+    // What the key is bound to changed after it was drawn: draw it again now, not at the next tick.
+    if (this.setting(ev.action.id) !== before) await this.repaint();
   }
 
   override onWillDisappear(ev: WillDisappearEvent): void {
     super.onWillDisappear(ev);
     this.settings.delete(ev.action.id);
+    this.raw.delete(ev.action.id);
     this.armed.delete(ev.action.id);
   }
 
   /** Settings changed in the Stream Deck app (copied key, profile restore). */
   override async onDidReceiveSettings(ev: DidReceiveSettingsEvent): Promise<void> {
     this.settings.set(ev.action.id, quotaSettings(ev.payload.settings));
+    this.raw.set(ev.action.id, { ...(ev.payload.settings as Record<string, unknown>) });
     await this.repaint();
     await this.replyState(ev.action.id);
   }
@@ -327,6 +396,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
     if (m.type === 'configure' && m.settings) {
       const parsed = quotaSettings(m.settings);
       this.settings.set(id, parsed);
+      this.raw.set(id, { ...(m.settings as Record<string, unknown>) });
       if (quotaSettingsNeedRewrite(m.settings)) {
         // The app keeps the settings with the profile: take Claude's account, id and name out of it.
         await (
@@ -367,7 +437,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   private async replyState(id: string): Promise<void> {
     if (!isCurrentPi(id)) return;
     await this.readConfirmation();
-    await quotaCache().refresh();
+    await this.readAccounts();
     const v = this.view(id);
     await replyToPi(id, {
       type: 'quota',
@@ -409,8 +479,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   }
 
   protected async press(_c: DeckController, id: string): Promise<PressResult> {
-    await quotaCache().refresh();
-    const o = quotaCache().outcome;
+    const o = await this.readAccounts();
     const s = this.setting(id);
     // Codex and Grok keys, and a key whose switch is off, read only: as before 0.3.15.
     if (s.provider !== 'claude' || !s.switchOn)
@@ -446,6 +515,14 @@ export class QuotaKey extends InfoKey<QuotaView> {
     if (v.needsSignIn) {
       trace('switch: not (sign-in needed)');
       await say('✗ 要ログイン', 'Orca でサインイン');
+      return 'failed';
+    }
+    if (quotaCache().degraded) {
+      // 0.3.16: the latest read failed and no new list came since (the keys show the last good values,
+      // the press inside the interval reads nothing). Nothing is vouched for: no arming, no call. The
+      // key says it in two lines, as the other refusals do; the four stops above are judged on the last good list.
+      trace('switch: not (account list not re-read since the failure)');
+      await say('✗ 切り替えず', '一覧を読めず');
       return 'failed';
     }
     if (v.active) {

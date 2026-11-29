@@ -16,6 +16,8 @@ interface Key {
   setTitle(title: string): Promise<void>;
   showOk(): Promise<void>;
   showAlert(): Promise<void>;
+  /** A key action's (the SDK's `KeyAction`); tested before use, as the other writes are. */
+  setSettings?(settings: Record<string, unknown>): Promise<void>;
 }
 
 /**
@@ -187,6 +189,17 @@ export abstract class InfoKey<M = InfoModel> extends SingletonAction {
     const c = await this.create();
     await c.refresh([]);
     return c;
+  }
+
+  /**
+   * Writes a key's settings where the app keeps them with the profile (0.3.16); false when the key is
+   * not on the deck (nothing to write to). What is written is the caller's whole settings object.
+   */
+  protected async persistSettings(id: string, settings: Record<string, unknown>): Promise<boolean> {
+    const k = this.keys.get(id);
+    if (!k || !k.setSettings) return false;
+    await k.setSettings(settings);
+    return true;
   }
 
   protected async repaint(): Promise<void> {
