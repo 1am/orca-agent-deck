@@ -858,7 +858,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     ).toBe(true);
   });
 
-  it('neither (a) nor (b) — the policy not published, no confirmation: ✗「Orca設定を確認」, no switch', async () => {
+  it('neither (a) nor (b) — the policy not published, no confirmation: ✗「設定を確認 / Orca の設定」, no switch', async () => {
     expect(SWITCH_WHEN_POLICY_UNKNOWN).toBe(false);
     const { key, shown, call, exec } = await switchKey(); // settings.get carries no such key
     setImageOf(shown).mockClear();
@@ -888,7 +888,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     }
   });
 
-  it('settings.get fails: as not known — ✗「Orca設定を確認」without the confirmation, on with it', async () => {
+  it('settings.get fails: as not known — ✗「設定を確認 / Orca の設定」without the confirmation, on with it', async () => {
     for (const confirmed of [false, true]) {
       vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
       const { key, shown, call } = await switchKey({
@@ -910,7 +910,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     }
   });
 
-  it('the global settings cannot be read: the confirmation counts as off, ✗「Orca設定を確認」', async () => {
+  it('the global settings cannot be read: the confirmation counts as off, ✗「設定を確認 / Orca の設定」', async () => {
     const { key, shown, call } = await switchKey({ globals: { quotaSwitchConfirmed: true } });
     const store = key['confirmStore']!;
     store.get = async () => {
@@ -925,7 +925,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(lines.join('\n')).not.toContain('not connected');
   });
 
-  it('Orca publishes ask or restart: ✗「Orca設定を確認」, the account is not switched — the confirmation does not override what Orca says', async () => {
+  it('Orca publishes ask or restart: ✗「設定を確認 / Orca の設定」, the account is not switched — the confirmation does not override what Orca says', async () => {
     for (const p of ['ask', 'restart'] as const) {
       vi.resetModules(); // a fresh module: the shared quota cache of the case before is gone
       for (const confirmed of [false, true]) {
