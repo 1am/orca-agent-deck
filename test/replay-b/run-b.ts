@@ -524,12 +524,16 @@ process.exit(r.status ?? 1);`,
       );
     } else if (st.do === 'expect.pi') {
       const ctx = host.context(st.key);
+      // Every inspector also gets the Appearance group's values (type appearance), apart from its own replies, as
+      // pi.js keeps them apart: they count only in a step that expects one.
+      const appearance = st.messages.some((w) => w['type'] === 'appearance');
       // Consecutive identical messages count once: Elgato's inspector asks for its state at appear and again on load.
       const got = () =>
         host.piMessages
           .slice(marks.pi)
           .filter((m) => m.context === ctx)
           .map((m) => m.payload as Frame)
+          .filter((x) => appearance || x['type'] !== 'appearance')
           .filter((x, i, xs) => i === 0 || JSON.stringify(x) !== JSON.stringify(xs[i - 1]));
       await until(
         () => got().length >= st.messages.length,
