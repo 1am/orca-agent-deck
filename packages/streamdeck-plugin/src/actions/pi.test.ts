@@ -18,6 +18,9 @@ vi.mock('@elgato/streamdeck', () => ({
 
 const { PaneSlot } = await import('./pane-slot.ts');
 const { StatusKey } = await import('./status.ts');
+const { appearance, globalSettings } = await import('../appearance.ts');
+const writeGlobals = vi.fn();
+globalSettings.attach({ slots: { A: { paneKey: 'p1' } } }, writeGlobals);
 
 const ev = (id: string, payload: unknown) => ({ action: { id }, payload }) as never;
 
@@ -43,11 +46,36 @@ describe('Property Inspector routing (OpenDeck mounts a hidden PI per action)', 
     it('the current PI gets its own state, tagged with its context', async () => {
       const { slot } = make();
       await slot.onSendToPlugin(ev('A', { type: 'load' }));
-      expect(ui.sendToPropertyInspector).toHaveBeenCalledOnce();
-      expect(ui.sendToPropertyInspector).toHaveBeenCalledWith({
+      expect(ui.sendToPropertyInspector).toHaveBeenCalledTimes(2);
+      expect(ui.sendToPropertyInspector).toHaveBeenNthCalledWith(1, {
+        type: 'appearance',
+        ...appearance.current,
+        context: 'A',
+      });
+      expect(ui.sendToPropertyInspector).toHaveBeenLastCalledWith({
         type: 'state',
         panes: [],
         config: { id: 'A' },
+        context: 'A',
+      });
+    });
+
+    it('`appearance` is stored (merged into the global settings) and confirmed, without a pane list', async () => {
+      const { slot } = make();
+      await slot.onSendToPlugin(
+        ev('A', { type: 'appearance', keyTheme: 'graphite', highContrast: true }),
+      );
+      expect(appearance.current).toEqual({ keyTheme: 'graphite', highContrast: true });
+      expect(writeGlobals).toHaveBeenLastCalledWith({
+        slots: { A: { paneKey: 'p1' } },
+        keyTheme: 'graphite',
+        highContrast: true,
+      });
+      expect(ui.sendToPropertyInspector).toHaveBeenCalledOnce();
+      expect(ui.sendToPropertyInspector).toHaveBeenCalledWith({
+        type: 'appearance',
+        keyTheme: 'graphite',
+        highContrast: true,
         context: 'A',
       });
     });
@@ -74,8 +102,8 @@ describe('Property Inspector routing (OpenDeck mounts a hidden PI per action)', 
       const { slot } = make();
       await slot.onSendToPlugin(ev('A', { type: 'load' }));
       expect(ui.sendToPropertyInspector).not.toHaveBeenCalled();
-      expect(direct).toHaveBeenCalledOnce();
-      expect(direct).toHaveBeenCalledWith(
+      expect(direct).toHaveBeenCalledTimes(2);
+      expect(direct).toHaveBeenLastCalledWith(
         'A',
         expect.objectContaining({ type: 'state', context: 'A' }),
       );
@@ -93,6 +121,16 @@ describe('Property Inspector routing (OpenDeck mounts a hidden PI per action)', 
       const c = { refresh: vi.fn(async () => {}) };
       return { c, key: new StatusKey(async () => c as never) };
     };
+
+    it('`appearance` is stored and confirmed without running the checks', async () => {
+      const { c, key } = make();
+      await key.onSendToPlugin(ev('A', { type: 'appearance', keyTheme: 'jewel' }));
+      expect(appearance.current.keyTheme).toBe('jewel');
+      expect(c.refresh).not.toHaveBeenCalled();
+      expect(ui.sendToPropertyInspector).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'appearance', keyTheme: 'jewel', context: 'A' }),
+      );
+    });
 
     it('`load` from a hidden PI neither replies nor refreshes', async () => {
       const { c, key } = make();

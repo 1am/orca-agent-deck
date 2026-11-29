@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from './adapter.ts';
 import { DeckController } from './deck.ts';
+import type { AssignResult } from './deck-types.ts';
 import { MappingStore, MemoryStorage } from './mapping.ts';
 
 const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
   paneKey,
+  tabId: paneKey.split(':')[0] ?? '',
+  leafId: paneKey.split(':')[1] ?? '',
   hostId: 'local',
   handle: `h-${paneKey}`,
   worktreeId: 'w',
@@ -19,7 +22,6 @@ function fake(snap: Snapshot, running = true) {
   const a: OrcaAdapter = {
     health: async () => ({ orcaRunning: running, version: '1.4.0' }),
     snapshot: async () => snap,
-    listHosts: async () => [],
     focus: async (p) => {
       focused.push(p.handle);
       return { ok: p.handle !== 'bad' };
@@ -28,35 +30,42 @@ function fake(snap: Snapshot, running = true) {
   return { a, focused };
 }
 
-it('autofills free agent panes into empty slots and shows their state', async () => {
+/** Pins the free agent panes to the keys without one, in pane-key order: a deck set up by hand. */
+function pinAgents(d: DeckController, slots: string[]): void {
+  const taken = (d['store'] as MappingStore).mappedPaneKeys();
+  const free = (d['snapshot'] as Snapshot).panes
+    .filter((p) => p.agentType && !p.orphaned && !taken.has(p.paneKey))
+    .sort((a, b) => a.paneKey.localeCompare(b.paneKey));
+  for (const s of slots) {
+    if (d.slotConfig(s).paneKey) continue;
+    const p = free.shift();
+    if (!p) break;
+    d.configure(s, { paneKey: p.paneKey, hostId: p.hostId });
+  }
+}
+
+/** A refresh with the free agent panes pinned first (see `pinAgents`). */
+async function refreshPinned(d: DeckController, slots: string[], opts?: { force?: boolean }) {
+  await d.refresh(slots, opts);
+  pinAgents(d, slots);
+  return d.refresh(slots, { force: true });
+}
+
+it('a key shows the pane pinned to it and its state; free agent panes fill no key', async () => {
   const snap: Snapshot = {
     panes: [pane('b:1'), pane('a:1'), pane('c:1', { agentType: null })],
     statuses: [{ paneKey: 'a:1', state: 'waiting', toolName: 'Bash', stateStartedAt: 0 }],
     omittedHostIds: [],
   };
-  const { a } = fake(snap);
-  const d = new DeckController(a, new MappingStore());
-  const v = await d.refresh(['s1', 's2', 's3']);
-  expect(v.get('s1')).toMatchObject({ state: 'needs_input', label: 't-a:1' });
-  expect(v.get('s2')?.state).toBe('idle');
-  expect(v.get('s3')?.state).toBe('unmapped');
-});
-
-it('with autofill off, keys show pinned panes only and lose earlier auto-filled ones', async () => {
-  const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
-  const store = new MappingStore();
-  // An earlier version auto-filled s1.
-  await new DeckController(fake(snap).a, store).refresh(['s1']);
-  expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
-  const d = new DeckController(fake(snap).a, store, undefined, { autofill: false });
+  const d = new DeckController(fake(snap).a, new MappingStore());
   await d.refresh(['s1', 's2', 's3']);
-  expect(store.get('s1')?.pane).toBeUndefined();
-  d.configure('s2', { paneKey: 'b:1' });
+  d.configure('s2', { paneKey: 'a:1' });
   const v = await d.refresh(['s1', 's2', 's3']);
   expect(v.get('s1')?.state).toBe('unmapped');
-  expect(v.get('s2')?.label).toBe('t-b:1');
+  expect(v.get('s2')).toMatchObject({ state: 'needs_input', label: 't-a:1' });
   expect(v.get('s3')?.state).toBe('unmapped');
-  expect(d.slotConfig('s1')).toEqual({ mode: 'auto', paneKey: null, autofill: false });
+  expect(d.slotConfig('s1')).toEqual({ paneKey: null });
+  expect(d.slotConfig('s2')).toEqual({ paneKey: 'a:1' });
 });
 
 it('keeps a mapping when its host is down and shows unreachable', async () => {
@@ -67,7 +76,7 @@ it('keeps a mapping when its host is down and shows unreachable', async () => {
     omittedHostIds: [],
   };
   const d = new DeckController(fake(snap).a, store);
-  await d.refresh(['s1']);
+  await refreshPinned(d, ['s1']);
   snap.panes = [];
   snap.omittedHostIds = ['ssh:x'];
   expect((await d.refresh(['s1'])).get('s1')?.state).toBe('unreachable');
@@ -83,7 +92,7 @@ it('keeps a key on a host only one listing omitted, without counting it down', a
     downHostIds: [],
   };
   const d = new DeckController(fake(snap).a, store);
-  await d.refresh(['s1']);
+  await refreshPinned(d, ['s1']);
   snap.panes = [];
   snap.omittedHostIds = ['ssh:x'];
   snap.downHostIds = [];
@@ -152,7 +161,6 @@ it('counts a down host only when it showed something the last time it answered',
 it('counts a down host a key is mapped to, even when it was never seen up', async () => {
   const store = new MappingStore();
   store.set('s1', {
-    mode: 'pinned',
     pane: {
       paneKey: 'a:1',
       worktreeId: 'w',
@@ -194,7 +202,7 @@ it('press focuses the mapped pane and reports failures', async () => {
   };
   const { a, focused } = fake(snap);
   const d = new DeckController(a, new MappingStore());
-  await d.refresh(['s1', 's2', 's3']);
+  await refreshPinned(d, ['s1', 's2', 's3']);
   expect(await d.press('s1')).toBe('focused');
   expect(focused).toEqual(['h-a:1']);
   expect(await d.press('s2')).toBe('failed');
@@ -205,7 +213,7 @@ it('shows every slot empty while Orca is not running and keeps the mapping for t
   const store = new MappingStore();
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, store);
-  await d.refresh(['s1']);
+  await refreshPinned(d, ['s1']);
   const d2 = new DeckController(fake(snap, false).a, store);
   expect((await d2.refresh(['s1'])).get('s1')).toMatchObject({ state: 'unmapped', label: '' });
   expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
@@ -216,7 +224,7 @@ it('shows every slot empty while Orca is not running and keeps the mapping for t
 it('follows pane title changes of a mapped pane', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  expect((await d.refresh(['s1'])).get('s1')?.label).toBe('t-a:1');
+  expect((await refreshPinned(d, ['s1'])).get('s1')?.label).toBe('t-a:1');
   snap.panes = [pane('a:1', { title: 'renamed' })];
   expect((await d.refresh(['s1'])).get('s1')?.label).toBe('renamed');
 });
@@ -226,7 +234,7 @@ it('press raises the window only for mapped panes', async () => {
   const { a } = fake(snap);
   let raised = 0;
   const d = new DeckController(a, new MappingStore(), async () => void raised++);
-  await d.refresh(['s1', 's2']);
+  await refreshPinned(d, ['s1', 's2']);
   await d.press('s1');
   await d.press('s2');
   expect(raised).toBe(1);
@@ -251,7 +259,8 @@ it('overview counts urgent panes and press cycles through them, oldest first', a
     topState: 'needs_input',
     offDeck: 2,
   });
-  await d.refresh(['s1']); // auto-fill puts a:1 (first by pane key) on the key
+  d.configure('s1', { paneKey: 'a:1' });
+  await d.refresh(['s1']);
   expect(d.overview().offDeck).toBe(1);
   await d.pressAttention();
   await d.pressAttention();
@@ -267,20 +276,20 @@ it('overview is down and attention is empty when Orca is not running', async () 
   expect(await d.pressAttention()).toBe('unmapped');
 });
 
-it('configure pins a pane to one slot and can reset to auto', async () => {
+it('configure pins a pane to one slot, and configure with no pane empties it for good', async () => {
   const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
   await d.refresh(['s1', 's2']);
   expect(d.listPanes().map((p) => p.paneKey)).toEqual(['a:1', 'b:1']);
+  d.configure('s1', { paneKey: 'a:1' });
   d.configure('s2', { paneKey: 'a:1' });
-  expect(d.slotConfig('s1').paneKey).toBeNull();
-  expect(d.slotConfig('s2')).toEqual({ mode: 'pinned', paneKey: 'a:1', autofill: true });
+  expect(d.slotConfig('s1')).toEqual({ paneKey: null });
+  expect(d.slotConfig('s2')).toEqual({ paneKey: 'a:1' });
   expect((await d.refresh(['s1', 's2'])).get('s2')?.label).toBe('t-a:1');
-  // s1 is refilled with the remaining free pane; unmapping s2 frees it again.
-  expect(d.slotConfig('s1').paneKey).toBe('b:1');
   d.configure('s2', { paneKey: null });
   await d.refresh(['s1', 's2']);
-  expect(d.slotConfig('s2')).toMatchObject({ mode: 'auto', paneKey: 'a:1' });
+  expect(d.slotConfig('s1')).toEqual({ paneKey: null });
+  expect(d.slotConfig('s2')).toEqual({ paneKey: null });
 });
 
 it('picker names remote hosts and keeps listing them while a poll drops the host', async () => {
@@ -301,35 +310,6 @@ it('picker names remote hosts and keeps listing them while a poll drops the host
   await d.refresh(['s1']);
   expect(d.listPanes().map((p) => p.paneKey)).toEqual(['a:1', 'r:1']);
   expect(d.listPanes()[1]?.state).toBe('unreachable');
-});
-
-it('a released pane stays off auto-fill until it is pinned again', async () => {
-  const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
-  const { a } = fake(snap);
-  a.focusedPaneKey = async () => 'a:1';
-  const d = new DeckController(a, new MappingStore());
-  await d.refresh(['s1', 's2']);
-  expect(d.slotConfig('s1').paneKey).toBe('a:1');
-  d.unmapSlot('r', 's1');
-  // s2 is an empty auto key: it must not grab the pane that was just taken off s1.
-  await d.refresh(['s1', 's2']);
-  expect(d.slotConfig('s2').paneKey).toBeNull();
-  d.configure('s2', { paneKey: 'a:1' });
-  expect(d.slotConfig('s2').paneKey).toBe('a:1');
-});
-
-it('a released pane that goes away and comes back is auto-filled again', async () => {
-  const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
-  const d = new DeckController(fake(snap).a, new MappingStore());
-  await d.refresh(['s1', 's2']);
-  d.clear('s1');
-  await d.refresh(['s1', 's2']);
-  expect(d.slotConfig('s2').paneKey).toBeNull();
-  snap.panes = [];
-  await d.refresh(['s1', 's2']);
-  snap.panes = [pane('a:1')];
-  await d.refresh(['s1', 's2']);
-  expect(d.slotConfig('s2').paneKey).toBe('a:1');
 });
 
 it('overlapping refreshes do not hit Orca concurrently, and an info refresh rides on a running one', async () => {
@@ -359,7 +339,7 @@ it('pressing a key whose pane is missing for now still raises Orca', async () =>
   };
   let raised = 0;
   const d = new DeckController(fake(snap).a, new MappingStore(), async () => void raised++);
-  await d.refresh(['s1']);
+  await refreshPinned(d, ['s1']);
   snap.panes = [];
   snap.omittedHostIds = ['env:E1'];
   await d.refresh(['s1']);
@@ -379,7 +359,7 @@ it('keeps the pressed key highlighted while Orca cannot report focus (paired ser
   a.focusedPaneKey = async () => focused;
   a.health = async () => ({ orcaRunning: true, version: '1.4.0', fast: true });
   const d = new DeckController(a, new MappingStore());
-  await d.refresh(['s1', 's2']);
+  await refreshPinned(d, ['s1', 's2']);
   expect((await d.refresh(['s1', 's2'])).get('s1')?.focused).toBe(true);
   // Press the remote key: Orca now shows the paired server and reports no focus.
   await d.press('s2');
@@ -394,18 +374,18 @@ it('keeps the pressed key highlighted while Orca cannot report focus (paired ser
   expect([v.get('s1')?.focused, v.get('s2')?.focused]).toEqual([true, false]);
 });
 
-it('traces auto-fill and a freed slot through diag, without pane content', async () => {
+it('traces a freed slot through diag, without pane content', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const lines: string[] = [];
-  const d = new DeckController(
-    fake(snap).a,
-    new MappingStore(new MemoryStorage(), Date.now, undefined, 0),
-  );
+  let t = 0;
+  const d = new DeckController(fake(snap).a, new MappingStore(new MemoryStorage(), () => t, 1000));
   d.diag = (m) => lines.push(m);
   await d.refresh(['s1']);
-  expect(lines.some((l) => l.includes('auto-filled with a:1'))).toBe(true);
+  d.configure('s1', { paneKey: 'a:1' });
+  await d.refresh(['s1'], { force: true });
   snap.panes = [];
-  await d.refresh(['s1']);
+  t = 2000;
+  await d.refresh(['s1'], { force: true });
   expect(lines.some((l) => l.includes('freed: pane a:1 gone'))).toBe(true);
 });
 
@@ -452,21 +432,31 @@ describe('shell activity', () => {
   });
 });
 
-it('clear empties a slot for good, while configure(null) returns it to auto-fill', async () => {
+it('clear, configure with no pane and unmapSlot all empty a key, which keeps its position and stays empty', async () => {
   const { a } = fake({ panes: [pane('a:1')], statuses: [], omittedHostIds: [] });
-  const d = new DeckController(a, new MappingStore());
-  expect((await d.refresh(['s1'])).get('s1')?.state).not.toBe('unmapped');
-  d.clear('s1');
-  expect((await d.refresh(['s1'])).get('s1')?.state).toBe('unmapped');
-  expect((await d.refresh(['s1'])).get('s1')?.state).toBe('unmapped');
-  d.configure('s1', { paneKey: null });
-  expect((await d.refresh(['s1'])).get('s1')?.state).not.toBe('unmapped');
+  const store = new MappingStore();
+  const d = new DeckController(a, store);
+  const pos = { device: 'D', column: 0, row: 0 };
+  store.locate('s1', pos, new Set(['s1']));
+  await d.refresh(['s1']);
+  for (const empty of [
+    () => d.clear('s1'),
+    () => d.configure('s1', { paneKey: null }),
+    () => d.unmapSlot('s1'),
+  ]) {
+    d.configure('s1', { paneKey: 'a:1' });
+    expect((await d.refresh(['s1'], { force: true })).get('s1')?.state).not.toBe('unmapped');
+    empty();
+    expect(store.get('s1')).toEqual({ pos });
+    expect((await d.refresh(['s1'], { force: true })).get('s1')?.state).toBe('unmapped');
+    expect((await d.refresh(['s1'], { force: true })).get('s1')?.state).toBe('unmapped');
+  }
 });
 
 it('badge follows the live agent: exit becomes a shell, offline keeps the last known agent', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  expect((await d.refresh(['s1'])).get('s1')?.agent).toBe('claude');
+  expect((await refreshPinned(d, ['s1'])).get('s1')?.agent).toBe('claude');
   snap.panes = [pane('a:1', { agentType: null })];
   expect((await d.refresh(['s1'])).get('s1')?.agent).toBeNull();
   snap.panes = [];
@@ -477,7 +467,10 @@ it('badge follows the live agent: exit becomes a shell, offline keeps the last k
 it('a tmux pane without a detected agent shows as tmux, never as its last harness', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  expect((await d.refresh(['s1'])).get('s1')).toMatchObject({ agent: 'claude', line2: 'claude' });
+  expect((await refreshPinned(d, ['s1'])).get('s1')).toMatchObject({
+    agent: 'claude',
+    line2: 'claude',
+  });
   // The agent exits and the pane runs tmux: Orca drops the identity and titles it "tmux".
   snap.panes = [pane('a:1', { agentType: null, title: 'tmux' })];
   expect((await d.refresh(['s1'])).get('s1')).toMatchObject({ agent: 'tmux', line2: 'tmux' });
@@ -509,7 +502,6 @@ describe('acknowledgement', () => {
     const a: OrcaAdapter = {
       health: async () => ({ orcaRunning: true, version: '1.4.0', fast: opts.fast ?? true }),
       snapshot: async () => snap,
-      listHosts: async () => [],
       focus: async (p) => (focused.push(p.paneKey), { ok: true }),
       focusedPaneKey: async () => opts.focused?.() ?? null,
       markWorktreeRead: async (w) => void read.push(w),
@@ -522,7 +514,7 @@ describe('acknowledgement', () => {
     let at: string | null = 'b:1';
     const { a } = ackWorld({ focused: () => at });
     const d = new DeckController(a, new MappingStore());
-    const v = await d.refresh(slots);
+    const v = await refreshPinned(d, slots);
     expect([...v.values()].map((x) => !!x.focused)).toEqual([false, true, false]);
     at = null;
     expect([...(await d.refresh(slots)).values()].some((x) => x.focused)).toBe(false);
@@ -534,7 +526,7 @@ describe('acknowledgement', () => {
   it('shows "asks you" and done until acknowledged', async () => {
     const { a } = ackWorld();
     const d = new DeckController(a, new MappingStore());
-    const v = await d.refresh(slots);
+    const v = await refreshPinned(d, slots);
     expect(v.get('s1')?.state).toBe('completed');
     expect(v.get('s2')?.state).toBe('awaiting_reply');
     expect(v.get('s2')?.line2).toBe('asks you');
@@ -543,7 +535,7 @@ describe('acknowledgement', () => {
   it('pressing a key reads a done pane ("done 0m") but a question stays until answered', async () => {
     const { a } = ackWorld();
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     await d.press('s2');
     await d.press('s1');
     const v = await d.refresh(slots);
@@ -559,7 +551,7 @@ describe('acknowledgement', () => {
       { ...a, health: async () => ({ orcaRunning: running, version: '1.4.0', fast: true }) },
       new MappingStore(),
     );
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     await d.press('s1');
     running = false;
     expect((await d.refresh(slots)).get('s1')?.state).toBe('unmapped');
@@ -571,7 +563,7 @@ describe('acknowledgement', () => {
     let focus: string | null = null;
     const { a } = ackWorld({ focused: () => focus });
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     focus = 'a:1';
     expect((await d.refresh(slots)).get('s1')?.state).toBe('idle');
     focus = 'b:1';
@@ -583,7 +575,7 @@ describe('acknowledgement', () => {
     const d = new DeckController(a, new MappingStore());
     // Already focused at startup and while the agent works, then asks: stays highlighted.
     snap.statuses[1] = { paneKey: 'b:1', state: 'working', stateStartedAt: 10 };
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     snap.statuses[1] = {
       paneKey: 'b:1',
       state: 'done',
@@ -599,7 +591,7 @@ describe('acknowledgement', () => {
     let focus: string | null = 'a:1';
     const { a } = ackWorld({ focused: () => focus });
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     focus = 'c:1';
     await d.refresh(slots);
     focus = 'a:1';
@@ -613,14 +605,14 @@ describe('acknowledgement', () => {
       focused: () => (calls++, 'b:1'),
     });
     const d = new DeckController(a, new MappingStore());
-    expect((await d.refresh(slots)).get('s2')?.state).toBe('awaiting_reply');
+    expect((await refreshPinned(d, slots)).get('s2')?.state).toBe('awaiting_reply');
     expect(calls).toBe(0);
   });
 
   it('a new episode (agent works and asks again) is unacknowledged again', async () => {
     const { a, snap } = ackWorld();
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     await d.press('s2');
     snap.statuses[1] = { paneKey: 'b:1', state: 'working', stateStartedAt: 10 };
     await d.refresh(slots);
@@ -637,7 +629,7 @@ describe('acknowledgement', () => {
   it('clears the Orca unread dot only when the last unread pane of the worktree is acknowledged', async () => {
     const { a, read } = ackWorld();
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     await d.press('s1'); // a:1 acked, b:1 (same worktree) still asks
     expect(read).toEqual([]);
     await d.press('s2');
@@ -662,7 +654,7 @@ describe('acknowledgement', () => {
       throw new Error('boom');
     };
     const d = new DeckController(a, new MappingStore());
-    await d.refresh(slots);
+    await refreshPinned(d, slots);
     expect(await d.press('s1')).toBe('focused');
   });
 
@@ -682,33 +674,32 @@ describe('acknowledgement', () => {
   });
 });
 
-it('pairing: names the pane A sent, pins it on the pressed slot and un-releases it', async () => {
+it('assignPane: names the pane A sent, pins it on the key and moves it off the key it was on', async () => {
   const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  const results: unknown[] = [];
-  d.onPairingResult = (r) => results.push(r);
-  await d.refresh(['s1', 's2']);
-  const target = await d.pairingTarget('b:1');
-  expect(target?.paneKey).toBe('b:1');
-  d.pairing.start('r1', target, true);
-  expect(d.pairing.press('s1', 'tap')).toBe(true);
-  // Auto-fill had put b:1 on s2: it moves to s1.
-  expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's1', action: 'moved' }]);
+  await refreshPinned(d, ['s1', 's2']);
+  expect((await d.resolvePane('b:1'))?.paneKey).toBe('b:1');
+  // b:1 was pinned to s2: it moves to s1.
+  expect(await d.assignPane('s1', true, true, 'b:1')).toEqual({
+    ok: true,
+    slot: 's1',
+    action: 'moved',
+  });
   expect((await d.refresh(['s1', 's2'])).get('s1')).toMatchObject({ label: 't-b:1' });
 });
 
-it('pairing: a named pane that is not listed resolves to null', async () => {
+it('resolvePane: a named pane that is not listed resolves to null', async () => {
   const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
   await d.refresh(['s1']);
-  expect(await d.pairingTarget('nope:1')).toBeNull();
+  expect(await d.resolvePane('nope:1')).toBeNull();
 });
 
 it('a host alias replaces the host name on the key and in the picker, and clears with the alias', async () => {
   const remote = pane('r:1', { hostId: 'ssh:b1', hostName: 'build-server-01' });
   const snap: Snapshot = { panes: [remote], statuses: [], omittedHostIds: [] };
   const d = new DeckController(fake(snap).a, new MappingStore());
-  expect((await d.refresh(['s1'])).get('s1')?.host).toBe('build-server-01');
+  expect((await refreshPinned(d, ['s1'])).get('s1')?.host).toBe('build-server-01');
   d.hostAliases = { 'ssh:b1': 'build' };
   expect((await d.refresh(['s1'])).get('s1')?.host).toBe('build');
   expect(d.listPanes()[0]?.host).toBe('build');
@@ -727,7 +718,6 @@ describe('press after Orca rotated the terminal handles', () => {
         snapshots++,
         { panes: [pane('a:1', { handle: `g${gen}` })], statuses: [], omittedHostIds: [] }
       ),
-      listHosts: async () => [],
       focus: async (p) => {
         calls.push(p.handle);
         return p.handle === 'g2' ? { ok: true } : { ok: false, ...failure };
@@ -774,13 +764,12 @@ describe('press after Orca rotated the terminal handles', () => {
   });
 });
 
-describe('pairing target from the settings view', () => {
+describe('the pane a panel click means, from the settings view', () => {
   const setup = (focus: () => string | null) => {
     const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
     const a: OrcaAdapter = {
       health: async () => ({ orcaRunning: true, version: '1.4.0', live: true, fast: true }),
       snapshot: async () => snap,
-      listHosts: async () => [],
       focus: async () => ({ ok: true }),
       focusedPaneKey: async () => focus(),
     };
@@ -792,13 +781,13 @@ describe('pairing target from the settings view', () => {
     const d = setup(() => focus);
     await d.refresh([]);
     focus = null;
-    expect((await d.pairingTarget(null))?.paneKey).toBe('b:1');
+    expect((await d.resolvePane(null))?.paneKey).toBe('b:1');
   });
 
   it('is null when no pane was ever focused', async () => {
     const d = setup(() => null);
     await d.refresh([]);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 });
 
@@ -821,60 +810,57 @@ describe('clicks in the Orca panel', () => {
     const snap: Snapshot = { panes: [pane('a:1'), pane('b:1')], statuses: [], omittedHostIds: [] };
     const { a } = fake(snap);
     a.focusedPaneKey = async () => 'b:1';
-    // Auto-fill is off in the shipped plugin: keys hold pinned panes only.
-    const d = new DeckController(a, new MappingStore(), undefined, { autofill: false });
-    const results: unknown[] = [];
-    d.onPairingResult = (r) => results.push(r);
+    const d = new DeckController(a, new MappingStore());
+    const results: AssignResult[] = [];
     return { d, results };
   };
 
-  it('assign puts the focused pane on the key, as pairing followed by a tap does', async () => {
+  it('assign puts the focused pane on the key, and says it is mapped', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true);
-    expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's2', action: 'mapped' }]);
+    results.push(await d.assignPane('s2', false, true));
+    expect(results).toEqual([{ ok: true, slot: 's2', action: 'mapped' }]);
     expect((await d.refresh(['s1', 's2'])).get('s2')).toMatchObject({ label: 't-b:1' });
   });
 
   it('a key that shows a pane needs replace, and the pane stays untouched without it', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    await d.assignFocusedTo('r2', 's1', false, true);
-    expect(results[1]).toEqual({ requestId: 'r2', ok: false, reason: 'occupied' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(await d.assignPane('s1', false, true));
+    expect(results[1]).toEqual({ ok: false, reason: 'occupied' });
     d.configure('s1', { paneKey: 'a:1' });
-    await d.assignFocusedTo('r3', 's1', true, true);
-    expect(results[2]).toMatchObject({ requestId: 'r3', ok: true, slot: 's1' });
+    results.push(await d.assignPane('s1', true, true));
+    expect(results[2]).toMatchObject({ ok: true, slot: 's1' });
     expect((await d.refresh(['s1'])).get('s1')).toMatchObject({ label: 't-b:1' });
   });
 
   it('answers a key that does not exist, a deck that is offline and no focused pane', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', null, false, true);
-    await d.assignFocusedTo('r2', 's1', false, false);
-    d.unmapSlot('r3', null);
+    results.push(await d.assignPane(null, false, true));
+    results.push(await d.assignPane('s1', false, false));
+    results.push(d.unmapSlot(null));
     expect(results).toEqual([
-      { requestId: 'r1', ok: false, reason: 'noSuchKey' },
-      { requestId: 'r2', ok: false, reason: 'deckOffline' },
-      { requestId: 'r3', ok: false, reason: 'noSuchKey' },
+      { ok: false, reason: 'noSuchKey' },
+      { ok: false, reason: 'deckOffline' },
+      { ok: false, reason: 'noSuchKey' },
     ]);
     const snap: Snapshot = { panes: [pane('a:1')], statuses: [], omittedHostIds: [] };
     const { a } = fake(snap);
     a.focusedPaneKey = async () => null;
-    const none = new DeckController(a, new MappingStore(), undefined, { autofill: false });
-    const got: unknown[] = [];
-    none.onPairingResult = (r) => got.push(r);
-    await none.assignFocusedTo('r4', 's1', false, true);
-    expect(got).toEqual([{ requestId: 'r4', ok: false, reason: 'noFocusedPane' }]);
+    const none = new DeckController(a, new MappingStore());
+    const got: AssignResult[] = [];
+    got.push(await none.assignPane('s1', false, true));
+    expect(got).toEqual([{ ok: false, reason: 'noFocusedPane' }]);
   });
 
   it('a pane already on another key moves: the old key empties', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    await d.assignFocusedTo('r2', 's2', false, true);
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's2', action: 'moved' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(await d.assignPane('s2', false, true));
+    expect(results[1]).toEqual({ ok: true, slot: 's2', action: 'moved' });
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s2')).toMatchObject({ label: 't-b:1' });
     expect(v.get('s1')?.state).toBe('unmapped');
@@ -883,19 +869,19 @@ describe('clicks in the Orca panel', () => {
   it('assign puts the pane the panel chose on the key, not the focused one', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
-    expect(results).toEqual([{ requestId: 'r1', ok: true, slot: 's2', action: 'mapped' }]);
+    results.push(await d.assignPane('s2', false, true, 'a:1'));
+    expect(results).toEqual([{ ok: true, slot: 's2', action: 'mapped' }]);
     expect((await d.refresh(['s1', 's2'])).get('s2')).toMatchObject({ label: 't-a:1' });
   });
 
   it('a chosen pane that is on another key moves, and one that is gone is refused', async () => {
     const { d, results } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true, 'a:1');
-    await d.assignFocusedTo('r2', 's2', false, true, 'a:1');
-    await d.assignFocusedTo('r3', 's1', false, true, 'zz:9');
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's2', action: 'moved' });
-    expect(results[2]).toEqual({ requestId: 'r3', ok: false, reason: 'noSuchPane' });
+    results.push(await d.assignPane('s1', false, true, 'a:1'));
+    results.push(await d.assignPane('s2', false, true, 'a:1'));
+    results.push(await d.assignPane('s1', false, true, 'zz:9'));
+    expect(results[1]).toEqual({ ok: true, slot: 's2', action: 'moved' });
+    expect(results[2]).toEqual({ ok: false, reason: 'noSuchPane' });
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s1')?.state).toBe('unmapped');
     expect(v.get('s2')).toMatchObject({ label: 't-a:1' });
@@ -904,8 +890,8 @@ describe('clicks in the Orca panel', () => {
   it('lists the panes for the panel: the focused one first, with the key each is on', async () => {
     const { d } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
-    await d.pairingTarget(null); // reads the focus: b:1
+    await d.assignPane('s2', false, true, 'a:1');
+    await d.resolvePane(null); // reads the focus: b:1
     const keyOf = (slot: string) => (slot === 's2' ? 2 : null);
     const panes = d.panelPanes(keyOf);
     expect(panes.map((p) => [p.paneKey, p.focused, p.onKey])).toEqual([
@@ -917,7 +903,7 @@ describe('clicks in the Orca panel', () => {
   it('the key settings picker carries the key a pane is on when it can tell', async () => {
     const { d } = world();
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's2', false, true, 'a:1');
+    await d.assignPane('s2', false, true, 'a:1');
     const keyOf = (slot: string) => (slot === 's2' ? 2 : null);
     expect(d.listPanes(keyOf).map((p) => [p.paneKey, p.onKey])).toEqual([
       ['a:1', 2],
@@ -926,12 +912,12 @@ describe('clicks in the Orca panel', () => {
     expect(d.listPanes().every((p) => p.onKey === undefined)).toBe(true);
   });
 
-  it('unmap empties the key and keeps its pane off auto-fill', async () => {
+  it('unmap empties the key', async () => {
     const { d, results } = world();
     await d.refresh(['s1']);
-    await d.assignFocusedTo('r1', 's1', false, true);
-    d.unmapSlot('r2', 's1');
-    expect(results[1]).toEqual({ requestId: 'r2', ok: true, slot: 's1', action: 'unmapped' });
+    results.push(await d.assignPane('s1', false, true));
+    results.push(d.unmapSlot('s1'));
+    expect(results[1]).toEqual({ ok: true, slot: 's1', action: 'unmapped' });
     expect((await d.refresh(['s1'])).get('s1')?.state).toBe('unmapped');
   });
 });
@@ -944,7 +930,7 @@ describe('focus on a remote host', () => {
     a.health = async () => ({ orcaRunning: true, version: '1.4.0', fast: true });
     a.focusedPaneKey = async () => focus.current.key;
     Object.defineProperty(a, 'focusHostId', { get: () => focus.current.host });
-    return new DeckController(a, new MappingStore(), undefined, { autofill: false });
+    return new DeckController(a, new MappingStore());
   }
 
   it('the panel marks the focused pane of the focused host only', async () => {
@@ -965,7 +951,7 @@ describe('focus on a remote host', () => {
     expect(d.currentFocusKey()).toBeNull();
     expect(d.panelPanes(() => null).some((p) => p.focused)).toBe(false);
     // "Use the focused pane" has nothing to fall back on: it must not take the local pane.
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 
   it('with no worktree shown (settings open) the last focus is still the one meant', async () => {
@@ -974,7 +960,7 @@ describe('focus on a remote host', () => {
     await d.refresh([]);
     focus.current = { key: null, host: null };
     await d.refresh([], { force: true });
-    expect((await d.pairingTarget(null))?.paneKey).toBe('a:1');
+    expect((await d.resolvePane(null))?.paneKey).toBe('a:1');
   });
 
   it('with no worktree shown and paired-server panes around, the last local focus is dropped', async () => {
@@ -987,7 +973,7 @@ describe('focus on a remote host', () => {
     await d.refresh([], { force: true });
     expect(d.currentFocusKey()).toBeNull();
     expect(d.panelPanes(() => null).some((p) => p.focused)).toBe(false);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
   });
 
   it('on a paired server the pane last opened from the deck is offered, never taken by the deck itself', async () => {
@@ -1004,7 +990,7 @@ describe('focus on a remote host', () => {
     const panes = d.panelPanes(() => null);
     expect(panes[0]).toMatchObject({ paneKey: 'e:2', focused: false, lastPressed: true });
     expect(panes.filter((p) => p.lastPressed)).toHaveLength(1);
-    expect(await d.pairingTarget(null)).toBeNull();
+    expect(await d.resolvePane(null)).toBeNull();
     // Back on a local pane Orca reports: no guess.
     focus.current = { key: 'a:1', host: 'local' };
     Object.assign(d['adapter'], { focusNote: 'worktrees=1 active=1 layouts=1' });
@@ -1018,11 +1004,10 @@ describe('focus on a remote host', () => {
       [pane('t:1', { title: 'local' }), { ...remote('t:1'), title: 'remote' }],
       focus,
     );
-    const results: unknown[] = [];
-    d.onPairingResult = (r) => results.push(r);
+    const results: AssignResult[] = [];
     await d.refresh(['s1', 's2']);
-    await d.assignFocusedTo('r1', 's1', false, true, 't:1', 'ssh:box');
-    await d.assignFocusedTo('r2', 's2', false, true, 't:1', 'local');
+    results.push(await d.assignPane('s1', false, true, 't:1', 'ssh:box'));
+    results.push(await d.assignPane('s2', false, true, 't:1', 'local'));
     expect(results).toMatchObject([{ ok: true }, { ok: true }]);
     const v = await d.refresh(['s1', 's2']);
     expect(v.get('s1')).toMatchObject({ label: 'remote' });
@@ -1030,7 +1015,7 @@ describe('focus on a remote host', () => {
     expect(v.get('s2')).toMatchObject({ label: 'local' });
   });
 
-  it('the panel line puts the pane title first and the host apart', async () => {
+  it('the panel row carries the name parts and the host apart', async () => {
     const focus = { current: { key: null as string | null, host: null as string | null } };
     const d = world(
       [{ ...remote('t:1'), title: 'build', repo: 'r', branch: 'main', tabTitle: 'Tab 1' }],
@@ -1039,9 +1024,12 @@ describe('focus on a remote host', () => {
     await d.refresh([]);
     expect(d.panelPanes(() => null)[0]).toMatchObject({
       hostId: 'ssh:box',
-      label: 'r / main',
-      detail: 'build · Tab 1',
+      repo: 'r',
+      branch: 'main',
+      tab: 'Tab 1',
+      name: 'build',
       host: 'box',
+      remote: true,
     });
   });
 });
@@ -1070,7 +1058,7 @@ describe('an Orca reply that does not parse', () => {
     const d = new DeckController(a, new MappingStore());
     const logs: string[] = [];
     d.diag = (m) => logs.push(m);
-    expect((await d.refresh(['s1'])).get('s1')?.state).toBe('idle');
+    expect((await refreshPinned(d, ['s1'])).get('s1')?.state).toBe('idle');
     breakIt();
     const v = await d.refresh(['s1']);
     await d.refresh(['s1']);
@@ -1099,16 +1087,18 @@ describe('pane names', () => {
     pane(key, { title: '', tabTitle: 'Terminal', repo: 'repo', branch: 'main', ...over });
   async function names(panes: PaneInfo[], slots: string[] = []) {
     const { a } = fake({ panes, statuses: [], omittedHostIds: [] });
-    const d = new DeckController(a, new MappingStore(), undefined, { autofill: true });
-    const views = await d.refresh(slots);
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    // The keys show the panes in order (no agent here, so pinned by hand).
+    slots.forEach((s, i) => d.configure(s, { paneKey: panes[i]!.paneKey }));
+    const views = await d.refresh(slots, { force: true });
     return { list: d.listPanes(), panel: d.panelPanes(() => null), views };
   }
 
   it('two untitled panes of one tab get their position in the tab, everywhere', async () => {
     const { list, panel, views } = await names([split('t:1'), split('t:2')], ['s1', 's2']);
-    expect(list.map((p) => p.title)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
     expect(panel.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
-    expect(panel.map((p) => p.detail)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
     expect([...views.values()].map((v) => v.label)).toEqual(['main · pane 1', 'main · pane 2']);
     expect(panel[0]).toMatchObject({ repo: 'repo', branch: 'main', tab: 'Terminal' });
   });
@@ -1119,7 +1109,7 @@ describe('pane names', () => {
       split('t:2', { title: 'vim' }),
       split('t:3', { title: 'logs' }),
     ]);
-    expect(list.map((p) => p.title)).toEqual(['vim · pane 1', 'vim · pane 2', 'logs']);
+    expect(list.map((p) => p.name)).toEqual(['vim · pane 1', 'vim · pane 2', 'logs']);
   });
 
   it('a pane alone in its tab gets no suffix and an untitled one reads as its tab', async () => {
@@ -1127,13 +1117,13 @@ describe('pane names', () => {
       [split('t:1'), split('u:1', { tabTitle: 'Other' })],
       ['s1'],
     );
-    expect(list.map((p) => p.title)).toEqual(['Terminal', 'Other']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal', 'Other']);
     expect(views.get('s1')?.label).toBe('main');
   });
 
   it('the same tab id on another host is another tab', async () => {
     const { list } = await names([split('t:1'), split('t:2', { hostId: 'ssh:box' })]);
-    expect(list.map((p) => p.title)).toEqual(['Terminal', 'Terminal']);
+    expect(list.map((p) => p.name)).toEqual(['Terminal', 'Terminal']);
   });
 });
 
@@ -1152,11 +1142,10 @@ it('a refresh that hangs gives up at its deadline: keys keep their last view, th
   };
   const logged: string[] = [];
   const store = new MappingStore();
-  const d = new DeckController(a, store, undefined, { autofill: false });
+  const d = new DeckController(a, store);
   d.diag = (m) => logged.push(m);
   d.refreshDeadlineMs = 50;
   store.set('s1', {
-    mode: 'pinned',
     pane: {
       paneKey: 'a:1',
       worktreeId: 'w',
@@ -1166,9 +1155,9 @@ it('a refresh that hangs gives up at its deadline: keys keep their last view, th
       lastKnown: {},
     },
   });
-  expect((await d.refresh(['s1'])).get('s1')?.state).toBe('working');
+  expect((await refreshPinned(d, ['s1'])).get('s1')?.state).toBe('working');
   hang = true;
-  expect((await d.refresh(['s1'], { force: true })).get('s1')?.state).toBe('working');
+  expect((await refreshPinned(d, ['s1'], { force: true })).get('s1')?.state).toBe('working');
   expect(logged).toContain('refresh gave up after 50ms: keys keep their last view');
   // The next poll does not queue behind the hung one.
   hang = false;

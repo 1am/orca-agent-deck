@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { decodeKey } from '@orca-agent-deck/core';
 import { defaultMetaPath } from '@orca-agent-deck/adapter-runtime';
+import { PROTOCOL_VERSION } from '@orca-agent-deck/adapter-bridge';
 import {
   BridgeSimulator,
   FakeRuntime,
@@ -166,7 +167,6 @@ process.exit(r.status ?? 1);`,
     PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`,
     ORCA_BIN: orcaBin,
     FAKE_ORCA_STATE: stateFile,
-    ORCA_DECK_BRIDGE_PORTS: '0',
   };
   delete env['ORCA_DECK_HOST'];
 
@@ -290,7 +290,7 @@ process.exit(r.status ?? 1);`,
       () => '',
     );
     sim = new BridgeSimulator(discovery);
-    await sim.connect({ minor: 4 });
+    await sim.connect();
   };
 
   /** The layout keys appear; a pane-slot key is pinned to its pane once B can see the pane. */
@@ -314,11 +314,8 @@ process.exit(r.status ?? 1);`,
       const pinned = () =>
         JSON.stringify(host.globalSettings).includes(`"paneKey":"${pk}"`) &&
         Object.values(
-          (host.globalSettings['slots'] ?? {}) as Record<
-            string,
-            { mode?: string; pane?: { paneKey: string } }
-          >,
-        ).some((sl) => sl.mode === 'pinned' && sl.pane?.paneKey === pk);
+          (host.globalSettings['slots'] ?? {}) as Record<string, { pane?: { paneKey: string } }>,
+        ).some((sl) => sl.pane?.paneKey === pk);
       const end = Date.now() + TIMEOUT_MS;
       while (!pinned()) {
         failIfBroken();
@@ -488,7 +485,7 @@ process.exit(r.status ?? 1);`,
         if (st.from === 'a') {
           if (a) return;
           if (!sim) await connectSim();
-          sim!.send({ v: 1, ...st.frame });
+          sim!.send({ v: PROTOCOL_VERSION, ...st.frame });
         } else wantFrames.push(st.frame as Frame);
         return;
       default:
@@ -527,12 +524,16 @@ process.exit(r.status ?? 1);`,
       );
     } else if (st.do === 'expect.pi') {
       const ctx = host.context(st.key);
+      // Every inspector also gets the Appearance group's values (type appearance), apart from its own replies, as
+      // pi.js keeps them apart: they count only in a step that expects one.
+      const appearance = st.messages.some((w) => w['type'] === 'appearance');
       // Consecutive identical messages count once: Elgato's inspector asks for its state at appear and again on load.
       const got = () =>
         host.piMessages
           .slice(marks.pi)
           .filter((m) => m.context === ctx)
           .map((m) => m.payload as Frame)
+          .filter((x) => appearance || x['type'] !== 'appearance')
           .filter((x, i, xs) => i === 0 || JSON.stringify(x) !== JSON.stringify(xs[i - 1]));
       await until(
         () => got().length >= st.messages.length,

@@ -2,10 +2,10 @@
 // key marks it and shows its details under the grid (like the key settings in the Stream Deck app): what it shows,
 // Unmap, the focused pane and the panes Orca lists. The details stay open after a choice; Back closes them.
 // Opened from the status bar button or the shortcut it shows the key of the focused pane (details open), else the
-// bare grid. While the panel is in view with a key's details open, a tap on a deck key opens that key here.
+// bare grid. While the panel is in view, a tap on a deck key opens that key here, also before any key was chosen.
 // Orca draws this tree with its own controls (ui: "components", no build step). The deck is plugin B's: this
 // panel only asks plugin A (main.mjs) for its state (`deck.get`, and `deck.changed` pushes) and sends choices
-// (`deck.assign`, `deck.unmap`, `deck.panelSelect`).
+// (`deck.assign`, `deck.unmap`, `deck.panelSelect`, `deck.theme`).
 import {
   atom,
   Box,
@@ -17,6 +17,7 @@ import {
   plugin,
   read,
   Row,
+  Select,
   Separator,
   set,
   Stack,
@@ -27,11 +28,19 @@ import {
 const view = atom(null);
 /** The key whose details are open, or null. */
 const picking = atom(null);
-/** The last result of a click, in words (also the last pairing result). */
+/** The last result of a click on a key, in words. */
 const note = atom('');
 const busy = atom(false);
 /** What the pane list is narrowed to. */
 const query = atom('');
+/** The theme just picked in the Theme select, shown until B's deck carries it (or a moment passes). */
+const themePicked = atom(null);
+const THEME_PICK_MS = 3000;
+const THEMES = [
+  { value: 'classic', label: 'Classic' },
+  { value: 'graphite', label: 'Graphite' },
+  { value: 'jewel', label: 'Jewel' },
+];
 const REASONS = {
   noFocusedPane:
     'No pane is focused in Orca (it reports none on a paired server): click a terminal, or pick a pane below.',
@@ -136,11 +145,10 @@ let visible = null;
 /** What the worker was last told about deck taps, so a redraw sends only a change. */
 let selectSent = null;
 
-/** Whether deck taps should open keys here: in view, deck connected, and a key's details open. */
+/** Whether deck taps should open keys here: the panel is live (deck connected) and in view, a key chosen or not. */
 function wantSelecting() {
   const v = read(view);
-  const live = v && v.status === 'ok' && v.deck.connected;
-  return !!live && (visible ? read(visible) : true) && read(picking) !== null;
+  return !!(v && v.status === 'ok' && v.deck.connected) && inView();
 }
 
 /** The panel is drawn on screen (not hidden, not behind another sidebar tab); true where Orca gives no signal. */
@@ -170,7 +178,7 @@ const SELECT_HEARTBEAT_MS = 1000;
 const VISIBLE_POLL_MS = 500;
 
 /**
- * Deck taps open keys here only while the panel is in view with a key's details open. Called while drawing, which
+ * Deck taps open keys here only while the panel is in view (see `wantSelecting`). Called while drawing, which
  * re-runs on each change of what it reads, and by a timer that re-reads `visible` (Orca offers no way to be told
  * of a hide); the request leaves after the draw. `renew` repeats an on so B keeps it.
  */
@@ -215,11 +223,44 @@ export function setup(ctx) {
     }),
     plugin.on('deck.changed', (payload) => {
       set(view, payload);
+      // B's deck now says what was picked: it speaks for the select again.
+      if (payload?.deck?.appearance?.keyTheme === read(themePicked)?.value) set(themePicked, null);
       if (payload?.status !== 'ok') set(picking, null);
     }),
     plugin.on('panel.opened', () => void showFocusedKey()),
   );
   void showFocusedKey();
+}
+
+/**
+ * How the Stream Deck keys look, for every key on every device (high contrast is in the key settings). Drawn only
+ * once B reports the stored theme: never a default over it, and nothing for a Stream Deck plugin without it.
+ */
+function Theme({ appearance }) {
+  const picked = read(themePicked);
+  const value =
+    picked && Date.now() - picked.at < THEME_PICK_MS ? picked.value : appearance.keyTheme;
+  return (
+    <Select
+      label="Theme"
+      value={value}
+      options={THEMES}
+      onChange={(keyTheme) => {
+        set(themePicked, { value: keyTheme, at: Date.now() });
+        void plugin
+          .request('deck.theme', { keyTheme })
+          .then((r) => {
+            if (r?.ok) return;
+            set(themePicked, null);
+            set(note, REASONS[r?.reason] ?? `Not done (${r?.reason}).`);
+          })
+          .catch((e) => {
+            set(themePicked, null);
+            set(note, failed(e));
+          });
+      }}
+    />
+  );
 }
 
 function Status({ v }) {
@@ -302,18 +343,15 @@ function Grid({ deck }) {
   );
 }
 
-/** The group a pane sits under, as the key settings list writes it: host > repo > branch (an older plugin: its label). */
+/** The group a pane sits under, as the key settings list writes it: host > repo > branch. */
 function groupOf(p) {
   const host = p.remote ? `Remote: ${p.host ?? 'unknown host'}` : 'This machine';
-  const where = p.name === undefined ? [p.label] : [p.repo, p.branch];
-  return [host, ...where].filter(Boolean).join(' > ');
+  return [host, p.repo, p.branch].filter(Boolean).join(' > ');
 }
 
 /** What the row says under its name: the agent and the marks; the host is in the group header, the key in the badge. */
 function paneLine(p) {
   const bits = [];
-  // An older plugin has no name: its detail (title and tab) is the best the row can say.
-  if (p.name === undefined && p.detail) bits.push(p.detail);
   if (p.agent) bits.push(p.agent);
   if (p.focused) bits.push('Focused');
   if (p.lastPressed) bits.push('Last opened from the deck');
@@ -323,8 +361,6 @@ function paneLine(p) {
 /** Every word of `q` appears in the pane's row as drawn: group, name, tab, agent, marks, key, host name and address (any case). */
 function matches(p, q) {
   const text = [
-    p.label,
-    p.detail,
     groupOf(p),
     p.tab,
     p.name,
@@ -369,9 +405,9 @@ function PaneRow({ p, k, working }) {
         )}
       </Box>
       <Box grow width={0} minWidth={0}>
-        <List label={`Choose ${p.name || p.label}`}>
+        <List label={`Choose ${p.name}`}>
           <ListItem
-            title={p.name || p.label}
+            title={p.name}
             description={paneLine(p)}
             current={here}
             disabled={working}
@@ -523,6 +559,7 @@ export default function Panel() {
         </Button>
       </Box>
       {live ? <Grid deck={v.deck} /> : null}
+      {v?.status === 'ok' && v.deck.appearance ? <Theme appearance={v.deck.appearance} /> : null}
       {last ? <Text size="xs">{last}</Text> : null}
       {live && k ? <Separator /> : null}
       {live && k ? <Details deck={v.deck} k={k} /> : null}

@@ -55,7 +55,7 @@ function inspector(
       }),
     });
   const raw = (data: string) => sockets[0]!.onmessage!({ data });
-  return { got, reply, raw, hint, logged };
+  return { got, reply, raw, hint, logged, win };
 }
 
 describe('Property Inspector script', () => {
@@ -87,6 +87,24 @@ describe('Property Inspector script', () => {
     expect(logged[0]).toContain('event didReceiveSettings');
     expect(logged[1]).toContain('type checks, want state');
     expect(logged[2]).toContain('context ctx-2, mine pi-uuid | ctx-1');
+  });
+
+  it('hands an appearance reply to the Appearance group, not to the inspector, and drops one for another action', () => {
+    const { got, raw, win } = inspector('ctx-1', undefined);
+    const look = vi.fn();
+    win.onPiAppearance = look;
+    const appearance = (context: string) =>
+      raw(
+        JSON.stringify({
+          event: 'sendToPropertyInspector',
+          payload: { type: 'appearance', context, keyTheme: 'jewel', highContrast: true },
+        }),
+      );
+    appearance('ctx-1');
+    appearance('ctx-2');
+    expect(look).toHaveBeenCalledOnce();
+    expect(look).toHaveBeenCalledWith(expect.objectContaining({ keyTheme: 'jewel' }));
+    expect(got).not.toHaveBeenCalled();
   });
 
   it('shows a reply that fails to render in the hint line instead of dropping it silently', () => {

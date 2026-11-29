@@ -25,6 +25,15 @@ About 5 minutes. You need Orca, the Elgato Stream Deck app (or OpenDeck on Linux
 
 A plugin cannot change the page of a Stream Deck profile, so Agent Deck for Orca has no page keys of its own. Use the Elgato app's built-in Page or Folder navigation keys to add pages. The Attention key counts every pane that needs you, on any page, and adds `+N` for those that are on no key at all, so an urgent pane on another page is never hidden. Press the Attention key to focus the most urgent pane.
 
+### Key look
+
+Pick how every Agent Deck key looks, on every device, at once: in the Agent Deck panel in Orca (the Theme select under the keys), or in the Elgato app (or OpenDeck) by selecting a Pane or Status key and opening its settings, where the Appearance group has the theme and High contrast. Both show the same choice.
+
+- **Key theme.** Jewel (the default) keeps calm keys dark with a deep tint per state and floods only the keys that need you (needs input, asks you, error) with their colour; each key has its number, the agent's mark, the state icon with a word, and a coloured bar at the bottom. Graphite is the same without the tints. Classic is the look Agent Deck had before 0.4.0: the whole key in its state colour.
+- **High contrast** (key settings only). Works with every theme: white text, brighter state colours, a thicker bar, and text that keeps at least a 4.5:1 contrast with its background.
+
+On Graphite and Jewel the Status key shows ORCA on top and a shorter caption (for example "not running" or "1.4.256 too old"); the captions in [troubleshooting](troubleshooting.md) are the Classic ones. The choice is stored in the plugin's settings and stays across restarts.
+
 Versions and platforms that have been tested: [compatibility](compatibility.md).
 
 ## You need
@@ -57,6 +66,10 @@ A changed file fails both checks. The Orca plugin installed from the catalog nee
 
 Unzip `orca-agent-deck-orca-plugin-<version>.zip` into a folder you keep, since Orca loads it from there. Then in Orca go to Settings, Plugins, install from local path, and pick that folder.
 
+## How the two plugins find each other
+
+The Stream Deck plugin listens on a socket that only your user account can open: `~/.orca-deck/bridge.sock` on macOS and Linux, the named pipe `\\.\pipe\orca-deck-<your user name>` on Windows. It writes where it listens, with a fresh token, to `~/.orca-deck/bridge.json` (`%APPDATA%\orca-deck\bridge.json` on Windows). The Orca plugin reads that file and connects. No network port is opened, so there is no firewall prompt and nothing to configure. Both plugins must be 0.4.0 or newer: older ones used a network port and cannot talk to these.
+
 ## Permissions
 
 Agent Deck for Orca needs no macOS permission of its own. It reads Orca through the local runtime socket, finds the `orca` command at fixed paths (no login shell), and raises the Orca window with `open -b` (macOS), which needs nothing. You should see no Files and Folders, Automation, Accessibility or Local Network dialog from it. If you do, please report it with the dialog text.
@@ -73,4 +86,4 @@ If your agents run inside tmux, read `docs/working-with-tmux.md` first. The refe
 
 ## Uninstall
 
-Elgato app: Preferences, Plugins, remove Agent Deck for Orca. Orca: Settings, Plugins, remove Agent Deck for Orca. Remove the Stream Deck plugin first: while it runs it recreates `mappings.json`. "Agent Deck: Uninstall" in Orca's command palette (run it twice within 10 seconds) deletes the data folder `~/.orca-deck/` (`%APPDATA%\orca-deck` on Windows): the bridge file, key mappings, recordings and the plugin log. Or delete that folder by hand.
+Elgato app: Preferences, Plugins, remove Agent Deck for Orca. Orca: Settings, Plugins, remove Agent Deck for Orca. Remove the Stream Deck plugin first: while it runs it recreates `mappings.json`. "Agent Deck: Uninstall" in Orca's command palette (run it twice within 10 seconds) deletes the data folder `~/.orca-deck/` (`%APPDATA%\orca-deck` on Windows): the bridge file and socket, key mappings, recordings and the plugin log. Or delete that folder by hand.

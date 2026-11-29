@@ -10,7 +10,6 @@ beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'mappings-'))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const slot = (paneKey: string, column = 0): SlotSettings => ({
-  mode: 'pinned',
   pos: { device: 'D1', column, row: 0 },
   pane: { paneKey, worktreeId: 'w', tabId: 't', leafId: 'l', lastKnown: {} },
 });

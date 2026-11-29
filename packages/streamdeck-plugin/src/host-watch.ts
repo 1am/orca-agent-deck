@@ -21,7 +21,7 @@ const isAlive = (pid: number): boolean => {
 /**
  * Calls `onGone` once when the Stream Deck host that started this plugin is gone. The SDK does not report a
  * closed host socket, and a plugin whose host quit is reparented (ppid changes, 1 on macOS/Linux) and would
- * keep its bridge port and discovery file for good. Returns the stop function.
+ * keep the bridge socket and discovery file for good. Returns the stop function.
  */
 export function watchHost(o: HostWatchOptions): () => void {
   const getPpid = o.getPpid ?? (() => process.ppid);

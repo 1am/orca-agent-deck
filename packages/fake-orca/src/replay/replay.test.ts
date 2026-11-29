@@ -36,7 +36,7 @@ describe('loader', () => {
   });
   it('counts a bridge.frame from a as an expectation, but not one from b', () => {
     const a = '{"at":0,"do":"bridge.frame","from":"a","frame":{"type":"hello"}}';
-    const b = '{"at":0,"do":"bridge.frame","from":"b","frame":{"type":"requestSnapshot"}}';
+    const b = '{"at":0,"do":"bridge.frame","from":"b","frame":{"type":"keyPicked","key":1}}';
     expect(parse(header, a).steps).toHaveLength(1);
     expect(() => parse(header, b)).toThrow(/at least one expect/);
     expect(() => parse(header, '{"at":0,"do":"bridge.frame","frame":{}}')).toThrow(/x.ndjson:2/);

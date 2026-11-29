@@ -1,4 +1,5 @@
 import streamDeck from '@elgato/streamdeck';
+import { appearance } from '../appearance.ts';
 import { sendToInspectorOf } from './pi-send.ts';
 
 /**
@@ -23,4 +24,11 @@ export async function replyToPi(id: string, payload: object): Promise<void> {
   // The SDK sends to the announced inspector only; with none announced, name the asking one.
   if (streamDeck.ui.action === undefined) await sendToInspectorOf(id, message);
   else await streamDeck.ui.sendToPropertyInspector(message as never);
+}
+
+/** The Appearance group of an inspector: the key theme and high contrast as they are now. */
+export async function replyAppearance(id: string): Promise<void> {
+  // Never the defaults before the stored choice is read: the inspector would send them back with its next change.
+  await appearance.ready();
+  await replyToPi(id, { type: 'appearance', ...appearance.current });
 }

@@ -18,6 +18,7 @@ import {
   worktreePs,
   type SimState,
 } from '../../packages/fake-orca/src/index.ts';
+import { pinAgents, refreshPinned } from './pin-agents.ts';
 
 const execFor =
   (get: () => SimState, down: () => boolean = () => false): Exec =>
@@ -75,7 +76,7 @@ afterEach(() => vi.useRealTimers());
 describe('recovery without manual steps (NFR-3, FR-S3, FR-S4)', () => {
   it('Stream Deck app restart: a new controller shows the same panes on the same keys', async () => {
     const w = world();
-    const before = await w.deck().refresh(['s1', 's2']);
+    const before = await refreshPinned(w.deck(), ['s1', 's2']);
     const after = await w.deck().refresh(['s1', 's2']);
     expect([...after].map(([k, v]) => [k, v.label])).toEqual(
       [...before].map(([k, v]) => [k, v.label]),
@@ -101,6 +102,7 @@ describe('recovery without manual steps (NFR-3, FR-S3, FR-S4)', () => {
     const w = world();
     const d = w.deck();
     await poll(d, ['s1']);
+    pinAgents(d, ['s1']);
     restart(w.s);
     const v = await poll(d, ['s1']);
     expect(v.get('s1')?.state).not.toBe('unmapped');
@@ -111,6 +113,7 @@ describe('recovery without manual steps (NFR-3, FR-S3, FR-S4)', () => {
     const w = world();
     const d = w.deck();
     await poll(d, ['s1', 's2']);
+    pinAgents(d, ['s1', 's2']);
     // The Mac sleeps 8 h: no refreshes, Orca (also asleep) is unreachable at first.
     w.setDown(true);
     advance(w.s, 8 * 3600_000);

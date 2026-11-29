@@ -83,7 +83,7 @@ describe('recordScenario', () => {
 });
 
 // Plugin A records at write time with its own copy of the drop list (it ships as plain JS): the two must agree.
-const plugin = '../../../../orca-plugin/main.mjs';
+const plugin = '../../../../orca-plugin/src/main.mjs';
 interface A {
   RECORD_DROP_KEYS: string[];
   RECORD_EVENT_FIELDS: Record<string, unknown>;

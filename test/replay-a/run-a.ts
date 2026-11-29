@@ -2,12 +2,14 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { replayBudget } from '../replay-budget.ts';
-import { join } from 'node:path';
+import { testSocketPath } from '../../packages/adapter-bridge/src/test-socket.ts';
+import { dirname, join } from 'node:path';
 import {
   BridgeServer,
   removeDiscovery,
   writeDiscovery,
   type Discovery,
+  type MessageFromB,
 } from '@orca-agent-deck/adapter-bridge';
 import type { Scenario, Step } from '@orca-agent-deck/fake-orca';
 
@@ -68,9 +70,6 @@ const lines = (frames: Frame[]) =>
 class FakeB {
   frames: Frame[] = [];
   deck = false;
-  lastRequestId = '';
-  /** Answers every pairRequest with this frame, as a B that has no pane to map would. */
-  autoReply: Frame | null = null;
   private server: BridgeServer | null = null;
   private disc: Discovery | null = null;
   path: string;
@@ -85,7 +84,8 @@ class FakeB {
   async up(): Promise<void> {
     const server = new BridgeServer({
       discoveryPath: this.path,
-      ports: [0],
+      // Next to the discovery file, where A expects B's socket (a pipe of ours on Windows).
+      socketPath: testSocketPath(dirname(this.path)),
       deck: () => ({
         connected: this.deck,
         devices: this.deck ? [{ model: 'MK.2', keys: 15 }] : [],
@@ -93,11 +93,7 @@ class FakeB {
     });
     server.on('hello', (info) => this.frames.push({ type: 'hello', ...info }));
     server.on('message', (m) => {
-      // A from before minor 4 still asks for the deck's own map mode; B no longer reads it.
-      const old = m as { type: string; requestId?: string };
-      if (old.type === 'pairRequest') this.lastRequestId = old.requestId ?? '';
       this.frames.push({ ...m });
-      if (old.type === 'pairRequest' && this.autoReply) this.send(this.autoReply);
       // This B has no runtime to open the panel with: A falls back to the deck-only mapping at once.
       if (m.type === 'openPanel')
         this.send({
@@ -118,16 +114,26 @@ class FakeB {
     if (stale && this.disc) await writeDiscovery(this.path, this.disc);
   }
 
-  /** A restarted worker has another HOME (see `activate`), so B publishes where it will look. */
+  /**
+   * A restarted worker has another HOME (see `activate`), so B publishes where it will look. A only trusts a socket
+   * next to the discovery file, so a running B restarts there, its socket with it.
+   */
   async move(path: string): Promise<void> {
-    if (this.disc) await writeDiscovery(path, this.disc);
-    await removeDiscovery(this.path);
+    if (!this.server) {
+      if (this.disc) await writeDiscovery(path, this.disc);
+      await removeDiscovery(this.path);
+      this.path = path;
+      return;
+    }
+    await this.down(false);
     this.path = path;
+    await this.up();
   }
 
   send(frame: Frame): void {
-    const text = JSON.stringify(frame).replace('"$requestId"', JSON.stringify(this.lastRequestId));
-    if (!this.server?.send(JSON.parse(text))) throw new Error(`B could not send ${text}`);
+    // A scenario's frame is B's message as written there (and may be one B would not send, to test A).
+    if (!this.server?.send(frame as unknown as MessageFromB))
+      throw new Error(`B could not send ${JSON.stringify(frame)}`);
   }
 }
 
@@ -222,9 +228,6 @@ export async function runA(sc: Scenario, env: Env): Promise<void> {
       case 'deck.restart':
         await b.down(step.up === false);
         if (step.up !== false) await b.up();
-        return;
-      case 'bridge.reply':
-        b.autoReply = step.frame;
         return;
       case 'bridge.frame':
         if (step.from === 'b') {

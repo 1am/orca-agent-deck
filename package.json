@@ -1,6 +1,6 @@
 {
   "name": "orca-agent-deck",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -25,6 +25,9 @@
     "release:notes": "node --experimental-strip-types scripts/release.ts notes",
     "release:checksums": "node --experimental-strip-types scripts/release.ts checksums",
     "release:validate": "node --experimental-strip-types scripts/release.ts validate",
+    "orca:build": "node scripts/build-orca-plugin.mjs",
+    "orca:check": "node scripts/build-orca-plugin.mjs --check",
+    "orca:watch": "node scripts/build-orca-plugin.mjs --watch",
     "sd:build": "pnpm -C packages/streamdeck-plugin build",
     "sd:validate": "streamdeck validate packages/streamdeck-plugin/pl.1am.orca-agent-deck.sdPlugin",
     "sd:dev": "pnpm sd:build && streamdeck link packages/streamdeck-plugin/pl.1am.orca-agent-deck.sdPlugin && pnpm -C packages/streamdeck-plugin watch",
@@ -33,7 +36,6 @@
     "catalog": "node scripts/catalog.mjs"
   },
   "dependencies": {
-    "ws": "8.22.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -58,6 +60,7 @@
     "rollup": "^4.66.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "ws": "8.22.0"
   }
 }

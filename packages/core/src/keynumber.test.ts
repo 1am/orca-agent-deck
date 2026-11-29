@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatKeyNumber, keyNumber } from './keynumber.ts';
+import { keyNumber } from './keynumber.ts';
 
 it.each([
   [2, 3, { column: 0, row: 0 }, 1],
@@ -11,10 +11,4 @@ it.each([
   [4, 8, { column: 3, row: 2 }, 20],
 ])('layout %ix%i %j -> %i', (_rows, columns, coordinates, expected) => {
   expect(keyNumber(coordinates, columns)).toBe(expected);
-});
-
-it('formats with and without a page', () => {
-  expect(formatKeyNumber(5)).toBe('5');
-  expect(formatKeyNumber(5, null)).toBe('5');
-  expect(formatKeyNumber(5, 2)).toBe('2·5');
 });

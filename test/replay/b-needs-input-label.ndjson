@@ -3,5 +3,5 @@
 {"at":0,"do":"expect.key","key":1,"state":"completed"}
 {"at":100,"do":"orca.agent","pane":"a","state":"waiting","toolName":"Bash"}
 {"at":100,"do":"expect.key","key":1,"state":"needs_input","line2":"needs you"}
-{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","workspaceId":"w1","state":"waiting","outcome":null,"stateStartedAt":1800000000200,"receivedAt":1800000000200}}
+{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"waiting","outcome":null,"stateStartedAt":1800000000200}}
 {"at":200,"do":"expect.key","key":1,"state":"needs_input","line2":"needs you"}

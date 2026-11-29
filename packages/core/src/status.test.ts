@@ -8,7 +8,6 @@ import {
 } from './status.ts';
 
 const base: PaneObservation = {
-  mapped: true,
   orcaRunning: true,
   found: true,
   connected: true,
@@ -22,7 +21,6 @@ const withAgent = (state: AgentRawState, outcome?: string): PaneObservation => (
 });
 
 const rows: [string, PaneObservation, DeckState][] = [
-  ['no pane mapped', { ...base, mapped: false }, 'unmapped'],
   ['orca not running', { ...base, orcaRunning: false }, 'offline'],
   ['pane not found', { ...base, found: false }, 'offline'],
   ['terminal disconnected', { ...base, connected: false }, 'offline'],
@@ -54,15 +52,10 @@ describe('deriveDeckState', () => {
     const r = deriveDeckState({ ...withAgent('working'), hostDown: true }, 'working');
     expect(r).toEqual({ state: 'unreachable', stale: true, lastKnown: 'working' });
   });
-
-  it('unmapped wins over host down', () => {
-    expect(deriveDeckState({ ...base, mapped: false, hostDown: true }).state).toBe('unmapped');
-  });
 });
 
 describe('awaiting_reply', () => {
   const obs = (agent: PaneObservation['agent']): PaneObservation => ({
-    mapped: true,
     orcaRunning: true,
     found: true,
     connected: true,

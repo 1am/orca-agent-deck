@@ -2,7 +2,6 @@ import type {
   AdapterHealth,
   AgentRawState,
   FocusResult,
-  HostInfo,
   OrcaAdapter,
   PaneRef,
   PaneStatusEvent,
@@ -143,9 +142,6 @@ export class BridgedAdapter implements OrcaAdapter {
     return { ...snap, panes, statuses: [...merged.values()] };
   }
 
-  listHosts(): Promise<HostInfo[]> {
-    return this.base.listHosts();
-  }
   focus(pane: Parameters<OrcaAdapter['focus']>[0]): Promise<FocusResult> {
     return this.base.focus(pane);
   }

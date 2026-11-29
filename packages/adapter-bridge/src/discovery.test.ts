@@ -1,25 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 type PathEnv = { platform: string; env: Record<string, string>; homedir: string };
-import { deckDataDir, portsFromEnv } from './discovery.ts';
+import { deckDataDir } from './paths.ts';
 
-describe('portsFromEnv', () => {
-  it('is empty when the variable is unset or empty', () => {
-    expect(portsFromEnv(undefined)).toEqual({});
-    expect(portsFromEnv('')).toEqual({});
-  });
-  it('reads a list of ports, 0 meaning any free port', () => {
-    expect(portsFromEnv('0')).toEqual({ ports: [0] });
-    expect(portsFromEnv('47810, 47811')).toEqual({ ports: [47810, 47811] });
-  });
-  it.each(['abc', '47800,', ',47800', '47800,,47801', 'NaN', '-1', '65536', '1.5', '47800;47801'])(
-    'ignores the whole value %j and reports it',
-    (value) => {
-      expect(portsFromEnv(value)).toEqual({ bad: value });
-    },
-  );
-});
-
-const plugin = '../../../orca-plugin/main.mjs'; // plain JS, no types
+const plugin = '../../../orca-plugin/src/main.mjs'; // plain JS, no types
 
 describe('plugin A and plugin B agree on the discovery file', () => {
   // B writes bridge.json where deckDataDir() says and A reads it where main.mjs's deckDataDir says: on Windows both
@@ -69,7 +52,7 @@ describe('plugin A and plugin B agree on the discovery file', () => {
 
 describe('plugin A data dir', () => {
   it('is the per-user folder of each OS, like adapter-bridge', async () => {
-    const plugin = '../../../orca-plugin/main.mjs'; // plain JS, no types
+    const plugin = '../../../orca-plugin/src/main.mjs'; // plain JS, no types
     const a = (await import(/* @vite-ignore */ plugin)) as {
       deckDataDir: (e: {
         platform: string;
@@ -98,7 +81,7 @@ describe('plugin A data dir', () => {
 
 describe('plugin A uninstall', () => {
   it('removes exactly the data dir and refuses anything else', async () => {
-    const plugin = '../../../orca-plugin/main.mjs';
+    const plugin = '../../../orca-plugin/src/main.mjs';
     const a = (await import(/* @vite-ignore */ plugin)) as {
       removeDeckData: (
         target: string,

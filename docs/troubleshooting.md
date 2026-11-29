@@ -4,6 +4,8 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 
 ## Status key
 
+The headings below are the Classic captions. On the Graphite and Jewel themes the key says ORCA on top and a shorter caption: "not running", "x.y.z too old", "bad response" (unexpected Orca response), "slow updates", "N hosts down".
+
 ### "Orca not running" (value OFF)
 
 - **Cause.** Orca is closed, still starting, or its runtime socket is not ready.
@@ -41,8 +43,32 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 
 ### "Update Agent Deck for Orca"
 
-- **Cause.** The Orca plugin and the Stream Deck plugin speak different bridge versions (one is older than the other, or an Orca plugin from before the handshake), so they cannot connect. The Orca plugin logs "update Agent Deck for Orca" and the Show status toast starts with it.
+- **Cause.** The Orca plugin and the Stream Deck plugin speak different bridge versions, so they cannot connect. Since 0.4.0 the bridge is version 2 and runs over a local socket instead of a network port: one of the two plugins is older than 0.4.0. The Orca plugin logs `B speaks bridge N, this plugin 2` and the Show status toast and the status bar button say "Update Agent Deck for Orca". The Stream Deck plugin logs `unsupported protocol version from A` or closes the connection as `unauthorized` (an Orca plugin from before the handshake).
 - **Fix.** Update the older one. Both plugins must come from the same release.
+
+### The two plugins do not see each other
+
+- **Cause.** The Orca plugin finds the Stream Deck plugin through `~/.orca-deck/bridge.json` (Windows: `%APPDATA%\orca-deck\bridge.json`) and connects to the socket it names. If the Stream Deck plugin is not running, could not listen, or is older than 0.4.0, the Orca plugin has nothing to connect to.
+- **Check.**
+  - Both plugins are 0.4.0 or newer ("Agent Deck: Show status" in Orca, the Elgato app's plugin list).
+  - The Stream Deck plugin log (see Logs in [install.md](install.md#logs)) has `bridge listening on /Users/<you>/.orca-deck/bridge.sock` (Windows: `bridge listening on \\.\pipe\orca-deck-<you>`) after each start. `bridge not started: ...` says why it could not listen.
+  - On Windows a few `bridge socket busy (an older Stream Deck plugin), retry N` lines are normal right after the Elgato app or OpenDeck restarted the plugin: the old one is still exiting.
+  - `~/.orca-deck/plugin-a.log` has `connected to Agent Deck for Orca`. `the discovery file names no socket of this user, Stream Deck plugin not running` means the file is missing, stale or from another user; `discovery file not private` means it is readable by others or a symlink (delete it and restart the Stream Deck app); `a newer Stream Deck plugin (pid N) owns the discovery file, reconnecting` is normal after a switch between the Elgato app and OpenDeck.
+  - The Stream Deck plugin log has `A connected: Orca x.y.z, plugin x.y.z` once the Orca plugin connected. `bridge connection closed: <reason>` says why a connection ended (`replaced` and `hello timeout` after a restart are harmless).
+- **Fix.** Restart the Stream Deck app (it rewrites `bridge.json` and the socket), then start or finish an agent turn so Orca wakes its plugin. Run the plugin in one Stream Deck app at a time (the Elgato app or OpenDeck).
+
+## Orca panel shortcut
+
+### Cmd+Option+K (Ctrl+Alt+K) does nothing
+
+- **Cause.** The shortcut hides the Agent Deck panel when it is in view and opens it otherwise; it needs the Stream Deck plugin and a connected Stream Deck. Every press writes one outcome line to `~/.orca-deck/plugin-a.log`, with no pane names or content.
+- **Check.** `grep -n 'panel toggle' ~/.orca-deck/plugin-a.log | tail -20`. Each press logs `panel toggle: in view ... (last report ... ms ago)` and then one of:
+  - `hidden`: the panel was in view and was hidden.
+  - `B not running`: the Stream Deck plugin is not connected (see [The two plugins do not see each other](#the-two-plugins-do-not-see-each-other)).
+  - `deck not connected`: the Stream Deck app reports no device.
+  - `open refused`, `open unavailable`, `open timeout`, `open offline`, `open update`: Orca did not open the panel; the toast says to open it from the sidebar.
+  - `open ok`, then `in view after N ms` (it worked) or `no in-view report within 1 s`: Orca said it opened the panel but the panel did not report back; look in the right sidebar.
+- **Fix.** Per outcome above. If a press does nothing and the log shows no `panel toggle` line, Orca did not run the command: check the shortcut in Orca's keyboard settings. Please report repeated failures with these lines.
 
 ### "tmux env missing"
 
@@ -55,6 +81,8 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 - **Fix.** Focus a pane in Orca and hold a free Pane key, or pick a pane in the key's settings.
 
 ## Pane keys
+
+The colours below are the Classic theme's. On Jewel (the default) and Graphite calm keys stay dark: read the state word at the bottom of the key (empty, offline, idle, host down, done).
 
 ### Key stays grey
 
@@ -80,7 +108,7 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 
 ### Keys are shuffled or empty after a reinstall
 
-- **Cause.** Mappings are stored by the plugin per key. A reinstall can give keys new internal ids, so the plugin carries a mapping over to the new key at the same device position when exactly one old key sat there (not verified on a real reinstall; keys on several pages at the same position cannot be told apart). Keys that get no mapping stay empty: pin them again. A mapping is released when its pane has been gone for 24 h.
+- **Cause.** Mappings are stored by the plugin per key. A reinstall can give keys new internal ids, so the plugin carries a mapping over to the new key at the same device position when exactly one old key sat there (not verified on a real reinstall; keys on several pages at the same position cannot be told apart). Keys that get no mapping stay empty: pin them again. A mapping is cleared when its pane has been gone for 24 h.
 - **Fix.** Pin the panes you care about: focus the pane in Orca and hold a Pane key, or use the picker in the key settings.
 
 ### Nothing happens when I press a key

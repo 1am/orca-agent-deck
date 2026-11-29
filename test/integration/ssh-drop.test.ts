@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DeckController, MappingStore } from '../../packages/core/src/index.ts';
 import { CliAdapter } from '../../packages/adapter-cli/src/index.ts';
 import { execFor, loadScenario, play, type SimState } from '../../packages/fake-orca/src/index.ts';
+import { pinAgents } from './pin-agents.ts';
 
 // The CLI fallback reads Orca at most every 4 s (NFR-2): move the clock past that between refreshes.
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
@@ -25,7 +26,9 @@ it('ssh-drop-reconnect: the remote key goes unreachable, keeps its mapping, and 
   const store = new MappingStore();
   const d = new DeckController(new CliAdapter(execFor(() => current)), store);
 
-  const up = (await poll(d, ['s1'])).get('s1')!;
+  await poll(d, ['s1']);
+  pinAgents(d, ['s1']);
+  const up = (await d.refresh(['s1'], { force: true })).get('s1')!;
   expect(up.state).toBe('completed');
   const key = store.get('s1')?.pane?.paneKey;
   expect(key).toBeTruthy();
@@ -34,7 +37,7 @@ it('ssh-drop-reconnect: the remote key goes unreachable, keeps its mapping, and 
   const down = (await poll(d, ['s1'])).get('s1')!;
   expect(down.state).toBe('unreachable');
   expect(down.stale).toBe(true);
-  // Never offline or auto-refilled with another pane while the host is merely unreachable.
+  // Never offline or given another pane while the host is merely unreachable.
   expect(store.get('s1')?.pane?.paneKey).toBe(key);
 
   current = steps[3]!;

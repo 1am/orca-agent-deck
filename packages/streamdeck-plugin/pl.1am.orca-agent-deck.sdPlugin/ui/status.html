@@ -90,6 +90,7 @@
     <div id="checks" data-placeholder="1">Checking...</div>
     <div id="stamp" role="status"></div>
     <button id="recheck">Check again</button>
+    <div id="appearance"></div>
     <script src="pi.js"></script>
     <script>
       // Drawn, not typed: a font glyph reads as the letter "v" on some hosts.
@@ -179,6 +180,7 @@
         render(m.checks);
         settle('Checked at ' + new Date().toLocaleTimeString());
       });
+      appearanceGroup(send);
     </script>
   </body>
 </html>

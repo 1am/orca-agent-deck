@@ -23,12 +23,11 @@ export interface SlotPosition {
   row: number;
 }
 
+/** A key: the pane pinned to it, or none (empty). */
 export interface SlotSettings {
-  mode: 'pinned' | 'auto';
   /** Last known key position, used to carry the mapping over when the action context changes. */
   pos?: SlotPosition;
   pane?: PaneBinding;
-  autoFilter?: Record<string, unknown>;
   /** ms epoch when the bound pane was last seen; used for offline retention. */
   lastSeenAt?: number;
   /** ms epoch when this pane was put on this slot (not refreshed while it stays): which of two copies is newer. */
@@ -43,12 +42,21 @@ export interface DedupedPane {
 }
 
 export const DEFAULT_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 /**
- * An auto-filled slot keeps a vanished pane this long before it is freed. A pane can drop out of
- * one listing (an SSH host reconnecting, a layout reload) and come back; freeing the slot at once
- * let auto-fill hand the key to another pane for good.
+ * A slot as read from a mappings file: only the fields above are kept. Files up to 0.3.x also carry a `mode` and the
+ * settings of the removed automatic mode; a slot in that mode only borrowed its pane, so it loads empty.
  */
-export const DEFAULT_AUTO_GRACE_MS = 60 * 1000;
+function fromFile(raw: SlotSettings & { mode?: unknown }): SlotSettings {
+  const { pos, pane, lastSeenAt, assignedAt } = raw;
+  if (raw.mode === 'auto' || !pane) return pos ? { pos } : {};
+  return {
+    pane,
+    ...(pos ? { pos } : {}),
+    ...(lastSeenAt !== undefined ? { lastSeenAt } : {}),
+    ...(assignedAt !== undefined ? { assignedAt } : {}),
+  };
+}
 
 /** Storage abstraction (Stream Deck action settings are plugged in by EPIC 5). */
 export interface SlotStorage {
@@ -74,18 +82,17 @@ export class MappingStore {
   private readonly storage: SlotStorage;
   private readonly now: () => number;
   private readonly retentionMs: number;
-  private readonly autoGraceMs: number;
   constructor(
     storage: SlotStorage = new MemoryStorage(),
     now: () => number = Date.now,
     retentionMs = DEFAULT_RETENTION_MS,
-    autoGraceMs = DEFAULT_AUTO_GRACE_MS,
   ) {
-    this.autoGraceMs = autoGraceMs;
     this.storage = storage;
     this.now = now;
     this.retentionMs = retentionMs;
-    this.slots = storage.load();
+    this.slots = Object.fromEntries(
+      Object.entries(storage.load()).map(([k, v]) => [k, fromFile(v)]),
+    );
     this.dedupedOnLoad = this.dedupe();
   }
 
@@ -195,18 +202,12 @@ export class MappingStore {
       delete this.slots[k];
       this.slots[slot] = { ...o, pos };
     } else {
-      this.slots[slot] = { mode: 'auto', pos };
+      this.slots[slot] = { pos };
     }
     this.persist();
     return orphans.length === 1;
   }
 
-  remove(slot: string): void {
-    delete this.slots[slot];
-    this.persist();
-  }
-
-  /** paneKey -> slot contexts (a pane may be shown on several slots). */
   /** Slots showing `paneKey`; with `hostId` only that host's pane (tab and leaf ids repeat across hosts). */
   slotsFor(paneKey: string, hostId?: string | null): string[] {
     return Object.entries(this.slots)
@@ -216,6 +217,27 @@ export class MappingStore {
           (!hostId || (s.pane.executionHostId ?? 'local') === hostId),
       )
       .map(([k]) => k);
+  }
+
+  /**
+   * Pins `binding` to `slot`, replacing what the slot showed. A pane is on one key only: the other slots that showed
+   * it (same host) are emptied and keep their position. `moved` when one did.
+   */
+  assign(slot: string, binding: PaneBinding): 'mapped' | 'moved' {
+    const others = this.slotsFor(binding.paneKey, binding.executionHostId).filter(
+      (s) => s !== slot,
+    );
+    for (const s of others) this.clearPane(s);
+    // `set` keeps the assignment time only when the slot keeps the same pane.
+    this.set(slot, { ...this.get(slot), assignedAt: undefined, pane: binding });
+    return others.length > 0 ? 'moved' : 'mapped';
+  }
+
+  /** Empties a slot: its pane goes, its position stays. */
+  clearPane(slot: string): void {
+    const pos = this.slots[slot]?.pos;
+    this.slots[slot] = pos ? { pos } : {};
+    this.persist();
   }
 
   /** Number of slots currently holding a pane. */
@@ -233,9 +255,8 @@ export class MappingStore {
   }
 
   /**
-   * Reconcile with the live pane list: refresh lastSeenAt for present panes, free auto slots
-   * of panes gone longer than the grace period, drop pinned mappings of panes gone longer than retention.
-   * Returns the slots that were cleared.
+   * Reconcile with the live pane list: refresh lastSeenAt for present panes, drop the mappings of panes gone longer
+   * than retention. Returns the slots that were cleared.
    */
   reconcile(livePaneKeys: Set<string>): string[] {
     const cleared: string[] = [];
@@ -244,11 +265,6 @@ export class MappingStore {
       if (!s.pane) continue;
       if (livePaneKeys.has(s.pane.paneKey)) {
         s.lastSeenAt = t;
-      } else if (s.mode === 'auto') {
-        if (t - (s.lastSeenAt ?? t) >= this.autoGraceMs) {
-          delete s.pane;
-          cleared.push(k);
-        }
       } else if (t - (s.lastSeenAt ?? t) > this.retentionMs) {
         delete s.pane;
         cleared.push(k);

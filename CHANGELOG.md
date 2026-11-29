@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.4.0] - 2026-11-28
+
+The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
+
+> [!IMPORTANT]
+> **Breaking change: update both plugins to 0.4.0 at the same time.** The Stream Deck plugin (in the Elgato Stream Deck app or in OpenDeck) and the Orca plugin speak a new bridge protocol, and a 0.4.0 plugin cannot talk to a 0.3 one. In return they connect over a private socket in your user folder that nothing else on the computer can reach, with no network port to pick or configure. Install `orca-agent-deck-0.4.0.streamDeckPlugin` in every Stream Deck app and OpenDeck you use, and `orca-agent-deck-orca-plugin-0.4.0.zip` in Orca. Until both sides are on 0.4.0, Agent Deck shows "Update Agent Deck".
+
+### Added
+
+- **Orca's status bar shows how many panes need you.** The Agent Deck button says "2 need you" with a bell, the same count as the Attention key, and goes back to "Agent Deck" when they are answered.
+- **Key themes: Classic, Graphite and Jewel, each with an optional High contrast.** Pick the theme in the Agent Deck panel in Orca (Theme, under the keys) or under Appearance in a Pane or Status key's settings, where High contrast is too; every key on every device changes at once. Jewel is the default for new installs and for upgrades; Classic, the look of 0.3, is one pick away and looks exactly as before. Graphite and Jewel keep calm keys dark and flood only the keys that need you, show the key number, the agent's mark, a state icon with its word and a coloured bar; the selected key gets a ring and a brighter gradient. High contrast keeps all text at a 4.5:1 contrast or more.
+
+### Changed
+
+- **The two plugins now talk over a private socket in your user folder instead of a local network port.** Nothing else on the computer can reach it.
+- **Breaking: the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin must both be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.
+
+### Fixed
+
+- **Short host names set in the plugin's global settings (`hostAliases`) are no longer lost** whenever a key's mapping is saved.
+- **With the Agent Deck panel open, the first press of a deck key now selects that key**, even before any key was chosen in the panel.
+- **In OpenDeck, a key you just dropped an Agent Deck action on shows its picture** instead of the default image with "1:" on it, within about 3 seconds.
+- **Cmd+Option+K (Ctrl+Alt+K) opens the Agent Deck panel when the Stream Deck connected after Orca.** It used to say "Stream Deck not connected" until the Orca plugin reconnected. Each press now also leaves one line in the plugin log saying how it ended.
+- **Panes in a folder workspace (Orca 1.4.280) get their tab found correctly** when the deck switches to them and in the pane list. Their ids contain a colon, which the deck used to cut in the wrong place.
+
+### Removed
+
+- **The `ORCA_DECK_BRIDGE_PORTS` setting.**
+- **The Auto-fill button in the key settings.** A key shows the pane you pinned to it, or nothing; Unassign empties it. Auto-fill had been off since 0.1.0, so no key changes.
+
 ## [0.3.2] - 2026-11-22
 
 Three fixes for the Agent Deck panel and for keys of paired servers.

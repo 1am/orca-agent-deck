@@ -9,19 +9,18 @@ import {
   openPluginPanel,
 } from '@orca-agent-deck/adapter-runtime';
 import { makeRaiser } from '@orca-agent-deck/window-raiser';
+import { appearance, globalSettings } from './appearance.ts';
 import { currentHost } from './host.ts';
+import { deckPusher } from './deck-push.ts';
 import { watchHost } from './host-watch.ts';
 import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
-import { BridgedAdapter } from '@orca-agent-deck/adapter-bridge';
+import { BridgedAdapter, PROTOCOL_VERSION } from '@orca-agent-deck/adapter-bridge';
 import { bridgeServer, deckConnected, startBridge, statusFeed, stopBridge } from './bridge.ts';
 
 type Slots = Record<string, SlotSettings>;
-
-/** 1-based page and row-major index of a slot (spec 7.10), for pairResult. Page is 1: the SDK hides the current page. */
-const slotAddress = (slot: string) => paneSlot.address(slot);
 
 // Never log terminal content or the Orca runtime authToken.
 streamDeck.logger.setLevel('info');
@@ -34,9 +33,10 @@ const runtime = new RuntimeClient();
 
 // Slot mappings live in the plugin's global settings so they survive restarts of the app and Orca.
 // Settings can only be read once connected (awaiting them before connect never settles: exit 13),
-// so the controller is built lazily and actions are registered before connecting.
+// so the controller is built lazily, after `loadGlobals`, and actions are registered before connecting.
 async function createController(): Promise<DeckController> {
-  const globals = (await streamDeck.settings.getGlobalSettings()) as {
+  await globalSettings.ready;
+  const globals = globalSettings.get() as {
     slots?: Slots;
     hostAliases?: Record<string, string>;
   };
@@ -51,7 +51,7 @@ async function createController(): Promise<DeckController> {
         load: () => structuredClone(cache),
         save: (slots) => {
           cache = structuredClone(slots);
-          void streamDeck.settings.setGlobalSettings({ slots: cache } as never);
+          void globalSettings.update({ slots: cache });
         },
       },
       (m) => streamDeck.logger.info(m),
@@ -71,30 +71,8 @@ async function createController(): Promise<DeckController> {
   // Windows does not let the plugin raise Orca; Orca's reveal raises its own window.
   orca.revealLocal = process.platform === 'win32';
   orca.diag = (m) => streamDeck.logger.info(m);
-  const deck = new DeckController(
-    new BridgedAdapter(orca, statusFeed),
-    store,
-    raise,
-    // Off for 0.1.0: it did not fill keys on a second machine. Keys show pinned panes only.
-    { autofill: false },
-  );
+  const deck = new DeckController(new BridgedAdapter(orca, statusFeed), store, raise);
   deck.diag = (m) => streamDeck.logger.info(m);
-  // Answers to the Orca panel's key clicks (`assignKey`, `unmapKey`) go back over the bridge.
-  deck.onPairingResult = (r) => {
-    bridgeServer.send({
-      v: 1,
-      type: 'pairResult',
-      requestId: r.requestId,
-      ...(r.ok
-        ? { ok: true as const, slot: slotAddress(r.slot), action: r.action }
-        : { ok: false as const, reason: r.reason }),
-    });
-    // The Orca panel shows the result: tell it the keys as they are now, not a second later.
-    void paneSlot
-      .nudge()
-      .then(() => pushDeck(true))
-      .catch(logFailure('deck push after a pairing result'));
-  };
   // Short host names for the badge: global setting `hostAliases` = { "ssh:build-1": "build" }.
   deck.hostAliases = globals.hostAliases ?? {};
   return deck;
@@ -110,7 +88,7 @@ const raise = async () => {
 // One controller shared by all actions (created lazily, after connect).
 let shared: Promise<DeckController> | undefined;
 const controller = () => (shared ??= createController());
-/** A's `panelSelect`: the Orca panel is in view and open for mapping, so a tap on a key selects it there. */
+/** A's `panelSelect`: the Orca panel is in view, so a tap on a key selects it there. */
 let panelSelecting = false;
 /**
  * A hidden panel cannot say so, so its `panelSelect` lapses unless A renews it (A does, every second, while in view).
@@ -124,9 +102,8 @@ const PANEL_ID = 'deck';
 const holdWaits = new Map<string, (action: 'hidden' | 'show') => void>();
 /** How long a hold waits for A before it just shows the panel. */
 const HOLD_WAIT_MS = 1500;
-/** Asks A (minor 5) what a hold does: it hides the right sidebar while the panel is in view. 'show' when A cannot say. */
+/** Asks A what a hold does: it hides the right sidebar while the panel is in view. 'show' when A cannot say. */
 function askHold(key: number): Promise<'hidden' | 'show'> {
-  if ((bridgeServer.connection?.minor ?? 0) < 5) return Promise.resolve('show');
   const requestId = randomUUID();
   return new Promise((resolve) => {
     const done = (action: 'hidden' | 'show') => {
@@ -136,15 +113,14 @@ function askHold(key: number): Promise<'hidden' | 'show'> {
     };
     const timer = setTimeout(() => done('show'), HOLD_WAIT_MS);
     holdWaits.set(requestId, done);
-    if (!bridgeServer.send({ v: 1, type: 'holdKey', requestId, key })) done('show');
+    if (!bridgeServer.send({ v: PROTOCOL_VERSION, type: 'holdKey', requestId, key })) done('show');
   });
 }
 const paneSlot = new PaneSlot(
   controller,
   {
-    // Only an A of minor 3 sends `panelSelect`, so one that did reads `keyPicked`.
     selecting: () => panelSelecting && Date.now() - panelSelectAt < PANEL_SELECT_TTL_MS,
-    pick: (key) => bridgeServer.send({ v: 1, type: 'keyPicked', key }),
+    pick: (key) => bridgeServer.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key }),
     // A held key: with the panel in view A hides the right sidebar; else show the panel (Orca's `plugins.open`),
     // then tell it which key's details to open.
     open: async (key) =>
@@ -152,7 +128,7 @@ const paneSlot = new PaneSlot(
         ? 'hidden'
         : openPluginPanel(runtime, PANEL_ID)
             .then(() => {
-              const sent = bridgeServer.send({ v: 1, type: 'keyPicked', key });
+              const sent = bridgeServer.send({ v: PROTOCOL_VERSION, type: 'keyPicked', key });
               // The panel is shown, but the Orca plugin's worker is not connected to say which key to open.
               if (!sent)
                 streamDeck.logger.warn(
@@ -170,20 +146,21 @@ const paneSlot = new PaneSlot(
   raise,
 );
 streamDeck.actions.registerAction(paneSlot);
-/** Last `deckState` sent, so an unchanged deck is not sent again. */
-let lastDeck = '';
-/** Tells A (the Orca panel) how the deck looks, when it changed or `force`d. Only an A that knows the frame gets it. */
-async function pushDeck(force = false): Promise<void> {
-  if ((bridgeServer.connection?.minor ?? 0) < 1) return;
-  const c = await controller();
-  const state = {
-    ...paneSlot.deckState(),
-    panes: c.panelPanes((slot) => paneSlot.keyOfSlot(slot)),
-  };
-  const sig = JSON.stringify(state);
-  if (!force && sig === lastDeck) return;
-  if (bridgeServer.send({ v: 1, type: 'deckState', ...state })) lastDeck = sig;
-}
+/** Tells A (the Orca panel and its status bar) how the deck looks, when it changed or `force`d. */
+const pushDeck = deckPusher(
+  async () => {
+    const c = await controller();
+    // The panel's Theme select shows only once the stored theme is read.
+    const look = appearance.forPanel();
+    return {
+      ...paneSlot.deckState(),
+      panes: c.panelPanes((slot) => paneSlot.keyOfSlot(slot)),
+      attention: { urgent: c.overview().urgent },
+      ...(look ? { appearance: look } : {}),
+    };
+  },
+  (state) => bridgeServer.send({ v: PROTOCOL_VERSION, type: 'deckState', ...state }),
+);
 setInterval(() => void pushDeck().catch(logFailure('deck push')), 1000);
 bridgeServer.on('hello', () => {
   panelSelecting = false;
@@ -194,6 +171,13 @@ bridgeServer.on('disconnect', () => (panelSelecting = false));
 bridgeServer.on('message', (m) => {
   if (m.type === 'requestDeck') return void pushDeck(true).catch(logFailure('deck push'));
   if (m.type === 'holdResult') return void holdWaits.get(m.requestId)?.(m.action);
+  // The Orca panel's Theme select: stored like a change in the key settings; the deck push carries it back.
+  if (m.type === 'setAppearance')
+    return void appearance
+      .set({ keyTheme: m.keyTheme })
+      // A change was pushed by the listener below; this covers a pick of the theme already stored.
+      .then(() => pushDeck())
+      .catch(logFailure('appearance'));
   if (m.type === 'panelSelect') {
     panelSelecting = m.on;
     panelSelectAt = Date.now();
@@ -210,24 +194,33 @@ bridgeServer.on('message', (m) => {
         streamDeck.logger.warn(`open panel: ${reason}`);
         return { ok: false as const, reason };
       })
-      .then((r) => bridgeServer.send({ v: 1, type: 'openPanelResult', requestId, ...r }));
+      .then((r) =>
+        bridgeServer.send({ v: PROTOCOL_VERSION, type: 'openPanelResult', requestId, ...r }),
+      );
     return;
   }
   if (m.type !== 'assignKey' && m.type !== 'unmapKey') return;
+  const { requestId } = m;
   void (async () => {
     const c = await controller();
     // Clicks in the Orca panel: B checks the key exists on the deck it shows, never A.
-    if (m.type === 'assignKey')
-      return c.assignFocusedTo(
-        m.requestId,
-        paneSlot.slotOfKey(m.key),
-        m.replace,
-        deckConnected(),
-        m.paneKey ?? null,
-        m.hostId ?? null,
-      );
-    c.unmapSlot(m.requestId, paneSlot.slotOfKey(m.key));
-    return paneSlot.nudge();
+    const slot = paneSlot.slotOfKey(m.key);
+    const r =
+      m.type === 'assignKey'
+        ? await c.assignPane(slot, m.replace, deckConnected(), m.paneKey ?? null, m.hostId ?? null)
+        : c.unmapSlot(slot);
+    bridgeServer.send({
+      v: PROTOCOL_VERSION,
+      type: 'assignResult',
+      requestId,
+      // The key A asked about: B resolved it on the deck the panel shows.
+      ...(r.ok
+        ? { ok: true as const, key: m.key, action: r.action }
+        : { ok: false as const, reason: r.reason }),
+    });
+    // The Orca panel shows the result: tell it the keys as they are now, not a second later.
+    await paneSlot.nudge();
+    await pushDeck(true);
   })().catch(logFailure('bridge request'));
 });
 statusFeed.onChange(() => void paneSlot.nudge().catch(logFailure('key refresh')));
@@ -239,15 +232,32 @@ paneSlot.setInfoKeys([
 ]);
 streamDeck.actions.registerAction(statusKey);
 streamDeck.actions.registerAction(attentionKey);
+// A new key theme or high contrast (Property Inspector, Appearance): every key on every device, right away.
+appearance.onChange(() => {
+  void pushDeck(true).catch(logFailure('deck push'));
+  void paneSlot.nudge().catch(logFailure('key refresh'));
+  void statusKey.repaint().catch(logFailure('key refresh'));
+  void attentionKey.repaint().catch(logFailure('key refresh'));
+});
 await streamDeck.connect();
+/**
+ * Reads the global settings once, right after connect, so an inspector opened before the first key never sees the
+ * default appearance. Every later write merges into them: the slots cache, host aliases and the appearance share them.
+ */
+void (async () => {
+  const globals = (await streamDeck.settings.getGlobalSettings()) as Record<string, unknown>;
+  globalSettings.attach(globals, (all) => streamDeck.settings.setGlobalSettings(all as never));
+  appearance.load();
+})().catch(logFailure('global settings'));
 const host = currentHost();
 streamDeck.logger.info(
   `host: ${host.host} (${host.basis}), app ${host.version}, os ${host.os}, node ${process.version}`,
 );
 void startBridge();
-process.once('SIGTERM', () => void stopBridge());
+// Exit after the bridge stopped: a process that drains out by itself would make libuv remove a newer B's socket.
+process.once('SIGTERM', () => void stopBridge().finally(() => process.exit(0)));
 // The SDK does not report a closed host socket: without this a plugin whose host quit stays as an orphan that
-// still owns a bridge port, and A keeps talking to it.
+// still owns the bridge socket, and A keeps talking to it.
 watchHost({
   parent: process.ppid,
   onGone: (why) => {

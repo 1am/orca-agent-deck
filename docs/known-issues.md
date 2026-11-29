@@ -19,7 +19,7 @@ Issues that affect Agent Deck for Orca but are not ours to fix, plus how the dec
 
 ## Orca chats
 
-Checked: 2026-11-20 (Orca 1.4.265, macOS).
+Checked: 2026-11-20 (Orca 1.4.265, macOS). Upstream re-checked 2026-11-28 (Orca 1.4.280): the issues below are still open and `orca chat` still has only `rename`; the chat behaviour itself was not run again.
 
 Orca opens an agent as a chat (a structured agent session) instead of a terminal when its Chat | CLI setting is Chat. A chat has no terminal handle: `terminal list` never lists it, and its `paneKey` is `structured-agent-session-<sessionId>:<leafId>`. `worktree ps` and `agent list` report it (`address: orca_session_id:<sessionId>`, `kind: "chat"`) with the same `state` and `mainAgent` fields as a terminal agent.
 
@@ -50,13 +50,12 @@ Orca opens an agent as a chat (a structured agent session) instead of a terminal
 
 ## Orca plugin tooling
 
-Checked: 2026-11-11.
+Checked: 2026-11-28 (Orca 1.4.280, macOS).
 
-### Orca 1.4.251 ships no typings for plugin panels (not reported upstream)
+### Orca 1.4.251 shipped no typings for plugin panels (fixed by 1.4.280)
 
-- **What.** `orca plugin create --template components` (and `worker-panel`) and `orca plugin types` stop with `ENOENT ... resources/plugins/declarative/orca.d.ts`: the `.d.ts` files the tooling reads are missing from the app bundle (`resources/plugins/declarative` holds only the `.mjs` runtimes). The scaffold still writes the plugin files.
-- **Deck impact.** None at runtime. A panel cannot be type-checked against Orca's typings here, so the panel in this repository is plain JSX checked with `orca plugin check` and `orca plugin test`, and its API was read from Orca's shipped schemas.
-- **Workaround.** None needed. Re-check on each Orca update and report upstream if it persists.
+- **What.** In Orca 1.4.251 `orca plugin create --template components` (and `worker-panel`) and `orca plugin types` stopped with `ENOENT ... resources/plugins/declarative/orca.d.ts`: the `.d.ts` files were missing from the app bundle. Orca 1.4.280 ships them, and `orca plugin types <dir>` writes `.orca/types/` with the typings.
+- **Deck impact.** None at runtime. The panel in this repository is still plain JSX checked with `orca plugin check` and `orca plugin test`; type-checking it against the typings is possible now.
 
 ## Orca plugin shortcuts
 
@@ -71,7 +70,7 @@ Checked: 2026-11-12 (Orca 1.4.251, not reported upstream). Verified on macOS; no
 
 ## Paired Orca servers
 
-Checked: 2026-11-06.
+Checked: 2026-11-06. Upstream re-checked 2026-11-28: stablyai/orca PR #32012 is still open; the timings were not measured again.
 
 ### Panes on a paired server: polled slowly, their focus is unreadable
 
@@ -94,7 +93,7 @@ Checked: 2026-11-22 (Orca 1.4.265, macOS, `codex --no-daemon`, not reported upst
 
 ## tmux
 
-Checked: 2026-11-07 (all open upstream).
+Checked: 2026-11-28 (all open upstream; #24737 merged as noted below). The field checks are from 2026-11-07.
 
 ### Agents inside tmux are not detected by Orca (stablyai/orca#7797)
 

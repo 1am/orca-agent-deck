@@ -15,7 +15,8 @@ import {
 import { resolveOrcaBinCached, type ResolvedBin } from '@orca-agent-deck/adapter-cli';
 import { InfoKey } from './info-key.ts';
 import { currentHost } from '../host.ts';
-import { isCurrentPi, replyToPi } from './pi.ts';
+import { appearance } from '../appearance.ts';
+import { isCurrentPi, replyAppearance, replyToPi } from './pi.ts';
 import { orcaPluginState, orcaPluginVersion, refreshInstalled } from '../bridge.ts';
 
 let bin: ResolvedBin | undefined;
@@ -92,10 +93,18 @@ export class StatusKey extends InfoKey {
   }
   /** Setup tab: send every check result to the Property Inspector. */
   override async onPropertyInspectorDidAppear(ev: PropertyInspectorDidAppearEvent): Promise<void> {
+    await replyAppearance(ev.action.id);
     await this.sendChecks(ev.action.id);
   }
 
   override async onSendToPlugin(ev: SendToPluginEvent<never, never>): Promise<void> {
+    const m = ev.payload as { type?: string; keyTheme?: unknown; highContrast?: unknown } | null;
+    // A new appearance is stored and confirmed; it costs no checks.
+    if (m?.type === 'appearance') {
+      await appearance.set({ keyTheme: m.keyTheme, highContrast: m.highContrast });
+      return replyAppearance(ev.action.id);
+    }
+    await replyAppearance(ev.action.id);
     await this.sendChecks(ev.action.id);
   }
 

@@ -37,7 +37,14 @@ it('revealLocal focuses a local pane through terminal reveal, without an executi
   };
   const a = new CliAdapter(exec);
   a.revealLocal = true;
-  const pane = { paneKey: 't1:l1', hostId: 'local', handle: 'h', worktreeId: 'w1' };
+  const pane = {
+    paneKey: 't1:l1',
+    tabId: 't1',
+    leafId: 'l1',
+    hostId: 'local',
+    handle: 'h',
+    worktreeId: 'w1',
+  };
   expect(await a.focus(pane)).toEqual({ ok: true });
   expect(calls).toEqual([
     ['terminal', 'reveal', '--worktree', 'w1', '--tab', 't1', '--leaf', 'l1', '--json'],
@@ -53,9 +60,52 @@ it('revealLocal falls back to terminal switch when reveal is not available', asy
   };
   const a = new CliAdapter(exec);
   a.revealLocal = true;
-  const pane = { paneKey: 't1:l1', hostId: 'local', handle: 'h', worktreeId: 'w1' };
+  const pane = {
+    paneKey: 't1:l1',
+    tabId: 't1',
+    leafId: 'l1',
+    hostId: 'local',
+    handle: 'h',
+    worktreeId: 'w1',
+  };
   expect(await a.focus(pane)).toEqual({ ok: true });
   expect(calls).toEqual(['terminal reveal', 'terminal switch']);
+});
+
+it('reveals a folder workspace pane with the ids Orca listed, colons and all', async () => {
+  const calls: string[][] = [];
+  const exec: Exec = async (args) => {
+    calls.push(args);
+    return JSON.stringify({ ok: true, result: { reveal: { navigated: true } } });
+  };
+  const a = new CliAdapter(exec);
+  a.revealLocal = true;
+  const id = 'pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/me/folder@@a3639353';
+  const wt = '01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/me/folder';
+  const pane = {
+    paneKey: `${id}:${id}`,
+    tabId: id,
+    leafId: id,
+    hostId: 'local',
+    handle: 'h',
+    worktreeId: wt,
+  };
+  expect(await a.focus(pane)).toEqual({ ok: true });
+  expect(calls).toEqual([
+    ['terminal', 'reveal', '--worktree', wt, '--tab', id, '--leaf', id, '--json'],
+  ]);
+});
+
+it('a pane without tab and leaf ids is switched by its handle, never revealed by a guess', async () => {
+  const calls: string[] = [];
+  const exec: Exec = async (args) => {
+    calls.push(args.slice(0, 2).join(' '));
+    return fixtureExec(args);
+  };
+  const a = new CliAdapter(exec);
+  a.revealLocal = true;
+  await a.focus({ paneKey: 't1:l1', hostId: 'local', handle: 'h', worktreeId: 'w1' });
+  expect(calls).toEqual(['terminal switch']);
 });
 
 it('focus of a local pane uses terminal switch unless revealLocal is set', async () => {

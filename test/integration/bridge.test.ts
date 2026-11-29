@@ -2,12 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { testSocketPath } from '../../packages/adapter-bridge/src/test-socket.ts';
 import { DeckController, MappingStore } from '../../packages/core/src/index.ts';
 import { CliAdapter, type Exec } from '../../packages/adapter-cli/src/index.ts';
 import {
   BridgeServer,
   BridgeStatusFeed,
   BridgedAdapter,
+  PROTOCOL_VERSION,
 } from '../../packages/adapter-bridge/src/index.ts';
 import {
   BridgeSimulator,
@@ -59,7 +61,7 @@ const KEY_A = 'tab-1:leaf-a';
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-int-'));
   discoveryPath = join(dir, 'bridge.json');
-  server = new BridgeServer({ discoveryPath, ports: [0] });
+  server = new BridgeServer({ discoveryPath, socketPath: testSocketPath(dir) });
   feed = new BridgeStatusFeed(server);
   await server.start();
   a = new BridgeSimulator(discoveryPath);
@@ -121,14 +123,12 @@ describe('bridge status over the real server', () => {
     advance(s, 500);
     // Pi is absent from worktree ps agents[] in real Orca; model that by not setting an agent in the CLI view
     a.send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'agentStatus',
       paneKey: 'tab-1:leaf-p',
-      workspaceId: 'ws1',
       state: 'waiting',
       outcome: null,
       stateStartedAt: s.now,
-      receivedAt: s.now,
     });
     await until(() => feed.status('tab-1:leaf-p') !== undefined);
     expect(await stateOf('tab-1:leaf-p')).toBe('waiting');
@@ -181,13 +181,11 @@ describe('bridge status over the real server', () => {
   it('ignores unknown states instead of breaking the feed', async () => {
     await a.connect();
     a.send({
-      v: 1,
+      v: PROTOCOL_VERSION,
       type: 'agentStatus',
       paneKey: KEY_A,
-      workspaceId: 'w',
       state: 'exploding',
       stateStartedAt: 5,
-      receivedAt: 5,
     });
     advance(s, 10);
     setAgent(s, 'a', 'working');

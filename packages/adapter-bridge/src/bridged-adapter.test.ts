@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from '@orca-agent-deck/core';
 import { BridgeStatusFeed, BridgedAdapter } from './bridged-adapter.ts';
 import type { BridgeServer } from './server.ts';
-import { agentStatus, messageFromA } from './protocol.ts';
+import { PROTOCOL_VERSION, agentStatus, messageFromA } from './protocol.ts';
 
 /** Just enough of BridgeServer for the feed: listeners and a connection flag. */
 function fakeServer() {
@@ -20,6 +20,8 @@ function fakeServer() {
 
 const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
   paneKey,
+  tabId: paneKey.split(':')[0] ?? '',
+  leafId: paneKey.split(':')[1] ?? '',
   hostId: 'local',
   handle: `h-${paneKey}`,
   worktreeId: 'w',
@@ -30,13 +32,11 @@ const pane = (paneKey: string, over: Partial<PaneInfo> = {}): PaneInfo => ({
 });
 
 const push = (paneKey: string, state: string, stateStartedAt: number, agentType?: string) => ({
-  v: 1,
+  v: PROTOCOL_VERSION,
   type: 'agentStatus',
   paneKey,
-  workspaceId: 'w',
   state,
   stateStartedAt,
-  receivedAt: stateStartedAt,
   ...(agentType ? { agentType } : {}),
 });
 
@@ -49,7 +49,6 @@ function setup() {
   const base: OrcaAdapter = {
     health: async () => ({ orcaRunning: true, version: '1.4.0' }),
     snapshot: async () => structuredClone(snap),
-    listHosts: async () => [],
     focus: async () => ({ ok: true }),
   };
   const adapter = new BridgedAdapter(base, feed, () => now);
@@ -142,22 +141,22 @@ describe('agentStatus protocol', () => {
 
 /**
  * Rule: nothing A sends can make B write to Orca. A's messages only update statuses,
- * workspaces and the pairing flow. The only writes B makes are the documented ones, driven by
+ * workspaces and the keys the Orca panel assigns. The only writes B makes are the documented ones, driven by
  * the deck itself (focus on a key press, markWorktreeRead on ack), never by a bridge message.
  */
 describe('nothing A sends drives Orca', () => {
-  const v = 1;
+  const v = PROTOCOL_VERSION;
   // One sample per message type A may send. The test below fails when a type is added without a row.
   const samples: Record<string, object> = {
     hello: { v, type: 'hello', token: 't', orcaVersion: '1', pluginVersion: '1' },
     auth: { v, type: 'auth', nonce: 'n', mac: 'm' },
     agentStatus: push('p:1', 'working', 1),
-    workspace: { v, type: 'workspace', event: 'created', workspaceId: 'w', path: '/x' },
     requestDeck: { v, type: 'requestDeck' },
     assignKey: { v, type: 'assignKey', requestId: 'r', key: 1, replace: true },
     unmapKey: { v, type: 'unmapKey', requestId: 'r', key: 1 },
     openPanel: { v, type: 'openPanel', requestId: 'r', panelId: 'deck' },
     panelSelect: { v, type: 'panelSelect', on: true },
+    setAppearance: { v, type: 'setAppearance', keyTheme: 'graphite' },
     holdResult: { v, type: 'holdResult', requestId: 'r', action: 'hidden' },
   };
   // Hostile variants: fields that look like commands must stay inert data.
@@ -193,7 +192,6 @@ describe('nothing A sends drives Orca', () => {
       const base: OrcaAdapter = {
         health: async () => ({ orcaRunning: true, version: '1.4.0' }),
         snapshot: async () => ({ panes: [pane('p:1')], statuses: [], omittedHostIds: [] }),
-        listHosts: async () => [],
         focus: spy('focus'),
         markWorktreeRead: spy('markWorktreeRead'),
       };
@@ -202,7 +200,6 @@ describe('nothing A sends drives Orca', () => {
       emit('disconnect');
       await adapter.health();
       await adapter.snapshot();
-      await adapter.listHosts();
       expect(writes).toEqual([]);
     },
   );

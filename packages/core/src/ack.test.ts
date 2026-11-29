@@ -4,7 +4,7 @@ import { AckTracker, type AckSource } from './ack.ts';
 const MIN = 60_000;
 
 describe('AckTracker', () => {
-  it.each<AckSource>(['press', 'focus', 'dismiss'])('completed -> idle after %s', (src) => {
+  it.each<AckSource>(['press', 'focus'])('completed -> idle after %s', (src) => {
     const t = new AckTracker();
     t.update('p', 'completed', 0);
     expect(t.view('p', 0)).toMatchObject({ state: 'completed', unread: true });
@@ -12,12 +12,12 @@ describe('AckTracker', () => {
     expect(t.view('p', 12 * MIN)).toMatchObject({ state: 'idle', unread: false, doneMinutes: 12 });
   });
 
-  it('error stays red but stops blinking after ack', () => {
+  it('error stays red after ack and is no longer unread', () => {
     const t = new AckTracker();
     t.update('p', 'error', 0);
-    expect(t.view('p', 1)).toMatchObject({ state: 'error', animate: true });
+    expect(t.view('p', 1)).toMatchObject({ state: 'error', unread: true });
     t.ack('p', 'press');
-    expect(t.view('p', 2)).toMatchObject({ state: 'error', unread: false, animate: false });
+    expect(t.view('p', 2)).toMatchObject({ state: 'error', unread: false });
   });
 
   it('agent leaving the state resets the episode', () => {
@@ -37,19 +37,15 @@ describe('AckTracker', () => {
     expect(t.view('p', 5)?.unread).toBe(false);
   });
 
-  it('shows waiting badge only after the threshold and while unacked', () => {
+  it('a question stays until answered: an ack only clears unread', () => {
     const t = new AckTracker();
     t.update('p', 'needs_input', 0);
-    expect(t.view('p', 5 * MIN)?.waitingMinutes).toBeNull();
-    expect(t.view('p', 6 * MIN)?.waitingMinutes).toBe(6);
     t.ack('p', 'press');
-    expect(t.view('p', 7 * MIN)?.waitingMinutes).toBeNull();
-  });
-
-  it('threshold is configurable', () => {
-    const t = new AckTracker(1 * MIN);
-    t.update('p', 'needs_input', 0);
-    expect(t.view('p', 2 * MIN)?.waitingMinutes).toBe(2);
+    expect(t.view('p', 7 * MIN)).toMatchObject({
+      state: 'needs_input',
+      unread: false,
+      doneMinutes: null,
+    });
   });
 
   it('non-highlighted states are never unread', () => {
