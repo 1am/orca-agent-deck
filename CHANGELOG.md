@@ -2,20 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
-## [0.4.1] - 2026-11-29
+## [1.0.0] - 2026-11-29
 
-A fix for the Orca plugin directory listing. Nothing changes in either plugin, and 0.4.0 and 0.4.1 work together, so updating is optional.
-
-### Fixed
-
-- **Agent Deck can be listed in Orca's plugin directory again.** The 0.4.0 catalog still pointed at the listing images of older releases, which no longer matched the new Jewel art, so Orca's checks refused it.
-
-## [0.4.0] - 2026-11-29
-
-The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
+The first stable release. It brings together 0.4.0 and 0.4.1, released earlier the same day, and a Windows fix, so these notes list everything since 0.3.2. The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
 
 > [!IMPORTANT]
-> **Breaking change: update both plugins to 0.4.0 at the same time.** The Stream Deck plugin (in the Elgato Stream Deck app or in OpenDeck) and the Orca plugin speak a new bridge protocol, and a 0.4.0 plugin cannot talk to a 0.3 one. In return they connect over a private socket in your user folder that nothing else on the computer can reach, with no network port to pick or configure. Install `orca-agent-deck-0.4.0.streamDeckPlugin` in every Stream Deck app and OpenDeck you use, and `orca-agent-deck-orca-plugin-0.4.0.zip` in Orca. Until both sides are on 0.4.0, Agent Deck shows "Update Agent Deck".
+> **Breaking change: update both plugins at the same time.** The Stream Deck plugin (in the Elgato Stream Deck app or in OpenDeck) and the Orca plugin speak a new bridge protocol since 0.4.0, and a 1.0.0 plugin cannot talk to a 0.3 one. In return they connect over a private socket in your user folder that nothing else on the computer can reach, with no network port to pick or configure. Install `orca-agent-deck-1.0.0.streamDeckPlugin` in every Stream Deck app and OpenDeck you use, and `orca-agent-deck-orca-plugin-1.0.0.zip` in Orca. Until both sides are on 0.4.0 or later, Agent Deck shows "Update Agent Deck". Plugins from 0.4.0, 0.4.1 and 1.0.0 work with each other.
 
 ### Added
 
@@ -29,7 +21,7 @@ The two plugins now talk over a private socket instead of a network port, Orca's
 ### Changed
 
 - **The two plugins now talk over a private socket in your user folder instead of a local network port.** Nothing else on the computer can reach it.
-- **Breaking: the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin must both be updated to 0.4.0 together.** An older one shows "Update Agent Deck" until you do.
+- **Breaking: the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin must both be updated together, to 0.4.0 or later.** An older one shows "Update Agent Deck" until you do.
 
 ### Fixed
 
@@ -38,11 +30,21 @@ The two plugins now talk over a private socket instead of a network port, Orca's
 - **In OpenDeck, a key you just dropped an Agent Deck action on shows its picture** instead of the default image with "1:" on it, within about 3 seconds.
 - **Cmd+Option+K (Ctrl+Alt+K) opens the Agent Deck panel when the Stream Deck connected after Orca.** It used to say "Stream Deck not connected" until the Orca plugin reconnected. Each press now also leaves one line in the plugin log saying how it ended.
 - **Panes in a folder workspace (Orca 1.4.280) get their tab found correctly** when the deck switches to them and in the pane list. Their ids contain a colon, which the deck used to cut in the wrong place.
+- **On Windows, a Stream Deck plugin that starts while the Orca plugin is reading its discovery file now starts its bridge**, for example OpenDeck started next to the Elgato app. Windows refused to replace the open file, and the new plugin gave up.
+- **Agent Deck can be listed in Orca's plugin directory.** The catalog of 0.4.0 still pointed at the listing images of older releases, which no longer matched the new Jewel art, so Orca's checks refused it.
 
 ### Removed
 
 - **The `ORCA_DECK_BRIDGE_PORTS` setting.**
 - **The Auto-fill button in the key settings.** A key shows the pane you pinned to it, or nothing; Unassign empties it. Auto-fill had been off since 0.1.0, so no key changes.
+
+## [0.4.1] - 2026-11-29
+
+Folded into 1.0.0, which has the full notes. A fix for the Orca plugin directory listing. Coming from 0.3 or earlier, update the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin together.
+
+## [0.4.0] - 2026-11-29
+
+Folded into 1.0.0, which has the full notes. Breaking: the Stream Deck plugin (Elgato Stream Deck app or OpenDeck) and the Orca plugin must both be updated together, to 0.4.0 or later.
 
 ## [0.3.2] - 2026-11-22
 
