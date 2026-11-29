@@ -715,6 +715,60 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(marks.showAlert).not.toHaveBeenCalled();
   });
 
+  it('the id is not in the list and one account has the saved name: shown by name, ✗「設定を確認 / PI で選び直す」on both presses, never switched', async () => {
+    const { key, shown, call } = await switchKey({
+      settings: { accountId: 'old-copy', name: 'secret' },
+    });
+    expect(key.setting('K1')).toMatchObject({ accountId: 'old-copy' });
+    // The numbers shown are the account found by name (id-1 is「secret」), marked as missing.
+    expect(key.view('K1')).toMatchObject({
+      matchedByName: true,
+      accountMissing: true,
+      weekly: { remaining: 50 },
+    });
+    setImageOf(shown).mockClear();
+    const e = ev('K1');
+    await key.onKeyDown(e.event);
+    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    expect(sentImages(shown).at(-1)).toContain('PI で選び直す');
+    expect(sentImages(shown).at(-1)).not.toContain('切替?');
+    vi.advanceTimersByTime(1000);
+    await key.onKeyDown(e.event);
+    expect(sentImages(shown).at(-1)).toContain(SWITCH_UNCONFIRMED_MARK);
+    expect(call).not.toHaveBeenCalled();
+    const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
+    expect(marks.showAlert).toHaveBeenCalledTimes(2);
+    expect(marks.showOk).not.toHaveBeenCalled();
+    const lines = await logLines();
+    expect(lines.filter((l) => l.includes('account read by name'))).toHaveLength(2);
+    expect(lines.some((l) => l.includes('switch: armed'))).toBe(false);
+    // The PI is told the key's id is not in the list and that it was read by name.
+    ui.sendToPropertyInspector.mockClear();
+    await key.onPropertyInspectorDidAppear({ action: { id: 'K1' } });
+    const told = ui.sendToPropertyInspector.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(told).toMatchObject({
+      accountMissing: true,
+      matchedByName: true,
+      accountId: 'old-copy',
+    });
+  });
+
+  it('the id is not in the list and no account has the saved name: 「アカウントなし」as before, never switched', async () => {
+    const { key, shown, call } = await switchKey({
+      settings: { accountId: 'old-copy', name: 'renota' },
+    });
+    expect(key.view('K1')).toMatchObject({ accountMissing: true });
+    expect(key.view('K1').matchedByName).toBeUndefined();
+    expect(lastSvg(shown)).toContain('アカウント不在');
+    setImageOf(shown).mockClear();
+    const e = ev('K1');
+    await key.onKeyDown(e.event);
+    vi.advanceTimersByTime(1000);
+    await key.onKeyDown(e.event);
+    expect(sentImages(shown).at(-1)).toContain('アカウントなし');
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it('name and account differ (the 0.3.5 mark): ✗「ずれ」, never switched', async () => {
     const { key, shown, call } = await switchKey({ settings: { name: 'flux' } });
     setImageOf(shown).mockClear();

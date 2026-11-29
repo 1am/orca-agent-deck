@@ -403,6 +403,51 @@ function quotaFooterCases(): { label: string; q: QuotaView }[] {
   return cases;
 }
 
+describe("quota key: an account that is not in Orca's list (0.3.15)", () => {
+  const missing = (o: Partial<QuotaView> = {}): QuotaView =>
+    ({
+      index: 6,
+      provider: 'claude',
+      name: 'renota',
+      active: false,
+      level: 'unknown',
+      session: null,
+      weekly: null,
+      fable: null,
+      accountMissing: true,
+      stale: false,
+      waiting: false,
+      footer: { kind: 'none', text: 'アカウント不在' },
+      expression: 'sleepy',
+      ...o,
+    }) as QuotaView;
+
+  it('the notice in the middle and the footer「アカウント不在」(not「未取得」), no bars', () => {
+    const svg = renderQuotaKey(missing());
+    expect(svg).toContain('アカウント');
+    expect(svg).toContain('なし');
+    expect(svg).toContain('>アカウント不在<');
+    expect(svg).not.toContain('未取得');
+    expect(svg).not.toContain('renota2021');
+  });
+
+  it('a key read by name (its id not in the list) keeps its footer: nothing says 不在, the number is shown', () => {
+    const svg = renderQuotaKey(
+      missing({
+        accountMissing: true,
+        matchedByName: true,
+        level: 'normal',
+        weekly: { remaining: 42, resetsAt: Date.UTC(2026, 10, 30, 12) },
+        footer: { kind: 'reset', text: 'あと2日', letter: '週' },
+        expression: 'neutral',
+      }),
+    );
+    expect(svg).not.toContain('アカウント不在');
+    expect(svg).not.toContain('なし');
+    expect(svg).toContain('42');
+  });
+});
+
 describe('quota footer width', () => {
   it('every footer stays inside the 4 px margins, measured as drawn (x + textWidth * TEXT_INK_SCALE)', () => {
     const cases = quotaFooterCases();

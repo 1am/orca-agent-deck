@@ -245,7 +245,9 @@
         if (m.accountId && !present) {
           const op = document.createElement('option');
           op.value = m.accountId;
-          op.textContent = 'アカウントが見つからない';
+          op.textContent = m.matchedByName
+            ? 'アカウントが見つからない (名前で表示中)'
+            : 'アカウントが見つからない';
           $('account').appendChild(op);
         }
         $('account').value = m.accountId || (choices[0] && choices[0].id) || '';
@@ -300,13 +302,14 @@
         const tr = document.createElement('tr');
         const td1 = document.createElement('td');
         td1.colSpan = 2;
-        td1.textContent = m.providerError
-          ? '状態'
-          : m.waiting
-            ? 'Orca の再試行'
-            : m.stale
-              ? '最後に読めた時刻'
-              : '次のリセット';
+        td1.textContent =
+          m.providerError || (m.accountMissing && !m.matchedByName)
+            ? '状態'
+            : m.waiting
+              ? 'Orca の再試行'
+              : m.stale
+                ? '最後に読めた時刻'
+                : '次のリセット';
         const td2 = document.createElement('td');
         td2.textContent = m.providerError ? 'サインイン' : m.footer.text || '—';
         td2.className = m.providerError || m.waiting || m.stale ? 'warn' : '';
@@ -314,13 +317,15 @@
         tr.appendChild(td2);
         $('values').appendChild(tr);
         $('stamp').textContent =
-          (m.accountMissing
-            ? 'アカウントが見つかりません。設定で選び直してください · '
-            : m.needsSignIn
-              ? '切り替えません: Orca でサインインが必要です · '
-              : m.nameMismatch || m.identityMismatch
-                ? '切り替えません: 名前と中身が食い違っています · '
-                : '') +
+          (m.matchedByName
+            ? 'id が一覧に無いため、同じ名前のアカウントの数字を出しています (切り替えません)。設定で選び直してください · '
+            : m.accountMissing
+              ? 'アカウントが見つかりません。設定で選び直してください · '
+              : m.needsSignIn
+                ? '切り替えません: Orca でサインインが必要です · '
+                : m.nameMismatch || m.identityMismatch
+                  ? '切り替えません: 名前と中身が食い違っています · '
+                  : '') +
           (provider === 'claude' && m.active ? '使用中のアカウント · ' : '') +
           (m.providerError
             ? 'サインインが切れています'

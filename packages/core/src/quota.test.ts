@@ -445,6 +445,91 @@ describe('quotaView', () => {
       quotaView(3, { last: null, fresh: { accounts: [read('ok')], at: T }, now: T }),
     ).toMatchObject({ level: 'unknown', footer: { kind: 'none' } });
   });
+
+  describe("0.3.15: an id that is not in Orca's list (the renota key)", () => {
+    const accounts = [
+      read('ok', { index: 1, id: 'a1', defaultName: 'dev', weekly: win2(11) }),
+      read('ok', { index: 2, id: 'a2', defaultName: 'renota2021', weekly: win2(22) }),
+      read('ok', { index: 3, id: 'a3', defaultName: 'masa', weekly: win2(33) }),
+    ];
+    const fresh = { accounts, at: T };
+    const v = (o: { accountId: string; name?: string | null }) =>
+      quotaView(1, { last: null, fresh, now: T, ...o });
+
+    it('id in the list: that account, no missing mark, as before', () => {
+      const byId = v({ accountId: 'a2', name: 'renota' });
+      expect(byId).toMatchObject({ weekly: win2(22), nameMismatch: true });
+      expect(byId.accountMissing).toBeUndefined();
+      expect(byId.matchedByName).toBeUndefined();
+    });
+
+    it('id not in the list, exactly one account with the saved name: its numbers, marked (display only)', () => {
+      expect(v({ accountId: 'old-copy', name: 'renota2021' })).toMatchObject({
+        index: 2,
+        name: 'renota2021',
+        weekly: win2(22),
+        accountMissing: true,
+        matchedByName: true,
+        nameMismatch: false,
+        footer: { kind: 'reset', letter: '週' },
+      });
+      expect(v({ accountId: 'old-copy', name: 'renota2021' }).level).toBe('normal');
+    });
+
+    it('two accounts with the saved name: not in the list, the footer says so', () => {
+      const two = {
+        accounts: [
+          ...accounts,
+          read('ok', { index: 4, id: 'a4', defaultName: 'masa', weekly: win2(44) }),
+        ],
+        at: T,
+      };
+      const m = quotaView(1, {
+        last: null,
+        fresh: two,
+        now: T,
+        accountId: 'old-copy',
+        name: 'masa',
+      });
+      expect(m).toMatchObject({
+        accountMissing: true,
+        weekly: null,
+        level: 'unknown',
+        footer: { kind: 'none', text: 'アカウント不在' },
+      });
+    });
+
+    it('no account with the saved name (the renota key: renota ≠ renota2021): not in the list, the footer says so', () => {
+      expect(v({ accountId: 'old-copy', name: 'renota' })).toMatchObject({
+        name: 'renota',
+        accountMissing: true,
+        weekly: null,
+        level: 'unknown',
+        stale: false,
+        footer: { kind: 'none', text: 'アカウント不在' },
+      });
+    });
+
+    it('an empty saved name never matches', () => {
+      expect(v({ accountId: 'old-copy', name: null })).toMatchObject({
+        accountMissing: true,
+      });
+      expect(v({ accountId: 'old-copy', name: '  ' }).matchedByName).toBeUndefined();
+    });
+
+    it('the match is exact and trimmed, and never by local-part prefix', () => {
+      expect(v({ accountId: 'old-copy', name: ' renota2021 ' }).matchedByName).toBe(true);
+      expect(v({ accountId: 'old-copy', name: 'renota202' }).matchedByName).toBeUndefined();
+    });
+
+    it('matchAccountByName: one exact local-part name, else null', async () => {
+      const { matchAccountByName } = await import('./quota.ts');
+      expect(matchAccountByName(fresh, 'renota2021')?.id).toBe('a2');
+      expect(matchAccountByName(fresh, 'renota')).toBeNull();
+      expect(matchAccountByName(fresh, '')).toBeNull();
+      expect(matchAccountByName(null, 'renota2021')).toBeNull();
+    });
+  });
 });
 
 describe('providerQuotaView', () => {

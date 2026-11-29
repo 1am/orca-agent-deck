@@ -105,6 +105,11 @@ export interface QuotaView {
   providerError?: QuotaProviderError | null;
   /** The configured account id is no longer in Orca's list. */
   accountMissing?: boolean;
+  /**
+   * The id is not in Orca's list but exactly one account has the key's saved name (0.3.15): that
+   * account's numbers are shown. Display only: the press never switches a key matched by name.
+   */
+  matchedByName?: boolean;
   /** The configured short name differs from the account's current local-part name. */
   nameMismatch?: boolean;
   /** Orca says the account needs a sign-in (0.3.15): shown in the inspector, never switched to. */
@@ -138,6 +143,23 @@ export function quotaName(
   const f = (fallback ?? '').trim();
   if (f && !/[@\s]/.test(f)) return f;
   return `A${index}`;
+}
+
+/** The footer of a key whose account id is not in Orca's list (0.3.15): it says why there is no number. */
+export const QUOTA_ACCOUNT_MISSING = 'アカウント不在';
+
+/**
+ * The one account whose local-part name is exactly the key's saved name (null when the name is empty,
+ * or when no account or more than one has it). Only for a key whose id is not in Orca's list.
+ */
+export function matchAccountByName(
+  read: QuotaRead | null,
+  name?: string | null,
+): QuotaAccount | null {
+  const wanted = (name ?? '').trim();
+  if (!read || !wanted) return null;
+  const matches = read.accounts.filter((a) => a.defaultName === wanted && a.id !== null);
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 /** Only the local part of an e-mail address, bounded so no whole address can survive this module. */
@@ -436,14 +458,26 @@ export function quotaView(
   },
 ): QuotaView {
   const now = o.now ?? Date.now();
+  const configuredId = o.accountId ?? null;
+  const byId = (read: QuotaRead | null, id: string | null): QuotaAccount | null =>
+    id === null ? null : (read?.accounts.find((a) => a.id === id) ?? null);
+  // An id that is not in the latest successful list is read by name when exactly one account has the
+  // key's saved name (0.3.15). Display only: `accountMissing` stays true, so the press never switches.
+  const idInList =
+    configuredId !== null && o.fresh !== null && byId(o.fresh, configuredId) !== null;
+  const byName =
+    configuredId !== null && !idInList && o.fresh !== null
+      ? matchAccountByName(o.fresh, o.name)
+      : null;
+  const id = idInList ? configuredId : (byName?.id ?? configuredId);
   const find = (read: QuotaRead | null): QuotaAccount | null =>
-    o.accountId
-      ? (read?.accounts.find((a) => a.id === o.accountId) ?? null)
+    configuredId !== null
+      ? byId(read, id)
       : (read?.accounts.find((a) => a.index === index) ?? null);
   const last = find(o.last);
   const fresh = find(o.fresh);
   // A configured id that disappeared from a successful list is missing: never fall onto another account.
-  if (o.accountId && o.fresh !== null && fresh === null) {
+  if (configuredId !== null && o.fresh !== null && fresh === null) {
     return {
       index,
       provider: 'claude',
@@ -456,7 +490,7 @@ export function quotaView(
       accountMissing: true,
       stale: false,
       waiting: false,
-      footer: { kind: 'none', text: '' },
+      footer: { kind: 'none', text: QUOTA_ACCOUNT_MISSING },
       expression: 'sleepy',
     };
   }
@@ -502,6 +536,8 @@ export function quotaView(
     session: a?.session ?? null,
     weekly: a?.weekly ?? null,
     fable: a?.fable ?? null,
+    // A key read by name (its id is not in Orca's list) keeps the missing mark; the press refuses it.
+    ...(byName !== null ? { accountMissing: true, matchedByName: true } : {}),
     nameMismatch:
       configured !== '' && identity?.defaultName != null && configured !== identity.defaultName,
     needsSignIn: identity?.needsSignIn === true,

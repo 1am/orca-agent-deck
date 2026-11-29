@@ -893,7 +893,8 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const highContrast = o.highContrast === true;
   const provider = q.provider ?? 'claude';
   const signin = q.providerError === 'signin';
-  const missing = q.accountMissing === true;
+  // A key read by name (its id is not in Orca's list) shows that account's numbers, not the notice.
+  const missing = q.accountMissing === true && q.matchedByName !== true;
   const value = signin || missing ? null : (q.weekly?.remaining ?? null);
   const color = signin || missing ? QUOTA_WAITING : quotaAccent(q, value, highContrast);
   let digitSize = 34;
@@ -959,7 +960,12 @@ export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
           .join('');
   const staleFooter = q.footer.kind === 'last' || q.footer.kind === 'retry';
   const footerInk = staleFooter ? DIM : INK;
-  const layout = signin || missing ? { text: '', x: MX, glyph: null } : quotaFooterLayout(q);
+  // An account that is not in Orca's list says so in its footer (0.3.15); a sign-in expiry has none.
+  const layout = missing
+    ? { text: q.footer.text, x: MX, glyph: null }
+    : signin
+      ? { text: '', x: MX, glyph: null }
+      : quotaFooterLayout(q);
   const glyph =
     layout.glyph === 'reset'
       ? resetGlyph(footerInk, 18)

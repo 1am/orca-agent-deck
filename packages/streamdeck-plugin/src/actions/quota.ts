@@ -67,6 +67,11 @@ export const SWITCH_WHEN_POLICY_UNKNOWN = false;
  */
 export const SWITCH_UNCONFIRMED_MARK = '✗ 設定を確認';
 export const SWITCH_UNCONFIRMED_NOTE = 'Orca の設定';
+/**
+ * The same ✗ for a key whose account was found by its name because its id is not in Orca's list
+ * (0.3.15): the numbers shown are that account's, but only the PI's choice binds a key to an account.
+ */
+export const SWITCH_BY_NAME_NOTE = 'PI で選び直す';
 
 /**
  * Where the inspector's confirmation「Orca の設定を Never restart にした」lives: the Stream Deck
@@ -371,6 +376,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
       account: this.setting(id).account,
       accountId: this.setting(id).accountId,
       accountMissing: v.accountMissing ?? false,
+      matchedByName: v.matchedByName ?? false,
       nameMismatch: v.nameMismatch ?? false,
       needsSignIn: v.needsSignIn ?? false,
       identityMismatch: v.identityMismatch ?? false,
@@ -421,6 +427,12 @@ export class QuotaKey extends InfoKey<QuotaView> {
     }
     // What cannot be switched to is said at once, without asking first (Orca refuses these too).
     const accountId = s.accountId;
+    if (v.matchedByName) {
+      // 0.3.15: the id is not in Orca's list; the numbers are another account's, found by name. Never switched.
+      trace('switch: not (account read by name, id not in the list)');
+      await say(SWITCH_UNCONFIRMED_MARK, SWITCH_BY_NAME_NOTE);
+      return 'failed';
+    }
     if (!accountId || v.accountMissing) {
       trace('switch: not (no account id)');
       await say('✗ 切り替えず', 'アカウントなし');
