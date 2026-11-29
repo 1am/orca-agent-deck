@@ -16,6 +16,8 @@ const { KEPT_MS } = await import('./info-key.ts');
 const { SWITCH_ASK_MS, SWITCH_MARK_MS, SWITCH_WHEN_POLICY_UNKNOWN } = await load();
 const { SWITCH_UNCONFIRMED_MARK } = await load();
 const { RuntimeError, selectClaudeAccount } = await import('@orca-agent-deck/adapter-runtime');
+type RunningSessionsPolicyRead =
+  import('@orca-agent-deck/adapter-runtime').RunningSessionsPolicyRead;
 
 // Shape of `orca account list --json`; made-up values. The e-mail must never show up anywhere.
 const T = Date.UTC(2026, 10, 28, 12, 0);
@@ -487,7 +489,7 @@ describe('quota key', () => {
     const e = ev('K1');
     const marks = (e.event as { action: { showOk: Mock; showAlert: Mock } }).action;
     fail = true;
-    vi.advanceTimersByTime(120_000);
+    await pastPace(120_000, false); // no tick before the press: the press itself reads, due, and fails
     await key.onKeyDown(e.event);
     expect(exec).toHaveBeenCalledTimes(2);
     expect(marks.showOk).not.toHaveBeenCalled();
@@ -607,10 +609,16 @@ describe('quota key: a Claude key is pointed at the account its name names (0.3.
       throw new Error(`unexpected ${method}`);
     });
     const { QuotaKey, accountListSource, accountSwitcher } = await load();
+    // No Orca settings file in these tests: the fake reader says so (nothing real is spawned).
+    const fileReader = vi.fn(async () => ({
+      policy: null,
+      source: 'none' as const,
+      reason: 'no_file' as const,
+    }));
     const key = new QuotaKey(
       async () => ({}) as never,
       accountListSource(exec),
-      accountSwitcher({ call }),
+      accountSwitcher({ call }, fileReader),
     );
     const shown = new Map<string, ReturnType<typeof ev>>();
     for (const k of keys) {
@@ -679,7 +687,7 @@ describe('quota key: a Claude key is pointed at the account its name names (0.3.
     // Not a switch: the repoint called nothing on Orca.
     expect(d.call).not.toHaveBeenCalled();
     // A later read (due again) writes nothing more: every key already is where its name points.
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await d.key.onKeyDown(ev('K-masa').event);
     expect(writes(d.shown.get('K-renota')!)).toHaveLength(1);
     expect(await repointLines()).toHaveLength(3);
@@ -775,7 +783,7 @@ describe('quota key: a Claude key is pointed at the account its name names (0.3.
     const d = await pointedDeck([TODAY[0]!]);
     expect(writes(d.shown.get('K-renota')!)).toHaveLength(1); // the appear read succeeded: already pointed
     d.setFailing(true);
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     // The app brings the old id back (profile restore) while the list cannot be read.
     await d.key.onDidReceiveSettings(ev('K-renota', {}, TODAY[0]!.settings).event as never);
     expect(d.key.setting('K-renota').accountId).toBe('ffff99');
@@ -791,7 +799,7 @@ describe('quota key: a Claude key is pointed at the account its name names (0.3.
     await d.key.onKeyDown(ev('K-renota').event);
     expect(d.key.setting('K-renota').accountId).toBe('ffff99');
     // The due read succeeds: pointed again, once.
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await d.key.onKeyDown(ev('K-renota').event);
     expect(d.key.setting('K-renota').accountId).toBe('aaaa01');
     expect(writes(d.shown.get('K-renota')!)).toHaveLength(2);
@@ -826,7 +834,7 @@ describe('quota key: a Claude key is pointed at the account its name names (0.3.
     await d.key.onDidReceiveSettings(
       ev('K-masa', {}, { ...TODAY[3]!.settings, accountId: 'aaaa01' }).event as never,
     );
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await d.key.onKeyDown(e.event);
     expect(d.key.setting('K-masa').accountId).toBe('dddd04');
     expect(d.call).not.toHaveBeenCalled();
@@ -845,6 +853,15 @@ async function switchKey(
     policy?: 'keep' | 'ask' | 'restart';
     /** `settings.get` throws (the call fails) instead of answering. */
     policyFails?: boolean;
+    /**
+     * 0.3.16: what Orca's settings file says (the runtime does not publish the key). `undefined`
+     * = the file is not there (no spawn: the default of the tests, so nothing real is touched);
+     * an object = the fake file reader's answer.
+     */
+    file?: {
+      policy: 'keep' | 'ask' | 'restart' | null;
+      reason?: 'spawn_failed' | 'exit' | 'timeout' | 'bad_value' | 'no_file' | 'no_profile';
+    };
     /** The Stream Deck global settings, as the app holds them (the confirmation lives there). */
     globals?: Record<string, unknown>;
     /** 0.3.16: from `failRead` on, every read of the list throws (the key keeps its last good values). */
@@ -883,7 +900,16 @@ async function switchKey(
     throw new Error(`unexpected ${method}`);
   });
   const { QuotaKey, accountListSource, accountSwitcher } = await load();
-  const switcher = accountSwitcher({ call });
+  const fileReader = vi.fn(async (): Promise<RunningSessionsPolicyRead> =>
+    o.file === undefined
+      ? { policy: null, source: 'none', reason: 'no_file' }
+      : {
+          policy: o.file.policy,
+          source: o.file.policy === null ? 'none' : 'file',
+          reason: o.file.reason,
+        },
+  );
+  const switcher = accountSwitcher({ call }, fileReader);
   const key = new QuotaKey(
     async () => ({}) as never,
     accountListSource(exec),
@@ -900,6 +926,7 @@ async function switchKey(
     exec,
     call,
     switcher,
+    fileReader,
     globals,
     setGlobal,
     setActive: (id: string) => (activeId = id),
@@ -917,6 +944,15 @@ async function twoPresses(key: { onKeyDown(e: never): Promise<void> }, ms = 1000
 const logLines = async () => {
   const { default: sd } = await import('@elgato/streamdeck');
   return vi.mocked(sd.logger.info).mock.calls.map((c) => String(c[0]));
+};
+/**
+ * Moves the clock past the two-minute pace without running the 1 s repaint tick 120 times (each
+ * tick redraws every key; that made this file four times slower than 0.3.15's). The clock is set
+ * forward, then one tick runs (so a read that is due happens, as it does on the deck).
+ */
+const pastPace = async (ms = 120_000, tick = true) => {
+  vi.setSystemTime(Date.now() + ms);
+  if (tick) await vi.advanceTimersByTimeAsync(1000);
 };
 const sentImages = (e: ReturnType<typeof ev>) =>
   setImageOf(e).mock.calls.map((c) => decodeURIComponent(String(c[0])));
@@ -994,6 +1030,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(lines.filter((l) => l.startsWith('press'))).toEqual([
       'press Quota key=K1',
       'press Quota key=K1 settings.get: running sessions=keep',
+      'press Quota key=K1 switch: running sessions=keep source=rpc',
       'press Quota key=K1 accounts.selectClaude: ok active=id-1',
       'press Quota key=K1 account list: ok active=id-1 (switched)',
       expect.stringMatching(/^press Quota key=K1 -> ok \d+ms$/),
@@ -1066,7 +1103,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       failRead: () => failing,
     });
     failing = true;
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     // The app restores the profile's old id (copied key, profile restore) after the read failed.
     await key.onDidReceiveSettings(
       ev('K1', {}, { accountId: 'old-copy', name: 'secret' }).event as never,
@@ -1090,7 +1127,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(false);
     // A fresh read that succeeds points the key again.
     failing = false;
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await key.onKeyDown(e.event);
     expect(key.setting('K1').accountId).toBe('id-1');
     expect(saved(shown)).toHaveBeenCalledTimes(1);
@@ -1168,7 +1205,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       ),
     );
     const key = new QuotaKey(async () => ({}) as never, accountListSource(exec), {
-      policy: async () => 'keep',
+      policy: async () => ({ policy: 'keep', source: 'rpc' }),
       select,
     });
     const shown = ev('K1', {}, { accountId: 'id-1', name: 'secret' });
@@ -1430,7 +1467,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     // after the two-minute pace the key sees it, and the next two presses refuse.
     await key.onSendToPlugin(ev('K1', { type: 'confirm', on: false }).event);
     setActive('id-2');
-    await vi.advanceTimersByTimeAsync(125_000);
+    await pastPace(125_000);
     expect(key.view('K1').active).toBe(false);
     setImageOf(shown).mockClear();
     await twoPresses(key);
@@ -1464,7 +1501,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       const e = ev('K1');
       failing = true;
       // The due read fails: that press is the alert, as before. The next one (inside the interval) reads nothing.
-      vi.advanceTimersByTime(120_000);
+      await pastPace();
       await r.key.onKeyDown(e.event);
       const marks = (e.event as { action: { showAlert: Mock } }).action;
       expect(marks.showAlert).toHaveBeenCalledTimes(1);
@@ -1514,7 +1551,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       await r.key.onKeyDown(e.event); // armed on the good list
       expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
       failing = true;
-      vi.advanceTimersByTime(120_000);
+      await pastPace();
       await r.key.onKeyDown(e.event); // due: fails, the alert
       vi.advanceTimersByTime(1000);
       setImageOf(r.shown).mockClear();
@@ -1585,10 +1622,10 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       const r = await switchKey({ policy: 'keep', failRead: () => failing });
       const e = ev('K1');
       failing = true;
-      vi.advanceTimersByTime(120_000);
+      await pastPace();
       await r.key.onKeyDown(e.event);
       failing = false;
-      vi.advanceTimersByTime(120_000);
+      await pastPace();
       vi.mocked((await import('@elgato/streamdeck')).default.logger.info).mockClear();
       await r.key.onKeyDown(e.event);
       expect((await logLines()).some((l) => l.includes('switch: armed'))).toBe(true);
@@ -1659,7 +1696,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
       },
     ];
     exec.mockImplementation(async () => JSON.stringify(limited));
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await key.onWillAppear(ev('K2', {}, { accountId: 'id-1' }).event);
     const all = (await logLines()).filter((l) => l.startsWith('claude quota: account'));
     // The read's four lines, from its rate-limited one (earlier tests' keys may log their own before).
@@ -1675,7 +1712,7 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
     expect(statusLines.join('\n')).not.toContain('example');
     expect(key.view('K1').footer).toEqual({ kind: 'retry', text: '待機 22:00' }); // the retry clock, not the 21:00 failure
     // The same lines again on the next read: the rate-limited line is not logged twice.
-    vi.advanceTimersByTime(120_000);
+    await pastPace();
     await key.onWillAppear(ev('K3', {}, { accountId: 'id-1' }).event);
     expect(
       (await logLines()).filter((l) => l.includes('account 1 status=error errorKind=rateLimited')),

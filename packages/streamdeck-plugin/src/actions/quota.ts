@@ -24,9 +24,10 @@ import {
 } from '@orca-agent-deck/core';
 import {
   readClaudeRunningSessionsPolicy,
+  runningSessionsPolicyFileReader,
   selectClaudeAccount,
   type AccountSwitchTrace,
-  type ClaudeRunningSessionsPolicy,
+  type RunningSessionsPolicyRead,
 } from '@orca-agent-deck/adapter-runtime';
 import { InfoKey, type PressResult } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
@@ -86,18 +87,28 @@ export type SwitchConfirmStore = {
 
 /** The two runtime calls a switch makes; the real ones are made from the runtime client (`accountSwitcher`). */
 export type AccountSwitcher = {
-  policy: (trace: AccountSwitchTrace) => Promise<ClaudeRunningSessionsPolicy | null>;
+  /** The running-sessions policy: from `settings.get`, else from Orca's settings file (0.3.16); `policy` null = not known. */
+  policy: (trace: AccountSwitchTrace) => Promise<RunningSessionsPolicyRead>;
   select: (
     accountId: string,
     trace: AccountSwitchTrace,
   ) => Promise<{ ok: true; activeAccountId: string | null } | { ok: false; error: string }>;
 };
 
-/** The switch calls through a runtime client (the socket B already reads through; no plugin A needed). */
-export const accountSwitcher = (client: {
-  call(method: string, params: Record<string, unknown>): Promise<unknown>;
-}): AccountSwitcher => ({
-  policy: (trace) => readClaudeRunningSessionsPolicy(client, trace),
+/**
+ * The switch calls through a runtime client (the socket B already reads through; no plugin A
+ * needed). The policy is read from `settings.get` first; when the runtime does not publish the key
+ * (it does not, today) it is read from Orca's settings file with `/usr/bin/sqlite3` — read only,
+ * no shell, 2 s — and logged with where it came from (`rpc` / `file` / `none`).
+ */
+export const accountSwitcher = (
+  client: {
+    call(method: string, params: Record<string, unknown>): Promise<unknown>;
+  },
+  /** The file reader; the real one unless a test hands its own. */
+  fileReader: () => Promise<RunningSessionsPolicyRead> = runningSessionsPolicyFileReader(),
+): AccountSwitcher => ({
+  policy: (trace) => readClaudeRunningSessionsPolicy(client, trace, fileReader),
   select: (accountId, trace) => selectClaudeAccount(client, accountId, trace),
 });
 
@@ -561,7 +572,15 @@ export class QuotaKey extends InfoKey<QuotaView> {
     // The store is read once at start; read it again so a confirmation set on another key counts now.
     await this.readConfirmation();
     // The real calls never throw; a route that does is read as "not known" / "refused".
-    const policy = await this.switcher.policy(trace).catch(() => null);
+    const read: RunningSessionsPolicyRead = await this.switcher.policy(trace).catch(() => ({
+      policy: null,
+      source: 'none',
+    }));
+    const policy = read.policy;
+    // One line: the value and where it came from (rpc / file / none), with the file's reason word when it is none.
+    trace(
+      `switch: running sessions=${policy ?? 'not known'} source=${read.source}${read.reason ? ` (${read.reason})` : ''}`,
+    );
     if (policy !== 'keep' && !(policy === null && this.switchConfirmedOrUnknown())) {
       const why =
         policy === null
@@ -585,8 +604,8 @@ export class QuotaKey extends InfoKey<QuotaView> {
     }
     // A fresh read past the shared pace: what is active now decides, not Orca's reply alone.
     await quotaCache().refresh(true);
-    const read = quotaCache().current;
-    const activeId = read?.accounts.find((a) => a.active)?.id ?? null;
+    const accountRead = quotaCache().current;
+    const activeId = accountRead?.accounts.find((a) => a.active)?.id ?? null;
     const outcome = quotaCache().outcome;
     const switched = outcome === 'ok' && activeId === accountId;
     trace(

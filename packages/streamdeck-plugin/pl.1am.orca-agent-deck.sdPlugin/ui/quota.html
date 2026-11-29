@@ -326,11 +326,11 @@
                 : m.nameMismatch || m.identityMismatch
                   ? '切り替えません: 名前と中身が食い違っています · '
                   : '') +
-          (provider === 'claude' && m.active ? '使用中のアカウント · ' : '') +
+          (provider === 'claude' && m.active ? '使用中 · ' : '') +
           (m.providerError
             ? 'サインインが切れています'
             : m.stale
-              ? '読めなかったので前の値を表示しています'
+              ? '読めなかったので前の値です'
               : m.waiting
                 ? '上限に当たって待っています'
                 : '更新 ' + new Date().toLocaleTimeString());

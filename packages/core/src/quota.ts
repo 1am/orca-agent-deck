@@ -5,6 +5,7 @@
  * logged or drawn. A Claude account is known by its position (1..4) in Orca's account list;
  * Codex and Grok are provider-wide reads.
  */
+import { createHash } from 'node:crypto';
 import type { ClaudeExpression } from './claude-character.ts';
 
 /** Below this remaining share a window counts as warning (注意); below WARN/4... see `QUOTA_LEVELS`. */
@@ -50,6 +51,13 @@ export interface QuotaAccount {
   active: boolean;
   /** Default display name: only the part before @ of the account's e-mail address (never the address itself). */
   defaultName?: string | null;
+  /**
+   * A fingerprint (sha256, cut) of the account's e-mail address and organization name together:
+   * two rows with the same fingerprint are the same account (0.3.16, `matchAccountForName`, for a
+   * list that shows one account twice). The address and the name themselves never leave
+   * `parseAccountList`; the fingerprint cannot be turned back into them.
+   */
+  same?: string | null;
   /** Orca's read of this account: 'ok', or 'error' (waiting: rate limited, retried at `retryAt`). */
   status: 'ok' | 'error' | 'missing';
   retryAt: number | null;
@@ -84,6 +92,12 @@ export interface QuotaRead {
   providers?: Partial<Record<QuotaProviderKey, ProviderQuota>>;
   /** When this read was taken (epoch ms). */
   at: number;
+  /**
+   * Orca listed more Claude accounts than the four a deck shows (0.3.16): the list here is the
+   * first four only, so a key whose id is one of the others only looks missing. Nothing is pointed
+   * again on such a list (`repointQuotaAccount` answers null); the keys show as before.
+   */
+  truncated?: boolean;
 }
 
 /** What a key shows: one account, with the age of the numbers when they are not fresh. */
@@ -175,32 +189,73 @@ export function nameFitsLocalPart(name: string, localPart: string | null | undef
 }
 
 /**
- * The account a key's saved name points to (0.3.16): (i) exactly one account whose local part is that
- * name; else (ii) when the name is 6 characters or fewer, exactly one whose local part begins with it.
- * 0 or 2+ matches, an empty name, a row without an id: null. `how` says which rule found it.
+ * The account a key's saved name points to (0.3.16): (i) exactly one account whose local part is
+ * that name; else (ii) when the name is 6 characters or fewer, exactly one whose local part begins
+ * with it. 0 or 2+ matches, an empty name, a row without an id: null. `how` says which rule found it.
+ * (iii) One rule more (verify-0316 item 7): when (i), or else (ii), finds two or more rows and they
+ * all are the same account — the same e-mail address (local part and domain) and the same
+ * organization name, none of them empty — they count as one: the active row, else the newest by
+ * `createdAt`. One e-mail or organization that differs, is missing or unreadable, and the name
+ * names no account (as before): nothing is guessed. `how` is then `duplicate`.
  */
 export function matchAccountForName(
   read: QuotaRead | null,
   name?: string | null,
-): { account: QuotaAccount; how: 'exact' | 'prefix' } | null {
+): { account: QuotaAccount; how: 'exact' | 'prefix' | 'duplicate' } | null {
   const wanted = (name ?? '').trim();
   if (!read || !wanted) return null;
   const exact = matchAccountByName(read, wanted);
   if (exact) return { account: exact, how: 'exact' };
+  const one = sameAccountOne(
+    read.accounts.filter((a) => a.id !== null && a.defaultName === wanted),
+  );
+  if (one) return { account: one, how: 'duplicate' };
   if (wanted.length > QUOTA_NAME_MAX) return null;
   const prefixed = read.accounts.filter(
     (a) => a.id !== null && a.defaultName?.startsWith(wanted) === true,
   );
-  return prefixed.length === 1 ? { account: prefixed[0]!, how: 'prefix' } : null;
+  if (prefixed.length === 1) return { account: prefixed[0]!, how: 'prefix' };
+  const onePrefixed = sameAccountOne(prefixed);
+  if (onePrefixed) return { account: onePrefixed, how: 'duplicate' };
+  return null;
+}
+
+/** Whether two rows are the same account: the same e-mail address and organization (by fingerprint). */
+function sameAccount(a: QuotaAccount, b: QuotaAccount): boolean {
+  return !!a.same && a.same === b.same;
+}
+
+/**
+ * Of two or more rows that all are the same account (`sameAccount`), the one to show: the active
+ * row, else the newest by `createdAt` — and none when the rows are not all one account, are not
+ * all complete, or the newest `createdAt` is shared.
+ */
+function sameAccountOne(rows: QuotaAccount[]): QuotaAccount | null {
+  if (rows.length < 2) return null;
+  const first = rows[0]!;
+  if (!rows.every((r) => sameAccount(first, r))) return null;
+  const active = rows.filter((r) => r.active);
+  if (active.length === 1) return active[0]!;
+  if (active.length > 1) return null;
+  if (!rows.every((r) => r.createdAt != null)) return null;
+  const newest = Math.max(...rows.map((r) => r.createdAt!));
+  const top = rows.filter((r) => r.createdAt === newest);
+  return top.length === 1 ? top[0]! : null;
 }
 
 /**
  * Whether a key's saved name points at another account than `account` (0.3.16): the name is not
- * empty, the account has a local part, and `matchAccountForName` does not name that account.
+ * empty, the account has a local part, and the name does not fit that account. The name fits it
+ * when it is the account's whole local part (as 0.3.15 compared the strings: two accounts may
+ * share a local part, and a key whose id is one of them and whose name is that local part is
+ * right, not「ずれ」; verify-0316 M1) or when it is the account `matchAccountForName` names (by
+ * its beginning, or as the one row of a duplicated account). Otherwise it points elsewhere.
  */
 function namePointsElsewhere(read: QuotaRead | null, name: string, account: QuotaAccount): boolean {
   if (name === '' || account.defaultName == null) return false;
-  return matchAccountForName(read, name)?.account.id !== account.id;
+  if (account.defaultName === name) return false;
+  const m = matchAccountForName(read, name);
+  return m === null || m.account.id !== account.id;
 }
 
 /**
@@ -208,7 +263,8 @@ function namePointsElsewhere(read: QuotaRead | null, name: string, account: Quot
  * account its saved name points to (`matchAccountForName`) when the saved id is not in the list
  * (`missing`) or names another account than the saved name fits (`mismatch`). Null when nothing is to
  * change: no id yet (a number-only key is the legacy migration's), no name, no single account by
- * that name, or the saved id already is that account's.
+ * that name, or the saved id already is that account's (also when it is one row of a duplicated
+ * account the name names, `duplicate`).
  */
 export function repointQuotaAccount(
   read: QuotaRead | null,
@@ -217,8 +273,12 @@ export function repointQuotaAccount(
   accountId: string;
   account: number;
   reason: 'missing' | 'mismatch';
-  how: 'exact' | 'prefix';
+  how: 'exact' | 'prefix' | 'duplicate';
 } | null {
+  // A list longer than four is cut to the first four (the deck shows four): an id among the others
+  // only looks missing here, and a name may be the beginning of one of the first four. Nothing is
+  // pointed again on such a list (0.3.16, verify-0316 L4).
+  if (read?.truncated) return null;
   const m = o.accountId === null ? null : matchAccountForName(read, o.name);
   if (!m || m.account.id === null) return null;
   const current =
@@ -227,6 +287,15 @@ export function repointQuotaAccount(
     return { accountId: m.account.id, account: m.account.index, reason: 'missing', how: m.how };
   if (!namePointsElsewhere(read, (o.name ?? '').trim(), current)) return null;
   return { accountId: m.account.id, account: m.account.index, reason: 'mismatch', how: m.how };
+}
+
+/** Null unless both are given: an account with one of them missing cannot be told from another. */
+function sameFingerprint(mail: unknown, org: unknown): string | null {
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 320) : null);
+  const m = text(mail);
+  const o = text(org);
+  if (m === null || o === null) return null;
+  return createHash('sha256').update(`${m}\n${o}`).digest('hex').slice(0, 32);
 }
 
 /** Only the local part of an e-mail address, bounded so no whole address can survive this module. */
@@ -369,6 +438,10 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
       active: isActive,
       defaultName: emailLocalPart((a as { email?: unknown } | null)?.email),
       ...account(rec),
+      same: sameFingerprint(
+        (a as { email?: unknown } | null)?.email,
+        (a as { organizationName?: unknown } | null)?.organizationName,
+      ),
       needsSignIn: (a as { needsSignIn?: unknown } | null)?.needsSignIn === true,
       identityMismatch: (a as { identityMismatch?: unknown } | null)?.identityMismatch === true,
     });
@@ -377,6 +450,7 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
     accounts,
     providers: { codex: provider(limits['codex']), grok: provider(limits['grok']) },
     at: now,
+    ...(list.length > 4 ? { truncated: true } : {}),
   };
 }
 
