@@ -75,10 +75,12 @@ describe('the AI の残り inspector', () => {
       "$('confirm').onchange = () => send({ type: 'confirm', on: $('confirm').checked });",
     );
     expect(html.indexOf('id="confirmRow"')).toBeGreaterThan(html.indexOf('id="about"'));
-    // Without the confirmation the second press says so (what the PI's folded hint tells too).
+    // The hint says when the second press refuses, as the key does (verify-cf §5-1: "not readable"
+    // with the confirmation switches, so the sentence must say "no confirmation" for that case).
     expect(html).toContain(
-      'それ以外 (読めない・ask・restart) は ✗「設定を確認 / Orca の設定」で切り替えません。',
+      'Orca が設定を教えない・失敗で印もない、または ask / restart のときは ✗「設定を確認 / Orca の設定」で切り替えません。',
     );
+    expect(html).not.toContain('それ以外 (読めない・ask・restart)');
     expect(html).toContain('Orca を Ask に戻したら印も外してください');
     expect(/\.confirm\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
     // The checkbox is saved as `switch` and is on when the plugin does not say (0.3.15).
