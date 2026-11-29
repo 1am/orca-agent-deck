@@ -24,7 +24,8 @@ describe('the Orca Bot inspector', () => {
     expect(html).not.toMatch(/<h\d/);
     expect(html).not.toMatch(/<div[^>]*id="[^"]*"[^>]*hidden/);
     // What a press does (0.3.14): Orca comes forward, the Bot's workspace is shown (through plugin A
-    // 0.3.14+) and the open Home Chat is selected; the key says ✓ only when both happened.
+    // 0.3.14+) and the open Home Chat is selected; the key says ✓ when Orca accepted both — not a
+    // confirmation that the window showed it (0.3.14 verify, 中-1).
     const flat = (id: string) =>
       /<div id="id">([\s\S]*?)<\/div>/
         .exec(html.replace(`id="${id}"`, 'id="id"'))![1]!
@@ -34,7 +35,8 @@ describe('the Orca Bot inspector', () => {
     expect(press).toContain('押すと Orca を前に出し');
     expect(press).toContain('その Bot の作業場所に切り替えて、開いている Home Chat を選びます');
     expect(press).toContain('0.3.14 以降であること');
-    expect(press).toContain('切り替わったときだけ ✓');
+    expect(press).toContain('✓ は Orca が両方受け付けたとき (画面まで確認したわけではない)');
+    expect(press).not.toContain('切り替わったときだけ ✓'); // 0.3.14 as first written: not guaranteed (duplicate id, remote host)
     expect(press).toContain('chat は開きません');
     expect(press).not.toContain('表示しているときだけ'); // the 0.3.9 text: a possibility, not what happened
     const hint = flat('hint');

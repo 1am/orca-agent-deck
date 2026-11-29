@@ -104,10 +104,15 @@ function fit(text: string, size: number): string {
 
 /**
  * What a press says on the key for each outcome: only what happened, never a possibility. `switched` shows
- * the OK mark and no strip (the chat is on screen); everything else is the alert and a strip with a reason.
+ * the OK mark and no strip (Orca accepted the switch and the tab selection); everything else is the alert
+ * and a strip with a reason.
  */
 export const BOT_PRESS_MARK = {
-  /** The workspace is shown and the Home Chat's tab selected (the OK mark, no strip). */
+  /**
+   * Orca accepted both the workspace open and the tab selection (the OK mark, no strip). Not a
+   * confirmation that the window showed them: `workspace.open` answers ok even when it activated
+   * nothing (a folder id known on two hosts), and the tab selection reaches the window without an ack.
+   */
   switched: null,
   'not-open': ['開いていません', '切り替えず'] as [string, string],
   'no-chat': ['Home Chat なし', '切り替えず'] as [string, string],
@@ -278,7 +283,7 @@ export class BotKey extends InfoKey<BotView> {
         MARK_MS,
       );
     }
-    // `switched` (the chat is on screen) and a key with no runtime route (Orca raised) are the OK mark;
+    // `switched` (Orca accepted both steps) and a key with no runtime route (Orca raised) are the OK mark;
     // every other outcome is a press that did not switch, and says so (the alert).
     return mark === 'switched' || mark === 'raised' ? 'ok' : 'failed';
   }

@@ -59,6 +59,10 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 
  *    workspace it does not show, so this comes first; without it (no A, an A older than minor 6, a refusal)
  *    the tab is not selected at all: `a-unavailable`, `a-outdated`, `a-timeout`, `open-failed`.
  * 3. `session.tabs.activate` (host navigation only) selects the tab, now in the workspace the window shows.
+ * `switched` means Orca accepted both calls, not that the window showed the result: `workspace.open`
+ * answers ok without activating when the folder id is known on more than one host, and the tab selection
+ * reaches the window without an ack (a window that does not list the tab silently keeps its selection).
+ * With a folder workspace that exists once, on this Mac, both do what they say.
  * What this changes is the view: which workspace Orca's window shows, which tab is selected. No message, no
  * chat created or replaced, no thread marked seen by this code (`bots.chat.open`, `agentSession.reveal` and
  * the `orca://bot` link are never called). Never throws: what could not be done is the outcome.
