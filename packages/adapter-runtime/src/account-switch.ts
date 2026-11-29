@@ -145,8 +145,9 @@ export type FileExec = (
  * key is looked at). The database is read with `/usr/bin/sqlite3` by absolute path, no shell, a
  * read-only URI, and one query that takes that one value out; nothing else of the payload is
  * printed, logged or kept. The plugin never writes to an Orca file. Every way this can fail —
- * no spawn, a non-zero exit, the 2 s timeout, a value outside the three, no file, no profile —
- * is `null` (the caller then needs the inspector's mark, as before).
+ * no spawn, a non-zero exit, the 2 s timeout, an id that is not one safe path segment, a value
+ * outside the three (read strictly; only sqlite3's one trailing newline is dropped), no file, no
+ * profile — is `null` (the caller then needs the inspector's mark, as before).
  */
 export const SQLITE3_BIN = '/usr/bin/sqlite3';
 export const POLICY_FILE_TIMEOUT_MS = 2000;
@@ -166,6 +167,9 @@ export const orcaProfileIndexPath = (userDataPath: string): string =>
   join(userDataPath, 'orca-profile-index.json');
 export const orcaProfileStateDbPath = (userDataPath: string, profileId: string): string =>
   join(userDataPath, 'profiles', profileId, 'profile-state.db');
+
+/** An id of Orca's profile index, as Orca validates it (profile-index-store.ts `isProfileSummary`). */
+export const ORCA_PROFILE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 /** The one query: the value of the one key of the `settings` row. */
 export const POLICY_FILE_QUERY =
@@ -200,13 +204,15 @@ export async function readClaudeRunningSessionsPolicyFile(o: {
       activeProfileId?: unknown;
       profiles?: Array<{ id?: unknown }>;
     };
-    // As Orca reads its own index (profile-index-store.ts): the active id must be one of the listed.
+    // As Orca reads its own index (profile-index-store.ts): the active id must be one of the
+    // listed, and it is one path segment: `[A-Za-z0-9][A-Za-z0-9_-]{0,127}` and nothing else, so
+    // no `/`, `\`, `..` or NUL can reach the database path (verify-0316b #6).
     const id = index.activeProfileId;
     profileId =
       typeof id === 'string' &&
-      id !== '' &&
+      ORCA_PROFILE_ID.test(id) &&
       Array.isArray(index.profiles) &&
-      index.profiles.some((p) => p?.id === id)
+      index.profiles.some((p) => p?.['id'] === id)
         ? id
         : null;
   } catch {
@@ -240,7 +246,10 @@ export async function readClaudeRunningSessionsPolicyFile(o: {
     if (typeof err.code === 'string') return none('spawn_failed');
     return none('exit');
   }
-  const value = out.stdout.trim();
+  // sqlite3 ends its one line with one newline; that one is dropped, nothing else is: the value
+  // must be exactly keep, ask or restart (verify-0316b #1b: ` keep `, a tab, a second newline, a
+  // CR, another case or an empty answer are not a value Orca set).
+  const value = out.stdout.endsWith('\n') ? out.stdout.slice(0, -1) : out.stdout;
   if (!isPolicy(value)) return none('bad_value');
   return { policy: value, source: 'file' };
 }

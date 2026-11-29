@@ -429,13 +429,13 @@ describe("item 4: today's real four keys on today's real list (read only)", () =
     expect(r.writes('K-grok')).toEqual([]);
   });
 
-  it("RE2: today's list: flux is pointed at the active row of the duplicate and switches; dev (no dev in the list) stays「ずれ」", async () => {
+  it("RE2: today's list: flux is pointed at the fixed row of the duplicate (the earlier one, 209fec) and two presses switch to it; dev (no dev in the list) stays「ずれ」", async () => {
     const { r, state } = await deckOf(REAL_ACCS, '6b36b5', REAL_KEYS);
-    // Item 7 (a): the flux key (id 83cd81 = renota2021, name flux) is pointed at 6b36b5 (the active
-    // row of the two flux rows), with one line; it is not a switch.
-    expect(r.writes('K-flux')).toEqual([{ accountId: '6b36b5', name: 'flux', account: 2 }]);
+    // Item 7 as fixed (verify-0316b #4): the flux key (id 83cd81 = renota2021, name flux) is pointed
+    // at 209fec — the earlier of the two flux rows, whichever is active — with one line; not a switch.
+    expect(r.writes('K-flux')).toEqual([{ accountId: '209fec', name: 'flux', account: 1 }]);
     expect((await logs()).filter((l) => l.startsWith('quota repoint key=K-flux'))).toEqual([
-      'quota repoint key=K-flux id=83cd81 -> 6b36b5 (mismatch, duplicate)',
+      'quota repoint key=K-flux id=83cd81 -> 209fec (mismatch, duplicate)',
     ]);
     expect((state['K-flux'] as { nameMismatch: boolean }).nameMismatch).toBe(false);
     const res: Record<string, unknown> = {};
@@ -448,7 +448,13 @@ describe("item 4: today's real four keys on today's real list (read only)", () =
       await vi.advanceTimersByTimeAsync(6_000);
     }
     console.log('VERIFY ' + JSON.stringify({ case: 'RE2', res, methods: r.methods() }));
-    expect(r.methods()).toEqual([]);
+    // 209fec is not the active row (6b36b5 is): the second press switches to it, policy keep.
+    expect(r.selected()).toEqual([{ accountId: '209fec', runningSessions: 'keep' }]);
+    expect(
+      (res['K-dev'] as { lines: string[] }).lines.some((l) =>
+        l.includes('name and account differ'),
+      ),
+    ).toBe(true);
   });
 
   it('RE3: a key whose id is right and whose name is the whole local part, when two accounts share that local part', async () => {
@@ -736,13 +742,13 @@ describe('item 7 (added): two rows of one account, on the plugin', () => {
       .map((w) => ({ accountId: w['accountId'], account: w['account'], name: w['name'] }));
   const repointLines = async () => (await logs()).filter((l) => l.startsWith('quota repoint'));
 
-  it('(a) the flux key (id 83cd81, name flux) is pointed at the active row of the two flux rows, and two presses switch to it', async () => {
-    // The active row of the duplicate decides where it points, even when another account is in use.
+  it('(a) the flux key (id 83cd81, name flux) is pointed at the fixed row of the two flux rows (209fec, the earlier one), whichever is active, and two presses switch to it', async () => {
+    // The fixed order decides where it points, whoever is in use (verify-0316b #4).
     const r = await rig({ accs: NOW, activeId: '0fcec1', policy: 'keep' });
     for (const [id, s] of Object.entries(KEYS)) await r.appear(id, s);
-    expect(writeOf(r, 'K-flux')).toEqual([{ accountId: '6b36b5', name: 'flux', account: 2 }]);
+    expect(writeOf(r, 'K-flux')).toEqual([{ accountId: '209fec', name: 'flux', account: 1 }]);
     expect((await repointLines()).filter((l) => l.includes('K-flux'))).toEqual([
-      'quota repoint key=K-flux id=83cd81 -> 6b36b5 (mismatch, duplicate)',
+      'quota repoint key=K-flux id=83cd81 -> 209fec (mismatch, duplicate)',
     ]);
     expect(r.key.view('K-flux').nameMismatch).toBe(false);
     expect(r.key.view('K-flux').name).toBe('flux');
@@ -754,7 +760,7 @@ describe('item 7 (added): two rows of one account, on the plugin', () => {
     const lines = pressLines(await sinceMark(mark));
     console.log('VERIFY ' + JSON.stringify({ case: 'DUP-a', lines, selected: r.selected() }));
     expect(lines[0]).toContain('switch: armed');
-    expect(r.selected()).toEqual([{ accountId: '6b36b5', runningSessions: 'keep' }]);
+    expect(r.selected()).toEqual([{ accountId: '209fec', runningSessions: 'keep' }]);
     // renota is pointed as before; masa stays; the dev key (id 6b36b5, name dev) is「ずれ」: no dev today.
     expect(writeOf(r, 'K-renota')).toEqual([{ accountId: '83cd81', name: 'renota', account: 4 }]);
     expect(writeOf(r, 'K-masa')).toEqual([]);
@@ -764,15 +770,15 @@ describe('item 7 (added): two rows of one account, on the plugin', () => {
     expect((await logs()).join('\n')).not.toMatch(/x\.invalid|org-x/);
   });
 
-  it('(b) after 209fec became dev: the same deck on the new list — flux → 6b36b5, dev → 209fec; masa not touched; all four decided', async () => {
+  it('(b) after 209fec became dev: the flux key (as (a) left it, on 209fec, name flux) is pointed at the remaining flux row 6b36b5; dev (still on 6b36b5) → 209fec; masa not touched; all four decided', async () => {
     const r = await rig({ accs: LATER, activeId: '209fec', policy: 'keep' });
     // The ids as (a) left them: flux already on 6b36b5; dev still on 6b36b5 with the name dev.
     for (const [id, s] of Object.entries({
       ...KEYS,
-      'K-flux': { account: 2, accountId: '6b36b5', name: 'flux' },
+      'K-flux': { account: 1, accountId: '209fec', name: 'flux' },
     }))
       await r.appear(id, s);
-    expect(writeOf(r, 'K-flux')).toEqual([]); // already right: nothing
+    expect(writeOf(r, 'K-flux')).toEqual([{ accountId: '6b36b5', name: 'flux', account: 2 }]);
     expect(writeOf(r, 'K-dev')).toEqual([{ accountId: '209fec', name: 'dev', account: 1 }]);
     expect(writeOf(r, 'K-renota')).toEqual([{ accountId: '83cd81', name: 'renota', account: 4 }]);
     expect(writeOf(r, 'K-masa')).toEqual([]);
@@ -781,6 +787,11 @@ describe('item 7 (added): two rows of one account, on the plugin', () => {
     expect((await repointLines()).filter((l) => l.includes('K-dev'))).toEqual([
       'quota repoint key=K-dev id=6b36b5 -> 209fec (mismatch, exact)',
     ]);
+    // (c) a key still on the other row of one account is not moved: 6b36b5 with the name flux, on NOW.
+    const same = await rig({ accs: NOW, activeId: '6b36b5', policy: 'keep' });
+    await same.appear('K-x', { account: 2, accountId: '6b36b5', name: 'flux' });
+    expect(same.writes('K-x')).toEqual([]);
+    expect(same.key.view('K-x').nameMismatch).toBe(false);
   });
 
   it('(d) pointed once: the same list read again (a fresh read past the pace, and a re-delivered setting) points nothing again', async () => {

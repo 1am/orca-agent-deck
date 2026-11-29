@@ -552,10 +552,17 @@ export class QuotaKey extends InfoKey<QuotaView> {
 
   /**
    * The second press: the policy read, the switch by id, one fresh read of the accounts, the answer.
-   * The switch goes on only when (a) `settings.get` said 'keep', or (b) the user confirmed in the
-   * inspector that Orca's setting is "Never restart" (and the policy is not known to be ask / restart:
-   * what Orca says wins over the confirmation). Anything else — not published, `settings.get` failed,
-   * ask, restart — is ✗「Orca設定を確認」and no call.
+   * The switch goes on only when (a) the policy is 'keep', or (b) it is not known and the user
+   * confirmed in the inspector that Orca's setting is "Never restart" (and the policy is not known
+   * to be ask / restart: what Orca says wins over the confirmation). Anything else — not known
+   * without the confirmation, ask, restart — is ✗「Orca設定を確認」and no call.
+   *
+   * Right before the call, everything the press judged is read again (verify-0316b #2): the account
+   * list is not degraded, the key's settings still say the same id, name and switch, the policy
+   * still allows the switch, and the account is still one that can be switched to. The policy read
+   * waits (a socket call, else up to 2 s of sqlite3), and a read of the list that fails meanwhile,
+   * or a setting the app delivers meanwhile, must not end in a call to the old destination. One of
+   * them changed: no call, one log line with the reason.
    */
   private async switchAccount(
     id: string,
@@ -569,9 +576,30 @@ export class QuotaKey extends InfoKey<QuotaView> {
       await say('✗ 切り替えず', 'Orca が答えない');
       return 'failed';
     }
-    // The store is read once at start; read it again so a confirmation set on another key counts now.
+    // What the press judged: the key's settings as they were when it read the list.
+    const atPress = this.setting(id);
+    const sameSettings = (): boolean => {
+      const s = this.setting(id);
+      return (
+        s.provider === 'claude' &&
+        s.switchOn &&
+        s.accountId === accountId &&
+        s.name === atPress.name &&
+        s.account === atPress.account
+      );
+    };
+    const notAnymore = async (
+      reason: 'degraded' | 'changed',
+      what: string,
+      note: string,
+    ): Promise<PressResult> => {
+      trace(`switch: not (${reason})`);
+      await say(what, note);
+      return 'failed';
+    };
     await this.readConfirmation();
-    // The real calls never throw; a route that does is read as "not known" / "refused".
+    // The real calls never throw; a route that does is read as "not known" / "refused". This is the
+    // last wait before the call: what is checked after it is checked as close to the call as can be.
     const read: RunningSessionsPolicyRead = await this.switcher.policy(trace).catch(() => ({
       policy: null,
       source: 'none',
@@ -581,7 +609,23 @@ export class QuotaKey extends InfoKey<QuotaView> {
     trace(
       `switch: running sessions=${policy ?? 'not known'} source=${read.source}${read.reason ? ` (${read.reason})` : ''}`,
     );
-    if (policy !== 'keep' && !(policy === null && this.switchConfirmedOrUnknown())) {
+    // (1) The list the destination was chosen from is still the good one read for this press.
+    if (quotaCache().degraded) return notAnymore('degraded', '✗ 切り替えず', '一覧を読めず');
+    // (2) The key still is what it was: same id, name, number, switch on, Claude.
+    if (!sameSettings()) return notAnymore('changed', '✗ 切り替えず', '設定が変わった');
+    // (3) The account is still one to switch to, on the list as it is now.
+    const now = this.view(id);
+    if (now.accountMissing || now.matchedByName || now.identityMismatch || now.nameMismatch)
+      return notAnymore('changed', '✗ ずれ', '名前と中身が違う');
+    if (now.needsSignIn) return notAnymore('changed', '✗ 要ログイン', 'Orca でサインイン');
+    if (now.active) {
+      trace('switch: already active');
+      await say('使用中');
+      return 'nothing';
+    }
+    // (4) The policy still allows it (the value read above, the confirmation as read now).
+    const allowed = policy === 'keep' || (policy === null && this.switchConfirmedOrUnknown());
+    if (!allowed) {
       const why =
         policy === null
           ? 'running-sessions policy not known, no confirmation'

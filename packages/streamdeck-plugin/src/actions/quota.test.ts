@@ -1054,7 +1054,11 @@ describe('quota key: a Claude account key switches (0.3.15)', () => {
   });
 
   it('the account already in use:「使用中」, nothing is called, the key is not armed', async () => {
-    const { key, shown, call } = await switchKey({ settings: { accountId: 'id-2' } });
+    // (id-1's row is the one with an e-mail address in this fixture; a row without one is「ずれ」.)
+    const { key, shown, call } = await switchKey({
+      settings: { accountId: 'id-1' },
+      activeId: 'id-1',
+    });
     setImageOf(shown).mockClear();
     const e = ev('K1');
     await key.onKeyDown(e.event);

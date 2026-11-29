@@ -118,6 +118,10 @@ describe("the policy from Orca's settings file (0.3.16: settings.get does not pu
     for (const value of ['keep', 'ask', 'restart']) {
       const r = rig({ index: INDEX, stdout: `${value}\n` });
       expect(await r.read()).toEqual({ policy: value, source: 'file' });
+      expect(await rig({ index: INDEX, stdout: value }).read()).toEqual({
+        policy: value,
+        source: 'file',
+      });
       expect(r.execFile.mock.calls).toHaveLength(1);
       const [file, args, opts] = r.execFile.mock.calls[0]! as unknown as [
         string,
@@ -133,7 +137,21 @@ describe("the policy from Orca's settings file (0.3.16: settings.get does not pu
   });
 
   it('a value outside the three, an empty answer, a reply with two rows: bad_value, null', async () => {
-    for (const stdout of ['', 'sometimes\n', 'keep\nask\n', 'null\n']) {
+    // Read strictly (verify-0316b #1b): only sqlite3's one trailing newline is dropped, nothing
+    // else is trimmed — a space, a tab, a second newline, another case, CRLF are not a value.
+    for (const stdout of [
+      '',
+      'sometimes\n',
+      'keep\nask\n',
+      'null\n',
+      ' keep ',
+      'keep\t',
+      'keep\n\n',
+      'KEEP',
+      'keep\r\n',
+      ' ask',
+      'restart ',
+    ]) {
       expect(await rig({ index: INDEX, stdout }).read()).toEqual({
         policy: null,
         source: 'none',
@@ -160,6 +178,34 @@ describe("the policy from Orca's settings file (0.3.16: settings.get does not pu
       const r = rig({ ...o, stdout: 'keep\n' });
       expect(await r.read()).toEqual({ policy: null, source: 'none', reason: 'no_profile' });
       expect(r.execFile).not.toHaveBeenCalled();
+    }
+  });
+
+  it('an active profile id that is not one safe path segment (as Orca validates it): no_profile, nothing spawned', async () => {
+    for (const id of [
+      'invalid/segment',
+      '..',
+      'a\\b',
+      'a\u0000b',
+      '-lead',
+      'a.b',
+      'a b',
+      'x'.repeat(129),
+      '',
+    ]) {
+      const r = rig({
+        index: { activeProfileId: id, profiles: [{ id }] },
+        stdout: 'keep\n',
+      });
+      expect(await r.read()).toEqual({ policy: null, source: 'none', reason: 'no_profile' });
+      expect(r.execFile).not.toHaveBeenCalled();
+    }
+    for (const id of ['prof-1', 'Prof_1-a', 'x'.repeat(128)]) {
+      const r = rig({ index: { activeProfileId: id, profiles: [{ id }] }, stdout: 'keep\n' });
+      expect(await r.read()).toEqual({ policy: 'keep', source: 'file' });
+      expect(r.execFile.mock.calls[0]![1][1]).toBe(
+        `file:/Users/u/Library/Application Support/orca/profiles/${id}/profile-state.db?mode=ro`,
+      );
     }
   });
 

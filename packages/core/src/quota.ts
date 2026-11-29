@@ -52,10 +52,11 @@ export interface QuotaAccount {
   /** Default display name: only the part before @ of the account's e-mail address (never the address itself). */
   defaultName?: string | null;
   /**
-   * A fingerprint (sha256, cut) of the account's e-mail address and organization name together:
-   * two rows with the same fingerprint are the same account (0.3.16, `matchAccountForName`, for a
-   * list that shows one account twice). The address and the name themselves never leave
-   * `parseAccountList`; the fingerprint cannot be turned back into them.
+   * A fingerprint (sha256) of the account's whole e-mail address and organization (id, else name)
+   * together: two rows with the same fingerprint are the same account (0.3.16,
+   * `matchAccountForName`, for a list that shows one account twice). Null when either is missing.
+   * The address and the name themselves never leave `parseAccountList`; the fingerprint cannot be
+   * turned back into them.
    */
   same?: string | null;
   /** Orca's read of this account: 'ok', or 'error' (waiting: rate limited, retried at `retryAt`). */
@@ -192,11 +193,13 @@ export function nameFitsLocalPart(name: string, localPart: string | null | undef
  * The account a key's saved name points to (0.3.16): (i) exactly one account whose local part is
  * that name; else (ii) when the name is 6 characters or fewer, exactly one whose local part begins
  * with it. 0 or 2+ matches, an empty name, a row without an id: null. `how` says which rule found it.
- * (iii) One rule more (verify-0316 item 7): when (i), or else (ii), finds two or more rows and they
- * all are the same account — the same e-mail address (local part and domain) and the same
- * organization name, none of them empty — they count as one: the active row, else the newest by
- * `createdAt`. One e-mail or organization that differs, is missing or unreadable, and the name
- * names no account (as before): nothing is guessed. `how` is then `duplicate`.
+ * (iii) One rule more (verify-0316b #3/#4): when (i) finds two or more rows and they all are the
+ * same account — the same whole e-mail address (local part and domain, neither empty) and the same
+ * organization (its id, else its whole name; nothing cut), none of them missing — they count as
+ * one: the row that comes first in a fixed order (the earliest `createdAt`, else the smaller id),
+ * whichever is active, so nothing is pointed again when the active row changes. One e-mail or
+ * organization that differs, is missing or unreadable, and the name names no account: nothing is
+ * guessed. A beginning (ii) never resolves two or more rows. `how` is then `duplicate`.
  */
 export function matchAccountForName(
   read: QuotaRead | null,
@@ -215,45 +218,49 @@ export function matchAccountForName(
     (a) => a.id !== null && a.defaultName?.startsWith(wanted) === true,
   );
   if (prefixed.length === 1) return { account: prefixed[0]!, how: 'prefix' };
-  const onePrefixed = sameAccountOne(prefixed);
-  if (onePrefixed) return { account: onePrefixed, how: 'duplicate' };
   return null;
 }
 
-/** Whether two rows are the same account: the same e-mail address and organization (by fingerprint). */
+/** Whether two rows are the same account: the same whole e-mail address and organization (by fingerprint). */
 function sameAccount(a: QuotaAccount, b: QuotaAccount): boolean {
   return !!a.same && a.same === b.same;
 }
 
 /**
- * Of two or more rows that all are the same account (`sameAccount`), the one to show: the active
- * row, else the newest by `createdAt` — and none when the rows are not all one account, are not
- * all complete, or the newest `createdAt` is shared.
+ * Of two or more rows that all are the same account (`sameAccount`), the one to show: the one first
+ * in a fixed order — the earliest `createdAt` (a row without one counts as later), the smaller id
+ * when equal — not the active row, so a later change of the active account points nothing again.
+ * None when the rows are not all one account.
  */
 function sameAccountOne(rows: QuotaAccount[]): QuotaAccount | null {
   if (rows.length < 2) return null;
   const first = rows[0]!;
   if (!rows.every((r) => sameAccount(first, r))) return null;
-  const active = rows.filter((r) => r.active);
-  if (active.length === 1) return active[0]!;
-  if (active.length > 1) return null;
-  if (!rows.every((r) => r.createdAt != null)) return null;
-  const newest = Math.max(...rows.map((r) => r.createdAt!));
-  const top = rows.filter((r) => r.createdAt === newest);
-  return top.length === 1 ? top[0]! : null;
+  const createdAt = (r: QuotaAccount) => r.createdAt ?? Number.MAX_SAFE_INTEGER;
+  return [...rows].sort((a, b) => createdAt(a) - createdAt(b) || (a.id! < b.id! ? -1 : 1))[0]!;
 }
 
 /**
  * Whether a key's saved name points at another account than `account` (0.3.16): the name is not
- * empty, the account has a local part, and the name does not fit that account. The name fits it
- * when it is the account's whole local part (as 0.3.15 compared the strings: two accounts may
- * share a local part, and a key whose id is one of them and whose name is that local part is
- * right, not「ずれ」; verify-0316 M1) or when it is the account `matchAccountForName` names (by
- * its beginning, or as the one row of a duplicated account). Otherwise it points elsewhere.
+ * empty and the account has a local part, and the name does not fit that account. The name fits it
+ * when it is the account's whole local part (as 0.3.15 compared the strings) and every row with
+ * that local part is the same account as this one — the same whole e-mail address, domain
+ * included, and organization (verify-0316 M1, narrowed by verify-0316b #2/#5: a key whose id
+ * names a row that has the local part but not the address of the others is「ずれ」, as before the
+ * M1 fix) — or when it is the account `matchAccountForName` names (by its beginning, or as the
+ * one row of a duplicated account). Otherwise it points elsewhere. A row without an e-mail
+ * address cannot be vouched for by any name: it points elsewhere too (verify-0316b #5).
  */
 function namePointsElsewhere(read: QuotaRead | null, name: string, account: QuotaAccount): boolean {
-  if (name === '' || account.defaultName == null) return false;
-  if (account.defaultName === name) return false;
+  if (name === '' || read === null) return false;
+  if (account.defaultName === null) return true;
+  if (
+    account.defaultName === name &&
+    read.accounts
+      .filter((a) => a.defaultName === name)
+      .every((a) => a.id === account.id || sameAccount(a, account))
+  )
+    return false;
   const m = matchAccountForName(read, name);
   return m === null || m.account.id !== account.id;
 }
@@ -263,8 +270,9 @@ function namePointsElsewhere(read: QuotaRead | null, name: string, account: Quot
  * account its saved name points to (`matchAccountForName`) when the saved id is not in the list
  * (`missing`) or names another account than the saved name fits (`mismatch`). Null when nothing is to
  * change: no id yet (a number-only key is the legacy migration's), no name, no single account by
- * that name, or the saved id already is that account's (also when it is one row of a duplicated
- * account the name names, `duplicate`).
+ * that name, the saved id already is that account's (also when it is one row of a duplicated
+ * account the name names, `duplicate`), or the saved id's row has no e-mail address (then the
+ * name cannot be checked: the key is not moved, its press says「ずれ」).
  */
 export function repointQuotaAccount(
   read: QuotaRead | null,
@@ -283,19 +291,38 @@ export function repointQuotaAccount(
   if (!m || m.account.id === null) return null;
   const current =
     o.accountId === null ? null : (read?.accounts.find((a) => a.id === o.accountId) ?? null);
+  // The id's row without an e-mail address (verify-0316b #5): nothing tells it from the account
+  // the name names, so nothing is pointed — the key stays and its press says「ずれ」.
+  if (current !== null && current.defaultName == null) return null;
   if (current === null)
     return { accountId: m.account.id, account: m.account.index, reason: 'missing', how: m.how };
   if (!namePointsElsewhere(read, (o.name ?? '').trim(), current)) return null;
   return { accountId: m.account.id, account: m.account.index, reason: 'mismatch', how: m.how };
 }
 
-/** Null unless both are given: an account with one of them missing cannot be told from another. */
-function sameFingerprint(mail: unknown, org: unknown): string | null {
-  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 320) : null);
-  const m = text(mail);
-  const o = text(org);
+/**
+ * The fingerprint two rows of one account share (verify-0316b #3), or null when anything is missing
+ * or unreadable: the whole e-mail address — a local part and a domain, neither empty, no
+ * whitespace — and the organization: its id (`organizationUuid`) when Orca gives one, else its
+ * whole name; nothing is cut or trimmed to size. Only the hash is kept, so no address and no
+ * organization survives in a parsed list.
+ */
+function sameFingerprint(mail: unknown, org: unknown, orgId?: unknown): string | null {
+  const text = (v: unknown) => {
+    if (typeof v !== 'string') return null;
+    const t = v.trim();
+    return t ? t : null;
+  };
+  const address = text(mail);
+  const m = address !== null && /^[^@\s]+@[^@\s]+$/.test(address) ? address : null;
+  const o =
+    orgId === undefined || orgId === null
+      ? text(org)
+      : typeof orgId === 'string' && orgId.trim()
+        ? orgId.trim()
+        : null;
   if (m === null || o === null) return null;
-  return createHash('sha256').update(`${m}\n${o}`).digest('hex').slice(0, 32);
+  return createHash('sha256').update(`${m}\n${o}`).digest('hex');
 }
 
 /** Only the local part of an e-mail address, bounded so no whole address can survive this module. */
@@ -441,6 +468,7 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
       same: sameFingerprint(
         (a as { email?: unknown } | null)?.email,
         (a as { organizationName?: unknown } | null)?.organizationName,
+        (a as { organizationUuid?: unknown } | null)?.organizationUuid,
       ),
       needsSignIn: (a as { needsSignIn?: unknown } | null)?.needsSignIn === true,
       identityMismatch: (a as { identityMismatch?: unknown } | null)?.identityMismatch === true,

@@ -983,15 +983,52 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
     expect(view(r, '0fcec1', 'flux').nameMismatch).toBe(true);
     expect(view(r, '83cd81', 'flux').nameMismatch).toBe(true);
     expect(view(r, '0fcec1', 'masa').nameMismatch).toBe(false);
-    // With one row's organization different (so not one account) the id's row still is not「ずれ」; another id is.
+    // verify-0316b #2/#5: the exception is only for rows of one account — the same whole address
+    // (domain too) and organization. One row's organization or domain different, the other's e-mail
+    // missing: the id's row is「ずれ」again, as before the M1 fix (b5049eb); nothing is guessed.
     const split = parse([
       { id: '209fec', ...FLUX },
       { id: '6b36b5', ...FLUX2, organizationName: 'org-z' },
       ...REAL.slice(2),
     ]);
-    expect(view(split, '6b36b5', 'flux').nameMismatch).toBe(false);
+    expect(view(split, '6b36b5', 'flux').nameMismatch).toBe(true);
     expect(view(split, '0fcec1', 'flux').nameMismatch).toBe(true);
     expect(matchAccountForName(split, 'flux')).toBeNull();
+    const otherDomain = parse([
+      { id: '209fec', ...FLUX },
+      { id: '6b36b5', ...FLUX2, email: 'flux@y.invalid' },
+      ...REAL.slice(2),
+    ]);
+    expect(view(otherDomain, '6b36b5', 'flux').nameMismatch).toBe(true);
+    expect(view(otherDomain, '209fec', 'flux').nameMismatch).toBe(true);
+    const noMail = parse([
+      { id: '209fec', ...FLUX },
+      { id: '6b36b5', ...FLUX2, email: undefined },
+      ...REAL.slice(2),
+    ]);
+    expect(view(noMail, '6b36b5', 'flux').nameMismatch).toBe(true);
+    // The organization id decides when Orca gives one: the same name, another id: not one account.
+    const otherOrgId = parse([
+      { id: '209fec', ...FLUX, organizationUuid: 'org-1' },
+      { id: '6b36b5', ...FLUX2, organizationUuid: 'org-2' },
+    ]);
+    expect(otherOrgId.accounts[0]!.same).not.toBe(otherOrgId.accounts[1]!.same);
+    expect(view(otherOrgId, '6b36b5', 'flux').nameMismatch).toBe(true);
+    expect(
+      view(
+        parse([
+          { id: '209fec', ...FLUX, organizationUuid: 'org-1' },
+          { id: '6b36b5', ...FLUX2, organizationUuid: 'org-1' },
+        ]),
+        '6b36b5',
+        'flux',
+      ).nameMismatch,
+    ).toBe(false);
+    // An organization id that is present but empty: nothing is decided (the name is not fallen back to).
+    expect(
+      parse([{ id: 'a', email: 'x@y.invalid', organizationName: 'o', organizationUuid: '' }])
+        .accounts[0]!.same,
+    ).toBeNull();
   });
 
   it('RE5: id 6b36b5 with an empty name: not「ずれ」, shown as flux', () => {
@@ -999,46 +1036,57 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
     expect(view(r, '6b36b5', '')).toMatchObject({ nameMismatch: false, name: 'flux' });
   });
 
-  it('(a) matchAccountForName on two rows of one account: one row — the active one, else the newest', async () => {
+  it('(a) matchAccountForName on two rows of one account: one row in a fixed order — the earliest createdAt, else the smaller id — whatever is active (verify-0316b #4)', async () => {
     const { matchAccountForName } = await import('./quota.ts');
-    const r = parse(REAL, '6b36b5');
-    expect(matchAccountForName(r, 'flux')).toEqual({ account: r.accounts[1], how: 'duplicate' });
+    // 209fec is the earlier row: it is the one, whether it or the other is active, or none.
+    expect(matchAccountForName(parse(REAL, '6b36b5'), 'flux')).toEqual({
+      account: parse(REAL).accounts[0],
+      how: 'duplicate',
+    });
     expect(matchAccountForName(parse(REAL, '209fec'), 'flux')?.account.id).toBe('209fec');
-    // Neither active: the newer createdAt (209fec is the older here).
-    expect(matchAccountForName(parse(REAL, null), 'flux')?.account.id).toBe('6b36b5');
-    // With an active row that one wins even if the other's createdAt is unreadable.
-    const undatedActive = parse([
+    expect(matchAccountForName(parse(REAL, null), 'flux')?.account.id).toBe('209fec');
+    // The same createdAt on both: the smaller id.
+    const tied = parse([
+      { id: '6b36b5', ...FLUX },
+      { id: '209fec', ...FLUX2, createdAt: 1_000 },
+    ]);
+    expect(matchAccountForName(tied, 'flux')?.account.id).toBe('209fec');
+    // A row without createdAt counts as the later one; still decided, still fixed.
+    const undated = parse([
       { id: '209fec', ...FLUX, createdAt: undefined },
       { id: '6b36b5', ...FLUX2 },
     ]);
-    expect(matchAccountForName(undatedActive, 'flux')?.account.id).toBe('6b36b5');
-    // No active row, and createdAt unreadable on one row, or the same on both: not decided.
-    const undated = parse(
-      [
-        { id: '209fec', ...FLUX, createdAt: undefined },
-        { id: '6b36b5', ...FLUX2 },
-      ],
-      null,
-    );
-    expect(matchAccountForName(undated, 'flux')).toBeNull();
-    const tied = parse(
-      [
-        { id: '209fec', ...FLUX },
-        { id: '6b36b5', ...FLUX2, createdAt: 1_000 },
-      ],
-      null,
-    );
-    expect(matchAccountForName(tied, 'flux')).toBeNull();
-    // By the beginning of a longer local part too (both rows begin with it).
+    expect(matchAccountForName(undated, 'flux')?.account.id).toBe('6b36b5');
+    const undatedTie = parse([
+      { id: '6b36b5', ...FLUX },
+      { id: '209fec', ...FLUX2, createdAt: undefined },
+    ]);
+    expect(matchAccountForName(undatedTie, 'flux')?.account.id).toBe('6b36b5');
+    // Exactly on two rows of one account with a longer local part: the duplicate (exact on both).
     const long = parse([
       { id: '209fec', ...FLUX, email: 'fluxwork@x.invalid' },
       { id: '6b36b5', ...FLUX2, email: 'fluxwork@x.invalid' },
     ]);
-    expect(matchAccountForName(long, 'flux')).toMatchObject({
+    expect(matchAccountForName(long, 'fluxwork')).toMatchObject({
       how: 'duplicate',
-      account: { id: '6b36b5' },
+      account: { id: '209fec' },
     });
-    expect(matchAccountForName(long, 'fluxwork')?.how).toBe('duplicate'); // exact on two rows
+    // The beginning of a longer local part resolves one row only: two rows, one account or two, nothing.
+    expect(matchAccountForName(long, 'flux')).toBeNull();
+    const twoAccounts = parse([
+      { id: '209fec', ...FLUX, email: 'fluxwork@x.invalid' },
+      { id: '6b36b5', ...FLUX2, email: 'fluxwork@y.invalid' },
+    ]);
+    expect(matchAccountForName(twoAccounts, 'flux')).toBeNull();
+    expect(
+      matchAccountForName(
+        parse([
+          ...REAL.slice(0, 2),
+          { id: 'x', email: 'flux2@x.invalid', organizationName: 'org-x', createdAt: 5 },
+        ]),
+        'flux',
+      )?.account.id,
+    ).toBe('209fec');
   });
 
   it('(c) the organization alone, the domain alone, or one organization empty: no account is decided', async () => {
@@ -1063,6 +1111,21 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
         { id: '209fec', ...FLUX },
         { id: '6b36b5', email: 'flux@x.invalid', createdAt: 2_000 },
       ],
+      // no domain (verify-0316b #3)
+      [
+        { id: '209fec', ...FLUX, email: 'flux@' },
+        { id: '6b36b5', ...FLUX2, email: 'flux@' },
+      ],
+      // the same for 320 characters, another organization after them
+      [
+        { id: '209fec', ...FLUX, organizationName: 'x'.repeat(320) + '1' },
+        { id: '6b36b5', ...FLUX2, organizationName: 'x'.repeat(320) + '2' },
+      ],
+      // another organization id under one organization name
+      [
+        { id: '209fec', ...FLUX, organizationUuid: 'org-1' },
+        { id: '6b36b5', ...FLUX2, organizationUuid: 'org-2' },
+      ],
     ];
     for (const accounts of cases) {
       const r = parse(accounts);
@@ -1071,12 +1134,12 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
     }
   });
 
-  it('(a)/(b)/(d) repoint: the flux key (id 83cd81, name flux) goes to the one row of the duplicate; after 209fec became dev, flux → 6b36b5 and dev → 209fec; nothing twice', async () => {
+  it('(a)/(b)/(d) repoint: the flux key (id 83cd81, name flux) goes to the fixed row of the duplicate (the earlier one); after 209fec became dev, flux → 6b36b5 and dev → 209fec; nothing twice', async () => {
     const { repointQuotaAccount } = await import('./quota.ts');
     const now = parse(REAL);
     expect(repointQuotaAccount(now, { accountId: '83cd81', name: 'flux' })).toEqual({
-      accountId: '6b36b5',
-      account: 2,
+      accountId: '209fec',
+      account: 1,
       reason: 'mismatch',
       how: 'duplicate',
     });
