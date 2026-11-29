@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/e582b431-699e-401b-8338-61762e6e8f5a
 - **Attention key** counts the panes that need you.
 - **Status key** shows setup checks.
 - **Agent Deck panel** in Orca's right sidebar is where you map panes to keys. Open it by holding a key, clicking "Agent Deck" in Orca's status bar, or pressing Cmd+Alt+K (Ctrl+Alt+K on Windows and Linux).
-- **Key themes**: Classic, Graphite or Jewel, each with an optional High contrast, under Appearance in a key's settings.
+- **Key themes**: Jewel (the default), Graphite or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.
 - Works locally and over SSH, and with tmux (see [Working with tmux](docs/working-with-tmux.md)).
 
 ## Requirements

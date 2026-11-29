@@ -82,6 +82,8 @@ The headings below are the Classic captions. On the Graphite and Jewel themes th
 
 ## Pane keys
 
+The colours below are the Classic theme's. On Jewel (the default) and Graphite calm keys stay dark: read the state word at the bottom of the key (empty, offline, idle, host down, done).
+
 ### Key stays grey
 
 - **Cause.** Grey has several meanings. Dark grey "empty": no pane assigned. Dim grey "offline": Orca is closed or the pane is gone. Grey "idle": the pane is there but reports no agent activity. Dim grey "host down": an SSH host or paired server is unreachable; the key keeps its pane.

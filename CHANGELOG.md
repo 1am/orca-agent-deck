@@ -9,7 +9,7 @@ The two plugins now talk over a private socket instead of a network port, Orca's
 ### Added
 
 - **Orca's status bar shows how many panes need you.** The Agent Deck button says "2 need you" with a bell, the same count as the Attention key, and goes back to "Agent Deck" when they are answered.
-- **Key themes: Classic, Graphite and Jewel, each with an optional High contrast.** Pick the theme in the Agent Deck panel in Orca (Theme, under the keys) or under Appearance in a Pane or Status key's settings, where High contrast is too; every key on every device changes at once. Classic stays the default and looks exactly as before. Graphite and Jewel keep calm keys dark and flood only the keys that need you, show the key number, the agent's mark, a state icon with its word and a coloured bar; the selected key gets a ring and a brighter gradient. High contrast keeps all text at a 4.5:1 contrast or more.
+- **Key themes: Classic, Graphite and Jewel, each with an optional High contrast.** Pick the theme in the Agent Deck panel in Orca (Theme, under the keys) or under Appearance in a Pane or Status key's settings, where High contrast is too; every key on every device changes at once. Jewel is the default for new installs and for upgrades; Classic, the look of 0.3, is one pick away and looks exactly as before. Graphite and Jewel keep calm keys dark and flood only the keys that need you, show the key number, the agent's mark, a state icon with its word and a coloured bar; the selected key gets a ring and a brighter gradient. High contrast keeps all text at a 4.5:1 contrast or more.
 
 ### Changed
 

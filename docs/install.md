@@ -29,7 +29,7 @@ A plugin cannot change the page of a Stream Deck profile, so Agent Deck for Orca
 
 Pick how every Agent Deck key looks, on every device, at once: in the Agent Deck panel in Orca (the Theme select under the keys), or in the Elgato app (or OpenDeck) by selecting a Pane or Status key and opening its settings, where the Appearance group has the theme and High contrast. Both show the same choice.
 
-- **Key theme.** Classic is the look Agent Deck has always had: the whole key in its state colour. Graphite keeps calm keys dark and floods only the keys that need you (needs input, asks you, error) with their colour; each key has its number, the agent's mark, the state icon with a word, and a coloured bar at the bottom. Jewel is Graphite with a deep tint per state on the calm keys.
+- **Key theme.** Jewel (the default) keeps calm keys dark with a deep tint per state and floods only the keys that need you (needs input, asks you, error) with their colour; each key has its number, the agent's mark, the state icon with a word, and a coloured bar at the bottom. Graphite is the same without the tints. Classic is the look Agent Deck had before 0.4.0: the whole key in its state colour.
 - **High contrast** (key settings only). Works with every theme: white text, brighter state colours, a thicker bar, and text that keeps at least a 4.5:1 contrast with its background.
 
 On Graphite and Jewel the Status key shows ORCA on top and a shorter caption (for example "not running" or "1.4.256 too old"); the captions in [troubleshooting](troubleshooting.md) are the Classic ones. The choice is stored in the plugin's settings and stays across restarts.
