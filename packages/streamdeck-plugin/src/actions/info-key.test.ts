@@ -318,8 +318,9 @@ describe('a release whose press never reached the plugin is a tap, on every info
     await q.onKeyUp({ action: k } as never);
     expect(lines()[0]).toBe('keyUp without keyDown Quota key=K9: taken as a tap');
     expect(lines()[1]).toBe('press Quota key=K9');
-    // No read possible (the source answers null): the alert, not an OK.
-    expect(lines()[2]).toMatch(/^press Quota key=K9 -> failed \d+ms$/);
+    // No read possible (the source answers null): the alert, not an OK (0.3.15 says why in between).
+    expect(lines()[2]).toBe('press Quota key=K9 switch: not (account list unreadable)');
+    expect(lines()[3]).toMatch(/^press Quota key=K9 -> failed \d+ms$/);
     expect(k.showAlert).toHaveBeenCalledTimes(1);
   });
 

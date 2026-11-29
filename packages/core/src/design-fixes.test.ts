@@ -303,7 +303,9 @@ describe('the kept mark (0.3.12): a press on AI の残り inside the shared inte
       { kind: 'retry', text: '22:30' },
     ] as QuotaView['footer'][]) {
       const svg = renderQuotaKeptMark({ ...base, footer }, 45_000);
-      const [, y, h] = [...svg.matchAll(/<rect x="4" y="(\d+)" width="136" height="(\d+)"[^>]*data-kept="band"/g)][0]!;
+      const [, y, h] = [
+        ...svg.matchAll(/<rect x="4" y="(\d+)" width="136" height="(\d+)"[^>]*data-kept="band"/g),
+      ][0]!;
       // The footer glyph is drawn from y=115 (18 px high) and the footer text has its baseline at 134.
       expect(Number(y) + Number(h)).toBeLessThanOrEqual(110);
       // The band is drawn after the key's own image, so the footer would be hidden if they met.

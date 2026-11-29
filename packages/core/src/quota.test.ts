@@ -355,7 +355,7 @@ describe('quotaView', () => {
     expect(v.footer).toEqual({ kind: 'none', text: '' });
   });
 
-  it('waiting: the fresh read is an error, the last good values are shown as stale with the retry time', () => {
+  it('waiting: the fresh read is an error, the last good values are shown as stale with the retry time (0.3.15: the clock is when Orca retries, not when it failed)', () => {
     const last = { accounts: [read('ok', { active: true })], at: T - 120_000 };
     const fresh = {
       accounts: [read('error', { session: null, weekly: null, fable: null, retryAt: T + 60_000 })],
@@ -369,7 +369,7 @@ describe('quotaView', () => {
       stale: true,
       waiting: true,
       expression: 'sleepy',
-      footer: { kind: 'retry', text: '失敗 21:00' },
+      footer: { kind: 'retry', text: '失敗 21:01' },
     });
     expect(v.weekly).toEqual(win2(50));
   });
@@ -675,5 +675,83 @@ describe('QuotaCache', () => {
     await h.cache.refresh();
     expect(messages).toHaveLength(1);
     expect(messages[0]).not.toMatch(/acc-|example|\d+%/);
+  });
+});
+
+describe('0.3.15: switching marks and the forced read', () => {
+  const list = (o: { activeId: string; flags?: Record<string, unknown> }) =>
+    JSON.stringify({
+      result: {
+        claude: {
+          activeAccountId: o.activeId,
+          accounts: [{ id: 'a1', email: 'one@example.test', ...(o.flags ?? {}) }, { id: 'a2' }],
+        },
+        rateLimits: {},
+      },
+    });
+
+  it("parseAccountList keeps Orca's sign-in and identity marks (booleans only) for each account", () => {
+    const read = parseAccountList(list({ activeId: 'a2', flags: { needsSignIn: true } }));
+    expect(read?.accounts[0]).toMatchObject({ needsSignIn: true, identityMismatch: false });
+    expect(read?.accounts[1]).toMatchObject({ needsSignIn: false, identityMismatch: false });
+    const other = parseAccountList(list({ activeId: 'a2', flags: { identityMismatch: true } }));
+    expect(other?.accounts[0]).toMatchObject({ needsSignIn: false, identityMismatch: true });
+    // Not the literal true: not a mark.
+    expect(
+      parseAccountList(list({ activeId: 'a2', flags: { needsSignIn: 'yes' } }))?.accounts[0]
+        ?.needsSignIn,
+    ).toBe(false);
+  });
+
+  it("quotaView carries the marks of the key's account (from the latest list, also after a failed read)", () => {
+    const fresh = parseAccountList(
+      list({ activeId: 'a2', flags: { needsSignIn: true, identityMismatch: true } }),
+    );
+    const v = quotaView(1, { last: null, fresh, accountId: 'a1' });
+    expect(v.needsSignIn).toBe(true);
+    expect(v.identityMismatch).toBe(true);
+    const afterFail = quotaView(1, { last: fresh, fresh: null, accountId: 'a1' });
+    expect(afterFail.needsSignIn).toBe(true);
+  });
+
+  it('QuotaCache.refresh(true) reads again inside the interval; without force it does not', async () => {
+    let n = 0;
+    const cache = new QuotaCache(async () => ({ accounts: [], at: ++n }), { intervalMs: 120_000 });
+    await cache.refresh();
+    await cache.refresh();
+    expect(n).toBe(1);
+    expect(cache.outcome).toBe('reused');
+    await cache.refresh(true);
+    expect(n).toBe(2);
+    expect(cache.outcome).toBe('ok');
+    expect(cache.nextReadInMs).toBe(120_000); // and the pace starts again from this read
+  });
+
+  it('a forced read while one is in flight waits for it, then reads once more', async () => {
+    let n = 0;
+    let release: () => void = () => {};
+    const cache = new QuotaCache(
+      async () => {
+        n += 1;
+        if (n === 1) await new Promise<void>((r) => (release = r));
+        return { accounts: [], at: n };
+      },
+      { intervalMs: 120_000 },
+    );
+    const first = cache.refresh();
+    const second = cache.refresh(true);
+    release();
+    await Promise.all([first, second]);
+    expect(n).toBe(2);
+  });
+
+  it('onRead hears every read that got new numbers (the per-account log of 0.3.15)', async () => {
+    const seen: number[] = [];
+    let n = 0;
+    const cache = new QuotaCache(async () => ({ accounts: [], at: ++n }));
+    cache.onRead = (r) => seen.push(r.at);
+    await cache.refresh();
+    await cache.refresh(true);
+    expect(seen).toEqual([1, 2]);
   });
 });

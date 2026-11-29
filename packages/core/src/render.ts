@@ -879,6 +879,15 @@ export function renderQuotaKeptMark(q: QuotaView, waitMs: number | null | undefi
   return withKeptMark(renderQuotaKey(q), '前の値', keptWaitText(waitMs));
 }
 
+/**
+ * The AI の残り key's mark of an account switch (0.3.15): its own image with a band over its middle
+ * that says `what` in ink (「切替?」,「使用中」,「✓ 切替済」) and `note` dim below (a short reason, or
+ * ''). Small on purpose: the key is a number, the mark only says what the press came to.
+ */
+export function renderQuotaMark(q: QuotaView, what: string, note = ''): string {
+  return withKeptMark(renderQuotaKey(q), what, note);
+}
+
 export function renderQuotaKey(q: QuotaView, o: RenderOptions = {}): string {
   const size = o.size ?? 144;
   const highContrast = o.highContrast === true;

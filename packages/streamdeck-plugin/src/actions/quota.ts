@@ -12,27 +12,79 @@ import {
   quotaAccountChoices,
   renderQuotaKey,
   renderQuotaKeptMark,
+  renderQuotaMark,
   resolveLegacyAccountId,
+  formatClock,
   type DeckController,
+  type QuotaAccount,
   type QuotaProvider,
   type QuotaRead,
   type QuotaView,
 } from '@orca-agent-deck/core';
+import {
+  readClaudeRunningSessionsPolicy,
+  selectClaudeAccount,
+  type AccountSwitchTrace,
+  type ClaudeRunningSessionsPolicy,
+} from '@orca-agent-deck/adapter-runtime';
 import { InfoKey, type PressResult } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
+import { log, shortId } from '../log.ts';
 
 /**
  * Settings of one key: the AI (`provider`, Claude by default); for Claude its `accountId` (0.3.5), the
- * 0.3.4 number `account` (1..4) and an optional short `name`. A Codex or Grok key stores `provider` only:
- * Claude's account, id and name are not read and never rewritten in an existing profile.
+ * 0.3.4 number `account` (1..4), an optional short `name`, and `switch` (0.3.15: whether a second press
+ * switches Orca's Claude account to this key's; missing = on). A Codex or Grok key stores `provider`
+ * only: Claude's account, id, name and switch are not read and never rewritten in an existing profile.
  */
 export type QuotaSettings = {
   provider?: QuotaProvider;
   account?: number;
   accountId?: string;
   name?: string;
+  switch?: boolean;
   /** The SDK's settings are JSON objects. */
   [key: string]: unknown;
+};
+
+/** How long a first press asks「切替?」: a second press within this time switches (0.3.15). */
+export const SWITCH_ASK_MS = 5000;
+/** How long a key says what a switch came to (使用中・切替済・ずれ・要ログイン …). */
+export const SWITCH_MARK_MS = 2500;
+/**
+ * Whether a key switches when Orca's running-sessions policy is not published to the runtime socket
+ * (the Orca 1.4.214 source keeps「When you switch accounts while Claude is running in terminals」to
+ * the desktop: `settings.get` does not carry it). True: the switch goes through with
+ * `runningSessions: 'keep'` (the host restarts none of the terminals it holds itself), and a desktop
+ * window follows its own setting for the terminals it holds. False: the key says ✗「設定待ち」instead.
+ */
+export const SWITCH_WHEN_POLICY_UNKNOWN = true;
+
+/** The two runtime calls a switch makes; the real ones are made from the runtime client (`accountSwitcher`). */
+export type AccountSwitcher = {
+  policy: (trace: AccountSwitchTrace) => Promise<ClaudeRunningSessionsPolicy | null>;
+  select: (
+    accountId: string,
+    trace: AccountSwitchTrace,
+  ) => Promise<{ ok: true; activeAccountId: string | null } | { ok: false; error: string }>;
+};
+
+/** The switch calls through a runtime client (the socket B already reads through; no plugin A needed). */
+export const accountSwitcher = (client: {
+  call(method: string, params: Record<string, unknown>): Promise<unknown>;
+}): AccountSwitcher => ({
+  policy: (trace) => readClaudeRunningSessionsPolicy(client, trace),
+  select: (accountId, trace) => selectClaudeAccount(client, accountId, trace),
+});
+
+/** What one key is set to. */
+export type QuotaKeySetting = {
+  provider: QuotaProvider;
+  account: number;
+  accountId: string | null;
+  name: string | null;
+  /** Whether a second press switches to this key's account (0.3.15; a Claude key only). */
+  switchOn: boolean;
 };
 
 /** One read of all accounts (the adapter's route: runtime socket, else the CLI); null when unreadable. */
@@ -48,15 +100,11 @@ export const accountListSource =
 export const QUOTA_ACCOUNTS = [1, 2, 3, 4] as const;
 
 /**
- * Reads `provider` (missing or unknown = Claude), `account` (1..4, else 1) and `name`. A Codex or Grok
- * key ignores every Claude field: an existing profile may still hold them (0.3.5 kept the number).
+ * Reads `provider` (missing or unknown = Claude), `account` (1..4, else 1), `name` and `switch`
+ * (only an explicit `false` is off). A Codex or Grok key ignores every Claude field: an existing profile
+ * may still hold them (0.3.5 kept the number).
  */
-export function quotaSettings(raw: unknown): {
-  provider: QuotaProvider;
-  account: number;
-  accountId: string | null;
-  name: string | null;
-} {
+export function quotaSettings(raw: unknown): QuotaKeySetting {
   const o = (raw ?? {}) as Record<string, unknown>;
   const rawProvider = o['provider'];
   const provider: QuotaProvider =
@@ -65,8 +113,9 @@ export function quotaSettings(raw: unknown): {
   const accountId =
     typeof o['accountId'] === 'string' && o['accountId'].trim() ? o['accountId'].trim() : null;
   const name = typeof o['name'] === 'string' && o['name'].trim() ? o['name'].trim() : null;
-  if (provider !== 'claude') return { provider, account: 1, accountId: null, name: null };
-  return { provider, account, accountId, name };
+  if (provider !== 'claude')
+    return { provider, account: 1, accountId: null, name: null, switchOn: false };
+  return { provider, account, accountId, name, switchOn: o['switch'] !== false };
 }
 
 /**
@@ -97,29 +146,57 @@ export function quotaCache(source?: QuotaSource): QuotaCache {
 
 /**
  * "AI の残り": one Claude account per key, or the provider-wide Codex/Grok read. All keys share
- * one read (at most one per interval); press = read again now, within that pace. Nothing here
- * switches accounts: it only shows them.
+ * one read (at most one per interval); press = read again now, within that pace. A Claude account key
+ * also switches (0.3.15, unless its `switch` is off): a first press says「切替?」for 5 s, a second
+ * press within them calls `accounts.selectClaude` by id with `runningSessions: 'keep'`, reads the
+ * accounts again and says「切替済」when the account is active. Codex and Grok keys only read.
  */
 @action({ UUID: 'pl.1am.orca-agent-deck.quota' })
 export class QuotaKey extends InfoKey<QuotaView> {
   protected readonly kind = 'Quota';
-  private readonly settings = new Map<
-    string,
-    { provider: QuotaProvider; account: number; accountId: string | null; name: string | null }
-  >();
-  constructor(create: () => Promise<DeckController>, source?: QuotaSource) {
+  private readonly settings = new Map<string, QuotaKeySetting>();
+  /** Keys whose last press asked「切替?」, and until when a second press switches. */
+  private readonly armed = new Map<string, number>();
+  /** The per-account status lines of the last read (logged again only when they change). */
+  private lastStatusLines = '';
+  private readonly switcher: AccountSwitcher | undefined;
+  constructor(
+    create: () => Promise<DeckController>,
+    source?: QuotaSource,
+    switcher?: AccountSwitcher,
+  ) {
     super(create);
-    quotaCache(source);
+    this.switcher = switcher;
+    quotaCache(source).onRead = (read) => this.logStatus(read);
   }
 
-  /** Account and name of a key; an account outside 1..4 (or none yet) shows the first. */
-  setting(id: string): {
-    provider: QuotaProvider;
-    account: number;
-    accountId: string | null;
-    name: string | null;
-  } {
-    return this.settings.get(id) ?? { provider: 'claude', account: 1, accountId: null, name: null };
+  /** Account, name and switch flag of a key; an account outside 1..4 (or none yet) shows the first. */
+  setting(id: string): QuotaKeySetting {
+    return (
+      this.settings.get(id) ?? {
+        provider: 'claude',
+        account: 1,
+        accountId: null,
+        name: null,
+        switchOn: true,
+      }
+    );
+  }
+
+  /**
+   * One line per Claude account after a read that got new numbers (0.3.15, quota-fail-ca §6 A):
+   * position, status, error kind and retry clock. Never a value, an id or an e-mail; repeated only
+   * when some account's line changed.
+   */
+  private logStatus(read: QuotaRead): void {
+    const lines = read.accounts.map(
+      (a: QuotaAccount) =>
+        `claude quota: account ${a.index} status=${a.status} errorKind=${a.errorKind ?? 'none'} retry=${a.retryAt !== null ? formatClock(a.retryAt) : '-'}`,
+    );
+    const all = lines.join('\n');
+    if (all === this.lastStatusLines) return;
+    this.lastStatusLines = all;
+    for (const line of lines) log(line);
   }
 
   /** What one key shows (its account, from the shared read). */
@@ -161,6 +238,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   override onWillDisappear(ev: WillDisappearEvent): void {
     super.onWillDisappear(ev);
     this.settings.delete(ev.action.id);
+    this.armed.delete(ev.action.id);
   }
 
   /** Settings changed in the Stream Deck app (copied key, profile restore). */
@@ -225,6 +303,9 @@ export class QuotaKey extends InfoKey<QuotaView> {
       accountId: this.setting(id).accountId,
       accountMissing: v.accountMissing ?? false,
       nameMismatch: v.nameMismatch ?? false,
+      needsSignIn: v.needsSignIn ?? false,
+      identityMismatch: v.identityMismatch ?? false,
+      switchOn: this.setting(id).switchOn,
       name: v.name,
       active: v.active,
       level: v.level,
@@ -250,9 +331,101 @@ export class QuotaKey extends InfoKey<QuotaView> {
     return renderQuotaKeptMark(this.view(id), quotaCache().nextReadInMs);
   }
 
-  protected async press(): Promise<PressResult> {
+  protected async press(_c: DeckController, id: string): Promise<PressResult> {
     await quotaCache().refresh();
     const o = quotaCache().outcome;
-    return o === 'ok' ? 'ok' : o === 'failed' ? 'failed' : 'kept';
+    const s = this.setting(id);
+    // Codex and Grok keys, and a key whose switch is off, read only: as before 0.3.15.
+    if (s.provider !== 'claude' || !s.switchOn)
+      return o === 'ok' ? 'ok' : o === 'failed' ? 'failed' : 'kept';
+    const v = this.view(id);
+    const trace: AccountSwitchTrace = (step, detail) =>
+      log(`press Quota key=${shortId(id)} ${detail ? `${step} ${detail}` : step}`);
+    const say = (what: string, note = '') =>
+      this.flash(id, renderQuotaMark(v, what, note), SWITCH_MARK_MS);
+    if (o === 'failed') {
+      // The read failed: the alert, as before (nothing is switched on an unknown account list).
+      trace('switch: not (account list unreadable)');
+      return 'failed';
+    }
+    // What cannot be switched to is said at once, without asking first (Orca refuses these too).
+    const accountId = s.accountId;
+    if (!accountId || v.accountMissing) {
+      trace('switch: not (no account id)');
+      await say('✗ 切り替えず', 'アカウントなし');
+      return 'failed';
+    }
+    if (v.identityMismatch || v.nameMismatch) {
+      trace(`switch: not (name and account differ${v.identityMismatch ? ', Orca says so' : ''})`);
+      await say('✗ ずれ', '名前と中身が違う');
+      return 'failed';
+    }
+    if (v.needsSignIn) {
+      trace('switch: not (sign-in needed)');
+      await say('✗ 要ログイン', 'Orca でサインイン');
+      return 'failed';
+    }
+    if (v.active) {
+      trace('switch: already active');
+      await say('使用中');
+      return 'nothing';
+    }
+    const until = this.armed.get(id);
+    if (until !== undefined && Date.now() <= until)
+      return this.switchAccount(id, accountId, trace, say);
+    this.armed.set(id, Date.now() + SWITCH_ASK_MS);
+    trace(`switch: armed (${SWITCH_ASK_MS / 1000}s)`);
+    await this.flash(id, renderQuotaMark(v, '切替?', 'もう一度押す'), SWITCH_ASK_MS);
+    return 'nothing';
+  }
+
+  /** The second press: the policy read, the switch by id, one fresh read of the accounts, the answer. */
+  private async switchAccount(
+    id: string,
+    accountId: string,
+    trace: AccountSwitchTrace,
+    say: (what: string, note?: string) => Promise<void>,
+  ): Promise<PressResult> {
+    this.armed.delete(id);
+    if (!this.switcher) {
+      trace('switch: not (no runtime route)');
+      await say('✗ 切り替えず', 'Orca が答えない');
+      return 'failed';
+    }
+    // The real calls never throw; a route that does is read as "not known" / "refused".
+    const policy = await this.switcher.policy(trace).catch(() => null);
+    if (policy !== null && policy !== 'keep') {
+      trace(`switch: not (Orca ${policy}s running sessions)`);
+      await say('✗ 設定待ち', 'Orca: 再起動しない');
+      return 'failed';
+    }
+    if (policy === null && !SWITCH_WHEN_POLICY_UNKNOWN) {
+      trace('switch: not (running-sessions policy not published)');
+      await say('✗ 設定待ち', 'Orca: 再起動しない');
+      return 'failed';
+    }
+    const r = await this.switcher
+      .select(accountId, trace)
+      .catch((): { ok: false; error: string } => ({ ok: false, error: 'Error' }));
+    if (!r.ok) {
+      trace('switch: not (Orca refused)');
+      await say('✗ 切り替えず', 'Orca が受け付けない');
+      return 'failed';
+    }
+    // A fresh read past the shared pace: what is active now decides, not Orca's reply alone.
+    await quotaCache().refresh(true);
+    const read = quotaCache().current;
+    const activeId = read?.accounts.find((a) => a.active)?.id ?? null;
+    const outcome = quotaCache().outcome;
+    const switched = outcome === 'ok' && activeId === accountId;
+    trace(
+      `account list: ${outcome}${activeId ? ` active=${shortId(activeId)}` : ' active=none'} (${switched ? 'switched' : 'unchanged'})`,
+    );
+    if (switched) {
+      await say('✓ 切替済');
+      return 'ok';
+    }
+    await say('✗ 切り替えず', outcome === 'ok' ? '使用中が変わらず' : '読み直せず');
+    return 'failed';
   }
 }

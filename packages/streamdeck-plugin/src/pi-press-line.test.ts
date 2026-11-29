@@ -32,17 +32,44 @@ describe('the Status inspector', () => {
 
 describe('the AI の残り inspector', () => {
   const html = ui('quota.html');
-  it('says a press reads the numbers again, in one 10 px line above the folded hint', () => {
-    const press = text(/<div class="press">([^<]*)<\/div>/.exec(html)![1]!);
-    expect(press).toBe('押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。');
-    expect((html.match(/押すと/g) ?? []).length).toBe(1);
+  // 0.3.15: a Claude account key switches on the second press, so the press line is the switch
+  // checkbox and a short sentence the script fills (on / off); Codex and Grok keys keep the old one.
+  const pressLine = text(
+    /<div class="press">([\s\S]*?)<span id="pressText">[^<]*<\/span>\s*<\/div>/.exec(html)![1]!,
+  );
+  const pressText = text(/<span id="pressText">([^<]*)<\/span>/.exec(html)![1]!);
+  it('has the switch checkbox on its press line, on by default, with a short sentence after it', () => {
+    expect(pressLine).toMatch(/^<label id="switchRow" for="switch"/);
+    // Prettier may break the label; the browser collapses that whitespace.
+    expect(pressLine).toMatch(
+      /<input id="switch" type="checkbox" \/>\s*このキーで切り替える\s*<\/label\s*>/,
+    );
+    expect(pressText).toBe('押すと「切替?」');
+    expect(html).toContain(
+      "? m.switchOn === false\n              ? '押すと読み直すだけ'\n              : '押すと「切替?」'",
+    );
+    expect(html).toContain(
+      ": '押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。';",
+    );
+    // The sentence says 押すと once per case (the static default, on, off, Codex/Grok); nowhere else.
+    expect((html.match(/押すと/g) ?? []).length).toBe(4);
     expect(/\.press,\s*details\s*\{[^}]*font-size: 10px;/.test(html)).toBe(true);
     expect(html.indexOf('class="press"')).toBeLessThan(html.indexOf('id="hint"'));
-    // The hint keeps the read rhythm; the sentence about switching accounts moved to the press line.
+    // The hint keeps the read rhythm, and (0.3.15) says how the switch works and what it does to
+    // running Claude seats, folded.
     expect(html).toContain('読み取りは 2 分に 1 回、すべてのキーで共有します。');
+    expect(html).toContain('切り替え (0.3.15、このキーで切り替えるが on のとき)');
+    expect(html).toContain('Never restart ならそのまま');
+    expect(html).toContain('待機中の chat は次の turn から新しいアカウントです。');
+    // The checkbox is saved as `switch` and is on when the plugin does not say (0.3.15).
+    expect(html).toContain('switch: m.switchOn !== false,');
+    expect(html).toContain("$('switch').onchange = () => {");
+    expect(html).toContain("$('switch').checked = m.switchOn !== false;");
   });
   it('fits 200 px (0.3.11): no heading, one line per setting, the three windows on one line, the hint folded', () => {
     // Headless Chrome at 260 px wide: 198 px for Claude, 152 px for Codex; 0.3.10 was 436 / 321 px.
+    // 0.3.15 (the switch checkbox on the press line, one line): 182 px for Claude, 146 for Codex,
+    // 199 for Claude with a name-mismatch stamp.
     expect(html).not.toMatch(/<h\d/);
     expect(html).toMatch(/<div class="row">\s*<label for="provider">/);
     expect(html).toMatch(/<div class="row" id="accountRow">/);

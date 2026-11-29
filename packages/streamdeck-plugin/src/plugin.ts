@@ -17,7 +17,7 @@ import { FileSlotStorage, defaultMappingsPath } from './mapping-file.ts';
 import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
-import { QuotaKey, accountListSource } from './actions/quota.ts';
+import { QuotaKey, accountListSource, accountSwitcher } from './actions/quota.ts';
 import { BotKey, botReadSource } from './actions/bot.ts';
 import { BridgedAdapter, WorkspaceOpener } from '@orca-agent-deck/adapter-bridge';
 import { log, shortId } from './log.ts';
@@ -243,9 +243,10 @@ statusFeed.onChange(() => void paneSlot.nudge().catch(logFailure('key refresh'))
 const statusKey = new StatusKey(controller);
 const attentionKey = new AttentionKey(controller);
 // The quota keys and the Bot keys read through the same route as the panes (runtime socket, else the
-// CLI), one exec route for all of them.
+// CLI), one exec route for all of them. A Claude account key also switches Orca's account (0.3.15)
+// through the runtime socket itself (`settings.get` for one key, `accounts.selectClaude` with keep).
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
-const quotaKey = new QuotaKey(controller, accountListSource(execRoute));
+const quotaKey = new QuotaKey(controller, accountListSource(execRoute), accountSwitcher(runtime));
 // A Bot key press raises Orca, asks A (minor 6) to show the Bot's folder workspace in Orca's window, then
 // selects the open Home Chat tab (actions/bot.ts, adapter-runtime/bot-chat.ts). The workspace opener is made
 // here: it listens to the bridge from the start, so an answer is never missed between press and result.

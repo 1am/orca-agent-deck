@@ -166,7 +166,12 @@ describe('Property Inspector script', () => {
     const uuid = 'AB6415F0-1234-4abc-9def-0123456789ab';
     const { got, raw, logged } = inspector('pi-uuid', JSON.stringify({ context: 'ctx-1' }));
     raw(JSON.stringify({ event: uuid }));
-    raw(JSON.stringify({ event: 'sendToPropertyInspector', payload: { type: uuid, context: 'ctx-1' } }));
+    raw(
+      JSON.stringify({
+        event: 'sendToPropertyInspector',
+        payload: { type: uuid, context: 'ctx-1' },
+      }),
+    );
     // A long token that is not a UUID is cut the same way.
     raw(JSON.stringify({ event: 'evt_' + 'x'.repeat(40) }));
     expect(logged).toHaveLength(3);

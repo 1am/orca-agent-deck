@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.15] - unreleased
+
+A Claude account key of the Stream Deck plugin (B) now switches Orca's Claude account on a second press.「Stream Deck の Claude アカウントキーで Orca の Claude アカウントを切り替えられるようにせよ」: until 0.3.14 the key only showed the numbers. **Only B changes (0.3.14 → 0.3.15); the Orca plugin (A) keeps its code** (its `orca-plugin.json` version string follows the repo's version, as every release). The switch is one runtime call, `accounts.selectClaude` with `runningSessions: 'keep'`, on the socket B already reads through (the owner token has `accounts-admin`), so no plugin A and no new permission.
+
+### Added
+
+- **Claude account key: press →「切替?」, press again within 5 s → switch.** A first press reads the numbers again and shows「切替? / もう一度押す」for 5 s. A second press in that time calls `accounts.selectClaude` (`accountId`, `runningSessions: 'keep'`), then reads the account list again: the account is active → ✓「切替済」; still not → ✗「切り替えず / 使用中が変わらず」(or「読め直せず」). After 5 s the key asks again. If the key's account is already the active one, the first press says「使用中」and ends (no call). Off (`このキーで切り替える` unchecked) a press only reads, as before.
+- **Never switched, with ✗ and a short reason:** an account with the 0.3.5「名前と中身が違う」mark or Orca's `identityMismatch` →「ずれ」; one that needs a sign-in (`needsSignIn`) →「要ログイン」; no account id →「アカウントなし」; the account list unreadable → the failed mark only. Orca itself refuses both cases too.
+- **Orca's running-sessions policy is read first, not assumed.** Before the call B reads `settings.get` and looks only at `claudeAccountSwitchRunningSessions`. `'keep'` → the switch goes on; any other value → ✗「設定待ち」(`Orca: 再起動しない` in the mark) and no call. The key is **not published on the runtime socket in the Orca 1.4.214 source** (`settings.get` returns the client settings, which do not include it), so the common case is "not published": then the switch goes through (`SWITCH_WHEN_POLICY_UNKNOWN = true`), with `runningSessions: 'keep'` sent as the only safety. See REPORT.md for what that means and how to set Orca to "Never restart".
+- **Inspector (AI の残り):「このキーで切り替える」**, on by default (saved as `switch`, a Claude key only; Codex and Grok keys keep `provider` only). It sits on the press line, so the page stays within 200 px (headless Chrome at 260 px: 182 px for Claude, 146 for Codex, 199 with a mismatch stamp). The folded hint says how the switch works, that running Claude seats may restart unless Orca's setting is "Never restart", and that idle structured chats move on their next turn.
+- **Footer clock = Orca's retry time.** When the window says a retry time (`retryAt`), the footer is「待機 <HH:mm>」with that time; else the last read. 0.3.14 showed the time of the failed read.
+- **Log (one line each, ids 6 chars, no e-mail, no setting value):** `press Quota key=<6>`, `switch: armed (5s)` / `switch: already active` / `switch: not (<reason>)`, `settings.get: running sessions=<keep|ask|restart|not published|failed (<Error name>)>`, `accounts.selectClaude: ok active=<6>` / `failed (<Error name>)`, `account list: <ok|failed|nothing> active=<6|none> (switched|unchanged)`, and per account once per change `claude quota: account <n> status=<..> errorKind=<..|none> retry=<HH:mm|->`.
+
+### Changed
+
+- `QuotaCache.refresh(force)` reads again even inside the 2-minute window (after a switch) and waits for a read in flight; `QuotaView` carries `needsSignIn` and `identityMismatch`; `renderQuotaMark` draws a word on the quota key with the kept-mark band.
+
+### Not changed
+
+- Codex and Grok keys (no switch, no account), UUIDs of the actions, the bridge protocol, `~/.orca-deck`, plugin A's code and capabilities.
+- Nothing was switched on a real Orca for this release: the tests use a fake RPC; the Orca source (1.4.214; the installed app is 1.4.281) is the only evidence of what `accounts.selectClaude` and `runningSessions: 'keep'` do.
+
 ## [0.3.14] - unreleased
 
 A Bot key now switches Orca's window to the Bot.「STREAM DECKのボタンを表示だけでなく切り替えとして有効にせよ」「Botボタンを押しても切り替わらない」: the press reached the plugin and Orca accepted `session.tabs.activate`, but Orca's window drops a tab selection for a workspace it does not show, so from another workspace the screen never moved (0.3.13 said「Chat を選択 / 別の場所なら前だけ」, a guess). 0.3.14 shows the workspace first, through the Orca-side plugin, and then selects the tab. **Both plugins change: the Orca plugin (A) goes 0.3.2 → 0.3.14, the Stream Deck plugin (B) 0.3.13 → 0.3.14.** With an A older than 0.3.14 the Bot key does not switch: it shows ✗ and「Orca 側の更新待ち」.

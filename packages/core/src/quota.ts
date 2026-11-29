@@ -60,6 +60,10 @@ export interface QuotaAccount {
   fable: QuotaWindow | null;
   /** When Orca last updated this account's numbers (epoch ms). */
   updatedAt: number | null;
+  /** Orca says this account's folder holds no login yet: it cannot be selected (0.3.15). Optional so older fixtures stay valid. */
+  needsSignIn?: boolean;
+  /** Orca says this account's folder holds another login than the saved one: it cannot be selected (0.3.15). */
+  identityMismatch?: boolean;
 }
 
 /** Orca's provider-wide quota record (Codex or Grok), reduced to numbers, times and an error kind. */
@@ -103,6 +107,10 @@ export interface QuotaView {
   accountMissing?: boolean;
   /** The configured short name differs from the account's current local-part name. */
   nameMismatch?: boolean;
+  /** Orca says the account needs a sign-in (0.3.15): shown in the inspector, never switched to. */
+  needsSignIn?: boolean;
+  /** Orca says the account's folder holds another login than the saved one (0.3.15). */
+  identityMismatch?: boolean;
   /** Values are the last good ones: the latest read failed. Shown with a clock and the time they were read. */
   stale: boolean;
   /** Orca is waiting (rate limited) for this account: a clock and the retry time are shown. */
@@ -183,6 +191,7 @@ function account(
   const meta = (o['usageMetadata'] ?? {}) as Record<string, unknown>;
   return {
     status: o['status'] === 'error' ? 'error' : o['status'] === 'ok' ? 'ok' : 'missing',
+    // When Orca retries a failed read (0.3.15): the key's clock is this time, not the failure's.
     retryAt: num(meta['retryAtMs']),
     errorKind: o['status'] === 'error' ? accountErrorKind(o['error'], meta) : null,
     // Error records carry the last windows Orca knows; show them as old values rather than nothing.
@@ -271,6 +280,8 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
       active: isActive,
       defaultName: emailLocalPart((a as { email?: unknown } | null)?.email),
       ...account(rec),
+      needsSignIn: (a as { needsSignIn?: unknown } | null)?.needsSignIn === true,
+      identityMismatch: (a as { identityMismatch?: unknown } | null)?.identityMismatch === true,
     });
   });
   return {
@@ -465,7 +476,8 @@ export function quotaView(
   const known = ws.some((w) => w !== null);
   const level = stale || !a?.weekly ? 'unknown' : quotaLevel(a.weekly.remaining);
   const reset = a ? weeklyReset(a, now) : null;
-  const errorTime = fresh?.updatedAt ?? fresh?.retryAt ?? o.fresh?.at ?? null;
+  // The clock of a waiting key is when Orca retries (0.3.15); the failure's time only when it has none.
+  const errorTime = fresh?.retryAt ?? fresh?.updatedAt ?? o.fresh?.at ?? null;
   const errorClock = formatReset(errorTime, now);
   const footer = waiting
     ? {
@@ -492,6 +504,8 @@ export function quotaView(
     fable: a?.fable ?? null,
     nameMismatch:
       configured !== '' && identity?.defaultName != null && configured !== identity.defaultName,
+    needsSignIn: identity?.needsSignIn === true,
+    identityMismatch: identity?.identityMismatch === true,
     stale,
     waiting,
     errorKind: waiting ? (fresh?.errorKind ?? 'other') : null,
@@ -598,6 +612,8 @@ export class QuotaCache {
   private readonly now: () => number;
   /** Called with a short reason (never a value) when a read fails. */
   diag?: (message: string) => void;
+  /** Called with every read that got new numbers (0.3.15: the key logs each account's status). */
+  onRead?: (read: QuotaRead) => void;
 
   constructor(fetch: QuotaFetcher, o: { intervalMs?: number; now?: () => number } = {}) {
     this.fetch = fetch;
@@ -621,6 +637,7 @@ export class QuotaCache {
       this.fresh = r;
       this.failed = false;
       this.lastOutcome = 'ok';
+      this.onRead?.(r);
     } catch {
       this.failed = true;
       this.fresh = null;
@@ -648,9 +665,12 @@ export class QuotaCache {
   }
 
   /** Resolves when a due read is done; reads nothing when one is not due. Keys that ask while a read is in flight wait for that same read. */
-  async refresh(): Promise<void> {
-    if (this.flight) return this.flight;
-    if (!this.due()) {
+  async refresh(force = false): Promise<void> {
+    if (this.flight) {
+      // A forced read (after an account switch, 0.3.15) waits for the one in flight, then reads once more.
+      return force ? this.flight.then(() => this.refresh(true)) : this.flight;
+    }
+    if (!force && !this.due()) {
       this.lastOutcome = 'reused';
       return;
     }

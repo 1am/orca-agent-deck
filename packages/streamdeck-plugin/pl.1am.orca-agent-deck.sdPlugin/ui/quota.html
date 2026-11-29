@@ -99,7 +99,26 @@
         line-height: 1.3;
       }
       .press {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         color: #d8d8d8;
+      }
+      .press label {
+        flex: none;
+        color: #d8d8d8;
+        cursor: pointer;
+      }
+      .press input {
+        flex: none;
+        width: auto;
+        margin: 0 4px 0 0;
+        accent-color: #d8d8d8;
+      }
+      .press span {
+        flex: 1;
+        min-width: 0;
+        color: #9a9a9a;
       }
       /* The long hint, folded: one line says what it is about; it opens on a click. */
       details {
@@ -136,10 +155,19 @@
     </div>
     <table id="values"></table>
     <div id="stamp" role="status"></div>
-    <div class="press">押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。</div>
+    <!-- 0.3.15: the switch checkbox and the press sentence share one line (the page fits 200 px). -->
+    <div class="press">
+      <label
+        id="switchRow"
+        for="switch"
+        title="on: 1 回目で読み直して「切替?」と 5 秒出し、その間の 2 回目で Orca の Claude アカウントをこのキーのものに切り替えます"
+        ><input id="switch" type="checkbox" />このキーで切り替える</label
+      >
+      <span id="pressText">押すと「切替?」</span>
+    </div>
     <!-- The hint, folded (a click opens it): what the key shows, and the shared two-minute read. -->
     <details id="about">
-      <summary>キーに出るものと読み取りの間隔</summary>
+      <summary>キーに出るものと読み取りの間隔 · 切替のやり方</summary>
       <div id="hint"></div>
     </details>
     <script src="pi.js"></script>
@@ -176,6 +204,15 @@
         $('account').value = m.accountId || (choices[0] && choices[0].id) || '';
         $('accountRow').style.display = provider === 'claude' ? '' : 'none';
         $('nameRow').style.display = provider === 'claude' ? '' : 'none';
+        // The switch is a Claude account key's (0.3.15); Codex and Grok keys only read.
+        $('switchRow').style.display = provider === 'claude' ? '' : 'none';
+        $('pressText').textContent =
+          provider === 'claude'
+            ? m.switchOn === false
+              ? '押すと読み直すだけ'
+              : '押すと「切替?」'
+            : '押すと数字を読み直します (OK の印)。切り替えはしません (表示だけ)。';
+        $('switch').checked = m.switchOn !== false;
         if (document.activeElement !== $('name'))
           $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
         const rows =
@@ -226,9 +263,11 @@
         $('stamp').textContent =
           (m.accountMissing
             ? 'アカウントが見つかりません。設定で選び直してください · '
-            : m.nameMismatch
-              ? '名前とアカウントが食い違っています。設定で選び直してください · '
-              : '') +
+            : m.needsSignIn
+              ? '切り替えません: Orca でサインインが必要です · '
+              : m.nameMismatch || m.identityMismatch
+                ? '切り替えません: 名前と中身が食い違っています · '
+                : '') +
           (provider === 'claude' && m.active ? '使用中のアカウント · ' : '') +
           (m.providerError
             ? 'サインインが切れています'
@@ -239,17 +278,18 @@
                 : '更新 ' + new Date().toLocaleTimeString());
         $('hint').textContent =
           provider === 'claude'
-            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。'
+            ? '空なら、メールアドレスの @ より前を出します。キーには週 (全モデル) の残り % と、そのリセットまでの時間 (あと◯日・あと◯時間・あと◯分) を出します。5時間・週・Fable の棒も出します。読み取りは 2 分に 1 回、すべてのキーで共有します。切り替え (0.3.15、このキーで切り替えるが on のとき): 1 回目で読み直して「切替?」と 5 秒出し、その間の 2 回目で Orca の Claude アカウントをこのキーのアカウントに変えます (✓ 切替済。Orca の確認はありません)。off なら読み直すだけです。以後に新しく起こす Claude がそのアカウントになり、ステータスバーの表記も変わります。動いている Claude の席は、Orca の設定「When you switch accounts while Claude is running in terminals」が Never restart ならそのまま、Ask / Always restart では前のアカウントの席が再起動されることがあります。待機中の chat は次の turn から新しいアカウントです。使用中のアカウントには「使用中」、名前と中身が食い違うアカウントには「ずれ」、サインインが必要なアカウントには「要ログイン」と出して切り替えません。'
             : provider +
               ' の使用量を出します。キーには週の残り % と、そのリセットまでの時間を出し、読めた窓 (5時間・週・月) の棒も出します。Claude と同じ 1 回の読み取りを分け合います。アカウント番号は使いません。';
       }
-      let settings = { provider: 'claude', account: 1, accountId: '', name: '' };
+      let settings = { provider: 'claude', account: 1, accountId: '', name: '', switch: true };
       const send = connectPi('quota', (m) => {
         settings = {
           provider: m.provider || 'claude',
           account: m.account,
           accountId: m.accountId || '',
           name: m.name && !/^A[1-4]$/.test(m.name) ? m.name : '',
+          switch: m.switchOn !== false,
         };
         render(m);
       });
@@ -270,6 +310,10 @@
       };
       $('name').onchange = () => {
         settings.name = $('name').value.trim();
+        save();
+      };
+      $('switch').onchange = () => {
+        settings.switch = $('switch').checked;
         save();
       };
     </script>
