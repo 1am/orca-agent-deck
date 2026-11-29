@@ -198,8 +198,20 @@ describe('framed text sizes', () => {
   });
 
   it('caption: the state word without the seconds, 16 beside the glyph', () => {
-    expect(stateCaption('working 42s')).toBe('working');
-    expect(stateCaption('done 12m')).toBe('done 12m');
+    expect(stateCaption({ state: 'working', line2: 'working 42s' })).toBe('working');
+    expect(stateCaption({ state: 'idle', line2: 'done 12m', agent: 'claude' })).toBe('done 12m');
+  });
+
+  it('caption: an idle key says idle, not its agent name; line2 and its marker stay', () => {
+    const m = key('idle', { agent: 'claude' });
+    expect(m.line2).toBe('claude');
+    expect(stateCaption(m)).toBe('idle');
+    for (const theme of THEMES) {
+      const svg = renderKey(m, { theme });
+      expect(svg).toContain('>idle</text>');
+      expect(svg).not.toContain('>claude</text>');
+      expect(decodeKey(svg)?.line2).toBe('claude');
+    }
     expect(fitCaption('working')).toEqual({ text: 'working', size: 16, glyph: true });
   });
 

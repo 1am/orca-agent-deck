@@ -423,8 +423,12 @@ function agentMark(kind: string, color: string): string {
   return `<text x="120" y="31" font-size="${l.length > 1 ? 14 : 17}" font-weight="700" text-anchor="middle" fill="${color}">${esc(l)}</text>`;
 }
 
-/** The state word of a key: line two without the per-second counter. */
-export const stateCaption = (line2: string) => line2.replace(/\s+\d+s$/, '');
+/**
+ * The state word of a framed key: line two without the per-second counter. An idle key's line two is its agent's name,
+ * which the agent mark already shows: it says "idle" (an acknowledged completion keeps its "done 12m").
+ */
+export const stateCaption = (m: Pick<KeyModel, 'state' | 'line2' | 'agent'>) =>
+  m.state === 'idle' && m.agent && m.line2 === m.agent ? 'idle' : m.line2.replace(/\s+\d+s$/, '');
 
 /** Label layout of a framed pane key (22..12 in the name box). */
 export const frameLabel = (label: string) => layoutLabel(label, FRAME_BOX);
@@ -473,7 +477,7 @@ function framedKey(m: KeyModel, o: RenderOptions, p: FramePalette): string {
           )
           .join(''),
       glyph: m.state,
-      caption: stateCaption(m.line2),
+      caption: stateCaption(m),
       turn: (((o.spin ?? 0) % SPIN_STEPS) * 360) / SPIN_STEPS,
     },
     size,
