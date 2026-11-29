@@ -483,6 +483,96 @@ describe("item 4: today's real four keys on today's real list (read only)", () =
   });
 });
 
+// The list as Orca showed it at 23:23 JST (the Orca Bots notice; `orca account list --json` read
+// once, ids cut to 6, local parts only): the flux rows are gone, dev is back, and renota2021 is
+// listed twice — 209fec and 83cd81 — with the same whole address and organization.
+describe("item 4 (the list of 23:23): flux's rows are gone, dev is back, renota2021 twice", () => {
+  const RENOTA_ORG = { organizationName: 'org-x', createdAt: 1_000 };
+  const NOW: Acc[] = [
+    { id: '62d023', local: 'dev', flags: { organizationName: 'org-x', createdAt: 1_000 } },
+    { id: '209fec', local: 'renota2021', flags: { ...RENOTA_ORG, createdAt: 2_000 } },
+    { id: '0fcec1', local: 'masa.stage1', flags: { organizationName: 'org-x', createdAt: 3_000 } },
+    { id: '83cd81', local: 'renota2021', flags: { ...RENOTA_ORG, createdAt: 4_000 } },
+  ];
+  const KEYS: Record<string, Record<string, unknown>> = {
+    'K-flux': { account: 4, accountId: '83cd81', name: 'flux' },
+    'K-dev': { account: 3, accountId: '6b36b5', name: 'dev' },
+    'K-masa': { account: 2, accountId: '0fcec1', name: 'masa' },
+    'K-renota': { account: 1, accountId: '09a84c', name: 'renota' },
+  };
+  const writeOf = (r: Awaited<ReturnType<typeof rig>>, id: string) =>
+    r.writes(id).map((w) => ({ accountId: w['accountId'], account: w['account'] }));
+  const repointLines = async () => (await logs()).filter((l) => l.startsWith('quota repoint'));
+
+  it('(a) dev (id gone) is pointed at dev 62d023; masa stays; flux is「ずれ」and is pointed nowhere; renota (prefix) is pointed nowhere', async () => {
+    const r = await rig({ accs: NOW, activeId: '83cd81', policy: 'keep' });
+    for (const [id, s] of Object.entries(KEYS)) await r.appear(id, s);
+    expect(writeOf(r, 'K-dev')).toEqual([{ accountId: '62d023', account: 1 }]);
+    expect((await repointLines()).filter((l) => l.includes('K-dev'))).toEqual([
+      'quota repoint key=K-dev id=6b36b5 -> 62d023 (missing, exact)',
+    ]);
+    expect(writeOf(r, 'K-masa')).toEqual([]);
+    // flux: its id 83cd81 now names a renota2021 row — a name that does not fit it. No row is
+    // named flux, so nothing is decided: the key is「ずれ」, written nowhere, until the owner signs
+    // in again as flux (the duplicate rule does not apply to flux today).
+    expect(writeOf(r, 'K-flux')).toEqual([]);
+    expect(r.key.view('K-flux').nameMismatch).toBe(true);
+    expect(r.key.view('K-flux').active).toBe(true);
+    // renota: the saved id 09a84c is gone and「renota」is the beginning of renota2021 on two rows.
+    // A beginning resolves one row only — two rows, one account or two, decide nothing.
+    expect(writeOf(r, 'K-renota')).toEqual([]);
+    expect(r.key.view('K-renota').accountMissing).toBe(true);
+    const mark = (await logs()).length;
+    for (const id of ['K-flux', 'K-renota']) {
+      await r.press(id);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await r.press(id);
+      await vi.advanceTimersByTimeAsync(6_000);
+    }
+    expect(pressLines(await sinceMark(mark)).filter((l) => l.includes('switch: armed'))).toEqual(
+      [],
+    );
+    expect(r.selected()).toEqual([]);
+    // dev switches (62d023 is not the active row; policy keep).
+    const mark2 = (await logs()).length;
+    await r.press('K-dev');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await r.press('K-dev');
+    expect(pressLines(await sinceMark(mark2))[0]).toContain('switch: armed');
+    expect(r.selected()).toEqual([{ accountId: '62d023', runningSessions: 'keep' }]);
+    expect((await logs()).join('\n')).not.toMatch(/x\.invalid|org-x/);
+  });
+
+  it('(b) the duplicate rule is on the renota2021 rows: a key named renota2021 is pointed at the fixed row (209fec, the earlier one), whichever is active', async () => {
+    const r = await rig({ accs: NOW, activeId: '83cd81', policy: 'keep' });
+    // A key whose saved id is gone, named with the whole local part: the fixed row of the duplicate.
+    await r.appear('K-x', { account: 1, accountId: 'gone-1', name: 'renota2021' });
+    expect(r.writes('K-x')).toEqual([{ accountId: '209fec', name: 'renota2021', account: 2 }]);
+    expect((await repointLines()).filter((l) => l.includes('K-x'))).toEqual([
+      'quota repoint key=K-x id=gone-1 -> 209fec (missing, duplicate)',
+    ]);
+    // A key on the other row (83cd81, the active one) is not moved and is not「ずれ」.
+    await r.appear('K-y', { account: 4, accountId: '83cd81', name: 'renota2021' });
+    expect(r.writes('K-y')).toEqual([]);
+    expect(r.key.view('K-y').nameMismatch).toBe(false);
+    expect(r.key.view('K-y').active).toBe(true);
+  });
+
+  it('(c) the two renota2021 rows with another address or organization: nothing is decided (no fallback to the prefix)', async () => {
+    const other = NOW.map((a) =>
+      a.id === '83cd81' ? { ...a, flags: { ...a.flags, email: 'renota2021@y.invalid' } } : a,
+    );
+    const r = await rig({ accs: other, activeId: '83cd81', policy: 'keep' });
+    await r.appear('K-x', { account: 1, accountId: 'gone-1', name: 'renota2021' });
+    expect(r.writes('K-x')).toEqual([]);
+    expect(r.key.view('K-x').accountMissing).toBe(true);
+    await r.press('K-x');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await r.press('K-x');
+    expect(r.selected()).toEqual([]);
+  });
+});
+
 describe("item 4 (synthetic, the brief's premise: the list as renota-cu read it at 19:50)", () => {
   it('SY1: renota2021 / flux / dev / masa.stage1 as local parts', async () => {
     const SY_ACCS: Acc[] = [

@@ -1031,6 +1031,50 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
     ).toBeNull();
   });
 
+  // The verifier's own figures (verify-0316b reproduce.mjs, the `same-*` table): the expected row
+  // under the second fix — the fixed order (earliest createdAt, else the smaller id), not the active
+  // row; a missing domain or an organization that differs (also past 320 characters) decides nothing.
+  it.each([
+    ['same-prefer-active', [FLUX, FLUX2], '209fec', '209fec'],
+    ['same-prefer-newest', [FLUX, FLUX2], null, '209fec'],
+    ['same-no-input-date', [FLUX, { ...FLUX2, createdAt: null }], null, '209fec'],
+    ['same-tie', [FLUX, { ...FLUX, createdAt: 1_000 }], null, '209fec'],
+    ['same-two-active', [FLUX, FLUX2], 'both', '209fec'],
+    ['different-domain', [FLUX, { ...FLUX2, email: 'flux@other.invalid' }], '6b36b5', null],
+    ['different-org', [FLUX, { ...FLUX2, organizationName: 'other-org' }], '6b36b5', null],
+    ['missing-org', [FLUX, { ...FLUX2, organizationName: ' ' }], '6b36b5', null],
+    [
+      'missing-domain',
+      [
+        { ...FLUX, email: 'flux@' },
+        { ...FLUX2, email: 'flux@' },
+      ],
+      '6b36b5',
+      null,
+    ],
+    [
+      'different-org-past-320',
+      [
+        { ...FLUX, organizationName: 'x'.repeat(320) + '1' },
+        { ...FLUX2, organizationName: 'x'.repeat(320) + '2' },
+      ],
+      '6b36b5',
+      null,
+    ],
+  ])(
+    'verify-0316b figure %s: matchAccountForName(same) → %s',
+    async (_name, accounts, active, expected) => {
+      const { matchAccountForName } = await import('./quota.ts');
+      const ids = ['209fec', '6b36b5'];
+      const r = parse(
+        accounts.map((a, i) => ({ id: ids[i]!, ...a })),
+        active === 'both' ? '209fec' : active,
+      );
+      // The verifier's figure has one active id (its `same-two-active` has both rows one id).
+      expect(matchAccountForName(r, 'flux')?.account.id ?? null).toBe(expected);
+    },
+  );
+
   it('RE5: id 6b36b5 with an empty name: not「ずれ」, shown as flux', () => {
     const r = parse(REAL);
     expect(view(r, '6b36b5', '')).toMatchObject({ nameMismatch: false, name: 'flux' });
