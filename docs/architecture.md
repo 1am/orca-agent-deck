@@ -251,7 +251,7 @@ Plugin A lives in `orca-plugin/src/` and is bundled with Rollup into the committ
 |---|---|
 | `main.mjs` | the worker's entry: Orca events, commands, the shortcut and the status bar button |
 | `bridge.mjs` | the connection to B: discovery, connect, handshake, backoff, following a newer B |
-| `panel-api.mjs` | what the Orca panel calls: the deck, assign and unmap, open and hide |
+| `panel-api.mjs` | what the Orca panel calls: the deck, assign and unmap, open and hide, the key theme (`setAppearance`) |
 | `status-bar.mjs` | the status bar text, tone and icon |
 | `recorder.mjs` | records bridge traffic for replay scenarios (only on demand) |
 | `version.mjs` | A's version, checked against the manifest |

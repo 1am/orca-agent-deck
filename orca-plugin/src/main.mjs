@@ -170,6 +170,7 @@ export default async function activate(orca) {
   orca.panels?.handle?.('deck.assign', (input) => panelApi.assign(input ?? {}));
   orca.panels?.handle?.('deck.unmap', (input) => panelApi.unmap(input ?? {}));
   orca.panels?.handle?.('deck.panelSelect', (input) => panelApi.select(input?.on));
+  orca.panels?.handle?.('deck.theme', (input) => panelApi.theme(input ?? {}));
   orca.panels?.handle?.('deck.panelView', (input) => panelApi.view(input?.on));
   orca.panels?.handle?.('deck.panelLog', (input) => panelApi.panelLog(input?.event));
   const seen = { status: 0, forwarded: 0, lastAt: 0, wokeAt: Date.now() };

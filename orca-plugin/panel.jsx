@@ -5,7 +5,7 @@
 // bare grid. While the panel is in view, a tap on a deck key opens that key here, also before any key was chosen.
 // Orca draws this tree with its own controls (ui: "components", no build step). The deck is plugin B's: this
 // panel only asks plugin A (main.mjs) for its state (`deck.get`, and `deck.changed` pushes) and sends choices
-// (`deck.assign`, `deck.unmap`, `deck.panelSelect`).
+// (`deck.assign`, `deck.unmap`, `deck.panelSelect`, `deck.theme`).
 import {
   atom,
   Box,
@@ -17,6 +17,7 @@ import {
   plugin,
   read,
   Row,
+  Select,
   Separator,
   set,
   Stack,
@@ -32,6 +33,14 @@ const note = atom('');
 const busy = atom(false);
 /** What the pane list is narrowed to. */
 const query = atom('');
+/** The theme just picked in the Theme select, shown until B's deck carries it (or a moment passes). */
+const themePicked = atom(null);
+const THEME_PICK_MS = 3000;
+const THEMES = [
+  { value: 'classic', label: 'Classic' },
+  { value: 'graphite', label: 'Graphite' },
+  { value: 'jewel', label: 'Jewel' },
+];
 const REASONS = {
   noFocusedPane:
     'No pane is focused in Orca (it reports none on a paired server): click a terminal, or pick a pane below.',
@@ -214,11 +223,44 @@ export function setup(ctx) {
     }),
     plugin.on('deck.changed', (payload) => {
       set(view, payload);
+      // B's deck now says what was picked: it speaks for the select again.
+      if (payload?.deck?.appearance?.keyTheme === read(themePicked)?.value) set(themePicked, null);
       if (payload?.status !== 'ok') set(picking, null);
     }),
     plugin.on('panel.opened', () => void showFocusedKey()),
   );
   void showFocusedKey();
+}
+
+/**
+ * How the Stream Deck keys look, for every key on every device (high contrast is in the key settings). Drawn only
+ * once B reports the stored theme: never a default over it, and nothing for a Stream Deck plugin without it.
+ */
+function Theme({ appearance }) {
+  const picked = read(themePicked);
+  const value =
+    picked && Date.now() - picked.at < THEME_PICK_MS ? picked.value : appearance.keyTheme;
+  return (
+    <Select
+      label="Theme"
+      value={value}
+      options={THEMES}
+      onChange={(keyTheme) => {
+        set(themePicked, { value: keyTheme, at: Date.now() });
+        void plugin
+          .request('deck.theme', { keyTheme })
+          .then((r) => {
+            if (r?.ok) return;
+            set(themePicked, null);
+            set(note, REASONS[r?.reason] ?? `Not done (${r?.reason}).`);
+          })
+          .catch((e) => {
+            set(themePicked, null);
+            set(note, failed(e));
+          });
+      }}
+    />
+  );
 }
 
 function Status({ v }) {
@@ -517,6 +559,7 @@ export default function Panel() {
         </Button>
       </Box>
       {live ? <Grid deck={v.deck} /> : null}
+      {v?.status === 'ok' && v.deck.appearance ? <Theme appearance={v.deck.appearance} /> : null}
       {last ? <Text size="xs">{last}</Text> : null}
       {live && k ? <Separator /> : null}
       {live && k ? <Details deck={v.deck} k={k} /> : null}

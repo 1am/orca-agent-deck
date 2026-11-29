@@ -701,6 +701,8 @@ const OPEN_WAIT_MS = 3000;
  * does not mean hidden: only an explicit `on: false` (or a hide by A) does. A renew after this much silence is logged.
  */
 const PANEL_VIEW_GAP_MS = 5000;
+/** The key themes the panel's Theme select may set (B's `KeyTheme`). */
+const KEY_THEMES = new Set(['classic', 'graphite', 'jewel']);
 /** What the panel may ask A to log about its own lifecycle (never content). */
 const PANEL_LOG_EVENTS = new Set(['setup', 'abort']);
 
@@ -825,6 +827,17 @@ function createPanelApi(
     open: (panelId) => click({ type: 'openPanel', panelId }, openWaitMs),
     /** The panel was asked for (status bar, shortcut, palette): it shows the focused pane's key, if it has one. */
     opened: () => onOpened(),
+    /**
+     * The panel's Theme select: B stores the key theme and pushes `deckState` with it (no answer). Only to a B that
+     * reported an appearance, so an older B is never sent a message it does not know.
+     */
+    theme: ({ keyTheme } = {}) => {
+      if (!KEY_THEMES.has(keyTheme)) return { ok: false, reason: 'unknownTheme' };
+      if (bridge.status().state !== 'connected' || !current()?.appearance)
+        return { ok: false, reason: 'offline' };
+      bridge.send({ v: PROTOCOL_VERSION, type: 'setAppearance', keyTheme });
+      return { ok: true };
+    },
     /** The panel says whether deck taps should select keys in it. */
     select: (on) => {
       selecting = on === true;
@@ -1088,6 +1101,7 @@ async function activate(orca) {
   orca.panels?.handle?.('deck.assign', (input) => panelApi.assign(input ?? {}));
   orca.panels?.handle?.('deck.unmap', (input) => panelApi.unmap(input ?? {}));
   orca.panels?.handle?.('deck.panelSelect', (input) => panelApi.select(input?.on));
+  orca.panels?.handle?.('deck.theme', (input) => panelApi.theme(input ?? {}));
   orca.panels?.handle?.('deck.panelView', (input) => panelApi.view(input?.on));
   orca.panels?.handle?.('deck.panelLog', (input) => panelApi.panelLog(input?.event));
   const seen = { status: 0, forwarded: 0, lastAt: 0, wokeAt: Date.now() };

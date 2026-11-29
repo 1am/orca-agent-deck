@@ -19,6 +19,7 @@ const fromA = [
   { v, type: 'unmapKey', requestId: 'r5', key: 3 },
   { v, type: 'openPanel', requestId: 'r7', panelId: 'deck' },
   { v, type: 'panelSelect', on: true },
+  { v, type: 'setAppearance', keyTheme: 'jewel' },
   { v, type: 'holdResult', requestId: 'r8', action: 'hidden' },
 ];
 
@@ -55,6 +56,7 @@ const fromB = [
       { key: 5, kind: 'other' },
     ],
     attention: { urgent: 1 },
+    appearance: { keyTheme: 'graphite', highContrast: false },
     panes: [
       {
         paneKey: 'a:1',
@@ -123,5 +125,17 @@ describe('bridge protocol v2', () => {
     const { attention: _attention, ...noAttention } = deck;
     void _attention;
     expect(() => parseFromB(noAttention)).toThrow();
+  });
+
+  it('appearance is optional in deckState (a B without the Theme select), and only a known theme passes', () => {
+    const deck = fromB.at(-1) as Record<string, unknown>;
+    const { appearance: _appearance, ...noAppearance } = deck;
+    void _appearance;
+    expect(parseFromB(noAppearance)).not.toHaveProperty('appearance');
+    expect(() =>
+      parseFromB({ ...deck, appearance: { keyTheme: 'neon', highContrast: false } }),
+    ).toThrow();
+    expect(() => parseFromA({ v, type: 'setAppearance', keyTheme: 'neon' })).toThrow();
+    expect(() => parseFromA({ v, type: 'setAppearance' })).toThrow();
   });
 });

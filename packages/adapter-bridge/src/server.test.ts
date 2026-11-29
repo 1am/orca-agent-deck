@@ -55,6 +55,7 @@ const plugin = (await import(pluginPath.href)) as {
   ) => {
     get: () => Promise<Record<string, unknown>>;
     select: (on: boolean) => { ok: true };
+    theme: (input: { keyTheme?: unknown }) => { ok: boolean; reason?: string };
     view: (on: boolean) => { ok: true };
     inView: () => boolean;
     viewAge: () => number | null;
@@ -1591,6 +1592,30 @@ describe('panel api: deck taps select keys in the panel', () => {
     b.down();
     plugin.createPanelApi(b.bridge).select(true);
     expect(b.sent).toEqual([]);
+  });
+
+  it('the Theme select reaches B only once B reported its appearance, with a known theme', () => {
+    const b = fakeBridge();
+    const api = plugin.createPanelApi(b.bridge);
+    const deck = {
+      v: PROTOCOL_VERSION,
+      type: 'deckState',
+      connected: true,
+      cols: 5,
+      rows: 3,
+      keys: [],
+    };
+    // A B without the Theme select reports no appearance: nothing it would not know is sent.
+    api.onMessage(deck);
+    expect(api.theme({ keyTheme: 'jewel' })).toEqual({ ok: false, reason: 'offline' });
+    api.onMessage({ ...deck, appearance: { keyTheme: 'classic', highContrast: false } });
+    expect(api.theme({ keyTheme: 'neon' })).toEqual({ ok: false, reason: 'unknownTheme' });
+    expect(b.sent).toEqual([]);
+    expect(api.theme({ keyTheme: 'jewel' })).toEqual({ ok: true });
+    expect(b.sent).toEqual([{ v: PROTOCOL_VERSION, type: 'setAppearance', keyTheme: 'jewel' }]);
+    b.down();
+    expect(api.theme({ keyTheme: 'graphite' })).toEqual({ ok: false, reason: 'offline' });
+    expect(b.sent).toHaveLength(1);
   });
 });
 

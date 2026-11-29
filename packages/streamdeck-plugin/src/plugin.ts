@@ -150,10 +150,13 @@ streamDeck.actions.registerAction(paneSlot);
 const pushDeck = deckPusher(
   async () => {
     const c = await controller();
+    // The panel's Theme select shows only once the stored theme is read.
+    const look = appearance.forPanel();
     return {
       ...paneSlot.deckState(),
       panes: c.panelPanes((slot) => paneSlot.keyOfSlot(slot)),
       attention: { urgent: c.overview().urgent },
+      ...(look ? { appearance: look } : {}),
     };
   },
   (state) => bridgeServer.send({ v: PROTOCOL_VERSION, type: 'deckState', ...state }),
@@ -168,6 +171,13 @@ bridgeServer.on('disconnect', () => (panelSelecting = false));
 bridgeServer.on('message', (m) => {
   if (m.type === 'requestDeck') return void pushDeck(true).catch(logFailure('deck push'));
   if (m.type === 'holdResult') return void holdWaits.get(m.requestId)?.(m.action);
+  // The Orca panel's Theme select: stored like a change in the key settings; the deck push carries it back.
+  if (m.type === 'setAppearance')
+    return void appearance
+      .set({ keyTheme: m.keyTheme })
+      // A change was pushed by the listener below; this covers a pick of the theme already stored.
+      .then(() => pushDeck())
+      .catch(logFailure('appearance'));
   if (m.type === 'panelSelect') {
     panelSelecting = m.on;
     panelSelectAt = Date.now();
@@ -224,6 +234,7 @@ streamDeck.actions.registerAction(statusKey);
 streamDeck.actions.registerAction(attentionKey);
 // A new key theme or high contrast (Property Inspector, Appearance): every key on every device, right away.
 appearance.onChange(() => {
+  void pushDeck(true).catch(logFailure('deck push'));
   void paneSlot.nudge().catch(logFailure('key refresh'));
   void statusKey.repaint().catch(logFailure('key refresh'));
   void attentionKey.repaint().catch(logFailure('key refresh'));

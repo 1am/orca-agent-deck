@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { KEY_THEMES } from '@orca-agent-deck/core';
+import { keyTheme } from '@orca-agent-deck/adapter-bridge';
 import { AppearanceState, GlobalSettings, parseAppearance } from './appearance.ts';
+
+it('the bridge offers exactly the key themes the renderer draws', () => {
+  expect(keyTheme.options).toEqual([...KEY_THEMES]);
+});
 
 describe('parseAppearance', () => {
   it('defaults to Classic without high contrast', () => {
@@ -49,6 +55,13 @@ describe('global settings', () => {
       highContrast: true,
       slots: { a: { paneKey: 'p2' } },
     });
+  });
+
+  it('the Orca panel gets no appearance before the stored one is read', () => {
+    const look = new AppearanceState(new GlobalSettings());
+    expect(look.forPanel()).toBeUndefined();
+    const { look: loaded } = setup({ keyTheme: 'graphite' });
+    expect(loaded.forPanel()).toEqual({ keyTheme: 'graphite', highContrast: false });
   });
 
   it('reads the stored appearance on load', () => {

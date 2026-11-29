@@ -68,6 +68,11 @@ export class AppearanceState {
     this.loaded = true;
   }
 
+  /** The appearance for the Orca panel's Theme select: undefined until the stored one is read (no default to show). */
+  forPanel(): Appearance | undefined {
+    return this.loaded ? { ...this.current } : undefined;
+  }
+
   /** Resolves once the stored appearance is read. */
   async ready(): Promise<void> {
     await this.settings.ready;

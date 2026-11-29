@@ -57,6 +57,10 @@ export const unmapKey = base('unmapKey').extend({ requestId: z.string(), key });
 export const openPanel = base('openPanel').extend({ requestId: z.string(), panelId: z.string() });
 /** The Orca panel is in view (`on`, a key chosen or not), or no longer; while on, B sends `keyPicked` on a tap. */
 export const panelSelect = base('panelSelect').extend({ on: z.boolean() });
+/** The key looks B draws (its `KeyTheme`). */
+export const keyTheme = z.enum(['classic', 'graphite', 'jewel']);
+/** The Theme select of the Orca panel: B stores the key theme (as the key settings do) and pushes `deckState`. */
+export const setAppearance = base('setAppearance').extend({ keyTheme });
 
 // B -> A
 /** First message on every connection: B's nonce. A answers with `auth`, B proves itself with `proof`. */
@@ -83,6 +87,8 @@ export const deckState = base('deckState').extend({
   layout: z.array(z.object({ key, kind: z.enum(['pane', 'status', 'attention', 'other']) })),
   /** What the Attention key counts: the panes that need you, on a key or not. */
   attention: z.object({ urgent: z.number().int().min(0) }),
+  /** How the keys look, once B has read its settings; absent from a B without the Theme select. */
+  appearance: z.object({ keyTheme, highContrast: z.boolean() }).optional(),
   /** The panes the panel offers for a key (at most 200, the focused one first). */
   panes: z
     .array(
@@ -152,6 +158,7 @@ export const messageFromA = z.union([
   unmapKey,
   openPanel,
   panelSelect,
+  setAppearance,
   holdResult,
 ]);
 export const messageFromB = z.union([

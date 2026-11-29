@@ -676,3 +676,44 @@ test('Use the focused pane: a paired-server pane shown (only "last opened from t
   assert.ok(!local.find({ text: /^No pane is focused in Orca/ }));
   await local.unmount();
 });
+
+test('the Theme select shows the stored key theme, sends a pick and follows B', async () => {
+  const sent = [];
+  const look = (keyTheme) => deckOf(5, 3, { appearance: { keyTheme, highContrast: true } });
+  const host = mockHost({
+    requests: {
+      'deck.get': () => ({ status: 'ok', deck: look('jewel') }),
+      'deck.theme': (input) => (sent.push(input.keyTheme), { ok: true }),
+      'deck.panelSelect': () => ({ ok: true }),
+      'deck.panelView': () => ({ ok: true }),
+      'deck.panelLog': () => ({ ok: true }),
+    },
+  });
+  const view = await mount(panel, { host });
+  assert.equal(view.valueOf({ label: 'Theme' }), 'jewel');
+  await view.select({ label: 'Theme' }, 'graphite');
+  assert.deepEqual(sent, ['graphite']);
+  assert.equal(view.valueOf({ label: 'Theme' }), 'graphite');
+  // B's push carries the stored value; a change made in the key settings shows here too.
+  await view.post('deck.changed', { status: 'ok', deck: look('graphite') });
+  await view.post('deck.changed', { status: 'ok', deck: look('classic') });
+  assert.equal(view.valueOf({ label: 'Theme' }), 'classic');
+  assert.deepEqual(view.errors, []);
+  await view.unmount();
+});
+
+test('no Theme select before B reports the stored theme, or for a Stream Deck plugin without it', async () => {
+  const host = mockHost({
+    requests: {
+      'deck.get': () => ({ status: 'ok', deck: deckOf(5, 3) }),
+      'deck.panelSelect': () => ({ ok: true }),
+      'deck.panelView': () => ({ ok: true }),
+      'deck.panelLog': () => ({ ok: true }),
+    },
+  });
+  const view = await mount(panel, { host });
+  assert.ok(view.find({ text: '1' }));
+  assert.ok(!view.find({ label: 'Theme' }));
+  assert.deepEqual(view.errors, []);
+  await view.unmount();
+});
