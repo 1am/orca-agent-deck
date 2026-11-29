@@ -231,7 +231,7 @@ Plugin B and the shared packages:
 | `packages/core/src/picker.ts` | the rows of the Orca panel's key picker (`PaneRow`, pane names, at most 200) |
 | `packages/core/src/deck-types.ts` | the types the deck hands to the keys (`SlotView`, `AssignResult`, `PressResult`) |
 | `packages/core/src/shell-activity.ts` | working / idle for panes without an agent, from Orca's terminal activity |
-| `packages/core/src/render.ts`, `render-art.ts`, `layout.ts` | SVG for each key: state, text layout, the drawn art |
+| `packages/core/src/render.ts`, `render-art.ts`, `layout.ts` | SVG for each key: state, text layout, the drawn art. Classic draws flat keys; Graphite and Jewel go through one `frame()` for pane, Status and Attention keys, with the palettes, state glyphs and contrast checks in `render-art.ts` |
 | `packages/core/src/mapping.ts`, `registry.ts` | the key to pane mapping and its retention |
 | `packages/adapter-runtime` | the Orca runtime socket client and `makeRuntimeExec` (CLI-shaped answers from the socket) |
 | `packages/adapter-cli` | `CliAdapter`: parses Orca's JSON, the `orca` binary lookup and the CLI fallback |
@@ -240,6 +240,7 @@ Plugin B and the shared packages:
 | `packages/adapter-bridge/src/protocol.ts` | the zod schemas of every bridge message |
 | `packages/adapter-bridge/src/wire.ts`, `handshake.ts`, `paths.ts`, `version.ts` | shared with A (no zod, no `ws`, only Node built-ins): line framing and the size cap, socket path and pipe name, the HMACs, the data dir, the protocol version |
 | `packages/streamdeck-plugin/src/plugin.ts` | wires the stack, the bridge messages to the deck, the host watch |
+| `packages/streamdeck-plugin/src/appearance.ts` | the plugin's global settings, read once after connect, every write merged into one copy (slots cache, host aliases, appearance), and the key theme / high contrast the inspectors set |
 | `packages/streamdeck-plugin/src/actions/` | the Stream Deck actions: `pane-slot.ts` (Pane keys), `status.ts`, `attention.ts`, on the shared `info-key.ts` and `key-canvas.ts` (which keys are visible, drawing only what changed), `pi.ts` (the inspector) |
 | `packages/window-raiser` | brings the Orca window to the front |
 | `packages/fake-orca` | the simulated Orca (runtime socket, CLI shim, bridge peer) and the replay runner, test only |

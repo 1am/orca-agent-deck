@@ -25,6 +25,15 @@ About 5 minutes. You need Orca, the Elgato Stream Deck app (or OpenDeck on Linux
 
 A plugin cannot change the page of a Stream Deck profile, so Agent Deck for Orca has no page keys of its own. Use the Elgato app's built-in Page or Folder navigation keys to add pages. The Attention key counts every pane that needs you, on any page, and adds `+N` for those that are on no key at all, so an urgent pane on another page is never hidden. Press the Attention key to focus the most urgent pane.
 
+### Key look
+
+Select a Pane or Status key in the Elgato app (or OpenDeck) and open its settings: the Appearance group picks how every Agent Deck key looks, on every device, at once.
+
+- **Key theme.** Classic is the look Agent Deck has always had: the whole key in its state colour. Graphite keeps calm keys dark and floods only the keys that need you (needs input, asks you, error) with their colour; each key has its number, the agent's mark, the state icon with a word, and a coloured bar at the bottom. Jewel is Graphite with a deep tint per state on the calm keys.
+- **High contrast.** Works with every theme: white text, brighter state colours, a thicker bar, and text that keeps at least a 4.5:1 contrast with its background.
+
+On Graphite and Jewel the Status key shows ORCA on top and a shorter caption (for example "not running" or "1.4.256 too old"); the captions in [troubleshooting](troubleshooting.md) are the Classic ones. The choice is stored in the plugin's settings and stays across restarts.
+
 Versions and platforms that have been tested: [compatibility](compatibility.md).
 
 ## You need

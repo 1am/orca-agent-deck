@@ -4,6 +4,8 @@ Find the symptom, check the cause, apply the fix. Status key captions come from 
 
 ## Status key
 
+The headings below are the Classic captions. On the Graphite and Jewel themes the key says ORCA on top and a shorter caption: "not running", "x.y.z too old", "bad response" (unexpected Orca response), "slow updates", "N hosts down".
+
 ### "Orca not running" (value OFF)
 
 - **Cause.** Orca is closed, still starting, or its runtime socket is not ready.

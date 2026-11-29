@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Key themes: Classic, Graphite and Jewel, each with an optional High contrast.** Pick them under Appearance in a Pane or Status key's settings; every key on every device changes at once. Classic stays the default and looks exactly as before. Graphite and Jewel keep calm keys dark and flood only the keys that need you, show the key number, the agent's mark, a state icon with its word and a coloured bar; the selected key gets a ring and a brighter gradient. High contrast keeps all text at a 4.5:1 contrast or more.
+
+### Fixed
+
+- **Short host names set in the plugin's global settings (`hostAliases`) are no longer lost** whenever a key's mapping is saved.
+
 ## [0.4.0] - 2026-11-28
 
 The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
