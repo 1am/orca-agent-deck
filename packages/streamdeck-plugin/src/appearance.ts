@@ -6,7 +6,11 @@ export interface Appearance {
   highContrast: boolean;
 }
 
-export const DEFAULT_APPEARANCE: Appearance = { keyTheme: 'classic', highContrast: false };
+/**
+ * Jewel for new installs and for upgrades that never stored a theme; a stored choice (Classic included) is kept.
+ * Core's `renderKey` still defaults to classic: the plugin always passes the theme.
+ */
+export const DEFAULT_APPEARANCE: Appearance = { keyTheme: 'jewel', highContrast: false };
 
 /** The appearance in global settings (or a PI message); a missing or unknown value falls back to the default. */
 export function parseAppearance(raw: unknown): Appearance {

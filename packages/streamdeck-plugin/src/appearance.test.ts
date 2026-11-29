@@ -8,18 +8,28 @@ it('the bridge offers exactly the key themes the renderer draws', () => {
 });
 
 describe('parseAppearance', () => {
-  it('defaults to Classic without high contrast', () => {
-    expect(parseAppearance(undefined)).toEqual({ keyTheme: 'classic', highContrast: false });
-    expect(parseAppearance({ slots: {} })).toEqual({ keyTheme: 'classic', highContrast: false });
+  it('defaults to Jewel without high contrast: a new install, or an upgrade that never stored a theme', () => {
+    expect(parseAppearance(undefined)).toEqual({ keyTheme: 'jewel', highContrast: false });
+    expect(parseAppearance({ slots: { a: {} } })).toEqual({
+      keyTheme: 'jewel',
+      highContrast: false,
+    });
   });
 
-  it('reads known values and falls back to Classic for unknown ones', () => {
+  it('keeps a stored Classic', () => {
+    expect(parseAppearance({ slots: {}, keyTheme: 'classic' })).toEqual({
+      keyTheme: 'classic',
+      highContrast: false,
+    });
+  });
+
+  it('reads known values and falls back to the default for unknown ones', () => {
     expect(parseAppearance({ keyTheme: 'jewel', highContrast: true })).toEqual({
       keyTheme: 'jewel',
       highContrast: true,
     });
     expect(parseAppearance({ keyTheme: 'neon', highContrast: 'yes' })).toEqual({
-      keyTheme: 'classic',
+      keyTheme: 'jewel',
       highContrast: false,
     });
   });
@@ -74,7 +84,7 @@ describe('global settings', () => {
     const repaint = vi.fn();
     look.onChange(repaint);
     await look.set({ highContrast: true });
-    expect(repaint).toHaveBeenCalledWith({ keyTheme: 'classic', highContrast: true });
+    expect(repaint).toHaveBeenCalledWith({ keyTheme: 'jewel', highContrast: true });
     await look.set({ highContrast: true });
     expect(repaint).toHaveBeenCalledOnce();
     expect(write).toHaveBeenCalledOnce();
