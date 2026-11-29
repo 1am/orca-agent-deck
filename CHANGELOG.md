@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.4.1] - 2026-11-29
+
+A fix for the Orca plugin directory listing. Nothing changes in either plugin, and 0.4.0 and 0.4.1 work together, so updating is optional.
+
+### Fixed
+
+- **Agent Deck can be listed in Orca's plugin directory again.** The 0.4.0 catalog still pointed at the listing images of older releases, which no longer matched the new Jewel art, so Orca's checks refused it.
+
 ## [0.4.0] - 2026-11-29
 
 The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.
