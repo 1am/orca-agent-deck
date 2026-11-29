@@ -19,6 +19,11 @@ https://github.com/user-attachments/assets/e582b431-699e-401b-8338-61762e6e8f5a
 - **Key themes**: Jewel (the default), Graphite or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.
 - Works locally and over SSH, and with tmux (see [Working with tmux](docs/working-with-tmux.md)).
 
+![Every Orca agent, one glance: pane keys in the Jewel theme](docs/marketplace/gallery-2-overview-1920x960.png)
+![A full Stream Deck with the Status, Attention and pane keys](docs/marketplace/gallery-3-deck-1920x960.png)
+![Press a key to focus a pane, hold a key to assign the current pane, local or SSH](docs/marketplace/gallery-4-actions-1920x960.png)
+![Agent Deck on a real Stream Deck, in the Classic theme](docs/marketplace/gallery-1-desk-1920x960.png)
+
 ## Requirements
 
 - macOS 13+, Windows 10+ or Linux, with Orca 1.4.248 or newer and the `orca` shell command registered.
