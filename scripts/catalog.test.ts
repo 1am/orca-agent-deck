@@ -30,6 +30,21 @@ it('creates the catalog, puts new releases first and replaces a re-run of the sa
   ]);
 });
 
+it('keeps the images on the new release only', () => {
+  const images = { cover: { path: 'orca-plugin/images/cover.png', sha256: 'old' } };
+  const old = withRelease(null, {
+    pluginKey: '1am.agent-deck',
+    entry: { ...entry('0.3.0'), images },
+  });
+  const next = withRelease(old, {
+    pluginKey: '1am.agent-deck',
+    entry: { ...entry('0.4.0'), images },
+  });
+  const [newest, older] = next.plugins[0].releases;
+  expect(newest.images).toEqual(images);
+  expect(older).not.toHaveProperty('images');
+});
+
 it('drops the releases made under another source path', () => {
   const old = withRelease(null, {
     pluginKey: '1am.agent-deck',

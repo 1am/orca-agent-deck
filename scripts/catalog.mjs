@@ -45,6 +45,16 @@ export function withRelease(catalog, { pluginKey, entry, sourcePath }) {
       : [];
   plugin.source = source;
   plugin.releases = [entry, ...older].slice(0, RELEASE_LIMIT);
+  // Why only the new entry keeps its images: `orca plugin validate` checks every release's image
+  // hashes against the files checked out now, so an older release fails once the listing art changes.
+  for (const p of doc.plugins) {
+    p.releases = p.releases.map((r) => {
+      if (r === entry) return r;
+      const rest = { ...r };
+      delete rest.images;
+      return rest;
+    });
+  }
   return doc;
 }
 
