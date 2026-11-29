@@ -59,7 +59,7 @@ function wrap(text: string, size: number, width: number): string[] {
 }
 
 /** Cuts a line until it plus an ellipsis fits `width`. */
-function truncate(line: string, size: number, width: number): string {
+export function fitLine(line: string, size: number, width: number): string {
   let l = line.trimEnd();
   while (l.length > 0 && textWidth(`${l}…`, size) > width) l = l.slice(0, -1).trimEnd();
   return `${l}…`;
@@ -71,30 +71,54 @@ export const BOX = { top: 56, bottom: 130, width: 110 };
 export const LINE = 1.15;
 export const CAP = 0.72;
 
-const longestWord = (t: string, size: number) =>
-  Math.max(0, ...(t.match(TOKEN) ?? []).map((w) => textWidth(w.trim(), size)));
+/**
+ * A box a label is fitted into: top/bottom/width in key units, the font size range, the line height factor and how
+ * much wider than `textWidth` the font draws (1 for the medium weight, more for bolder text).
+ */
+export interface LabelBox {
+  top: number;
+  bottom: number;
+  width: number;
+  minSize: number;
+  maxSize: number;
+  line: number;
+  widthScale: number;
+}
 
 /** Label font range: 12 is the smallest readable size, 20 the largest used for short names. */
-const MIN_SIZE = 12;
-const MAX_SIZE = 20;
+export const CLASSIC_BOX: LabelBox = {
+  ...BOX,
+  minSize: 12,
+  maxSize: 20,
+  line: LINE,
+  widthScale: 1,
+};
+
 /** Longer labels are cut here and end in an ellipsis. */
 const MAX_LABEL_CHARS = 128;
 
-/** Picks the largest font size (20..12) whose wrapped label fits the name box. */
-export function layoutLabel(label: string): { lines: string[]; size: number } {
+/** Picks the largest font size (`maxSize`..`minSize`) whose wrapped label fits the box. */
+export function layoutLabel(
+  label: string,
+  box: LabelBox = CLASSIC_BOX,
+): { lines: string[]; size: number } {
   const text = ellipsis(label.trim(), MAX_LABEL_CHARS);
+  const k = box.widthScale;
+  const longestWord = (size: number) =>
+    Math.max(0, ...(text.match(TOKEN) ?? []).map((w) => textWidth(w.trim(), size * k)));
   const fit = (size: number) => ({
-    lines: wrap(text, size, BOX.width),
-    max: Math.floor((BOX.bottom - BOX.top - size * 0.95) / (size * LINE)) + 1,
+    lines: wrap(text, size * k, box.width),
+    max: Math.floor((box.bottom - box.top - size * 0.95) / (size * box.line)) + 1,
   });
-  for (let size = MAX_SIZE; size > MIN_SIZE; size--) {
+  for (let size = box.maxSize; size > box.minSize; size--) {
     const { lines, max } = fit(size);
     // Prefer a smaller font over breaking a word in the middle.
-    if (lines.length <= max && longestWord(text, size) <= BOX.width) return { lines, size };
+    if (lines.length <= max && longestWord(size) <= box.width) return { lines, size };
   }
-  const { lines, max } = fit(MIN_SIZE);
-  if (lines.length <= max) return { lines, size: MIN_SIZE };
+  const min = box.minSize;
+  const { lines, max } = fit(min);
+  if (lines.length <= max) return { lines, size: min };
   const cut = lines.slice(0, max);
-  cut[max - 1] = truncate(`${cut[max - 1] ?? ''} ${lines[max] ?? ''}`, MIN_SIZE, BOX.width);
-  return { lines: cut, size: MIN_SIZE };
+  cut[max - 1] = fitLine(`${cut[max - 1] ?? ''} ${lines[max] ?? ''}`, min * k, box.width);
+  return { lines: cut, size: min };
 }

@@ -92,3 +92,163 @@ export function harnessLabel(kind: string): string {
   );
   return clash && kind.length > 1 ? first + kind.slice(1, 2).toLowerCase() : first;
 }
+
+/** The key look: today's flat keys (classic) or one of the framed themes. */
+export type KeyTheme = 'classic' | 'graphite' | 'jewel';
+export const KEY_THEMES: readonly KeyTheme[] = ['classic', 'graphite', 'jewel'];
+
+/** Colours of a framed theme (everything but classic). */
+export interface FramePalette {
+  /** Calm key background: top colour of the gradient. */
+  key: string;
+  /** Per-state background of calm keys (Jewel); a state not listed uses `key`. */
+  tint: Partial<Record<DeckState, string>>;
+  text: string;
+  muted: string;
+  faint: string;
+  /** Agent mark on calm keys. */
+  mark: string;
+  accent: Record<DeckState, string>;
+  /** Text and marks on flooded (urgent) keys. */
+  ink: string;
+  /** Height of the bottom bar. */
+  bar: number;
+  /** How much lighter the bottom of a calm key is than its top. */
+  calmLift: number;
+}
+
+/** The states that flood the whole key with their accent; every other key stays dark. */
+export const FLOOD_STATES: ReadonlySet<DeckState> = new Set([
+  'needs_input',
+  'awaiting_reply',
+  'error',
+]);
+
+const ACCENT: Record<DeckState, string> = {
+  unmapped: '#3a3d44',
+  offline: '#6b7079',
+  unreachable: '#6b7079',
+  idle: '#8d96a5',
+  working: '#6aa6ff',
+  needs_input: '#ffc845',
+  awaiting_reply: '#ff9442',
+  completed: '#45cf86',
+  error: '#ff6464',
+  cancelled: '#a597e6',
+};
+
+const GRAPHITE: FramePalette = {
+  key: '#1d1f23',
+  tint: {},
+  text: '#f3f4f6',
+  muted: '#8a909a',
+  faint: '#4a4f57',
+  mark: '#c7cbd2',
+  accent: ACCENT,
+  ink: '#17130a',
+  bar: 5,
+  calmLift: 0.06,
+};
+
+/** Jewel: Graphite with a deep tint per calm state. */
+const JEWEL_TINT: Partial<Record<DeckState, string>> = {
+  idle: '#262a31',
+  working: '#16305c',
+  completed: '#11402b',
+  cancelled: '#2c2650',
+  offline: '#222326',
+  unreachable: '#222326',
+};
+
+/** High contrast on top of a theme: white text, brighter accents, black ink, a thicker bar. */
+const HC_OVERLAY = {
+  text: '#ffffff',
+  muted: '#d0d0d0',
+  faint: '#8a8a8a',
+  mark: '#ffffff',
+  accent: {
+    ...ACCENT,
+    idle: '#ffffff',
+    working: '#4d94ff',
+    needs_input: '#ffd400',
+    awaiting_reply: '#ff8c00',
+    completed: '#22e07a',
+    error: '#ff3b3b',
+  },
+  ink: '#000000',
+  bar: 8,
+  calmLift: 0.05,
+} satisfies Partial<FramePalette>;
+
+/** The palette of a framed theme; High contrast keeps Jewel's tints and turns Graphite black. */
+export function framePalette(theme: Exclude<KeyTheme, 'classic'>, hc: boolean): FramePalette {
+  const base = theme === 'jewel' ? { ...GRAPHITE, tint: JEWEL_TINT } : GRAPHITE;
+  if (!hc) return base;
+  return { ...base, ...HC_OVERLAY, key: theme === 'jewel' ? base.key : '#000000' };
+}
+
+/**
+ * State glyphs of the framed themes on a 20 x 20 grid, drawn in `c` with cut-outs in `k`. Every state keeps a distinct
+ * shape, so the state reads without its colour. `turn` rotates the working arc (degrees).
+ */
+export function stateGlyph(s: DeckState, c: string, k: string, turn = 0): string {
+  switch (s) {
+    case 'unmapped':
+      return `<circle cx="10" cy="10" r="7" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="2.5 3"/>`;
+    case 'offline':
+      return `<path d="M5 5l10 10M15 5L5 15" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+    case 'unreachable':
+      return `<path d="M8.5 6.5l1.6-1.6a3.5 3.5 0 0 1 5 5l-1.6 1.6M11.5 13.5l-1.6 1.6a3.5 3.5 0 0 1-5-5l1.6-1.6M3 3l3 3M17 17l-3-3" stroke="${c}" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+    case 'idle':
+      return `<circle cx="10" cy="10" r="4.5" fill="${c}"/>`;
+    case 'working':
+      return `<g transform="rotate(${turn} 10 10)"><circle cx="10" cy="10" r="7" fill="none" stroke="${c}" stroke-opacity=".25" stroke-width="2.6"/><path d="M10 3a7 7 0 0 1 7 7" stroke="${c}" stroke-width="2.6" fill="none" stroke-linecap="round"/></g>`;
+    case 'needs_input':
+      return `<path d="M10 2.2l8.6 15H1.4z" fill="${c}" stroke="${c}" stroke-width="1.2" stroke-linejoin="round"/><path d="M10 8v4.2M10 14.6v.4" stroke="${k}" stroke-width="2.2" stroke-linecap="round"/>`;
+    case 'awaiting_reply':
+      return `<path d="M3 3.5h14a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-7l-4.5 3.5v-3.5H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" fill="${c}"/><path d="M8 7.3q0-2 2-2t2 1.8q0 1.3-2 2.2v.9M10 11.9v.2" stroke="${k}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
+    case 'completed':
+      return `<path d="M4 10.5l4 4 8-9" stroke="${c}" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+    case 'error':
+      return `<path d="M6.7 2h6.6L18 6.7v6.6L13.3 18H6.7L2 13.3V6.7z" fill="${c}"/><path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" stroke="${k}" stroke-width="2.2" stroke-linecap="round"/>`;
+    case 'cancelled':
+      return `<rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="${c}"/>`;
+  }
+}
+
+/** `hex` moved towards white by `amount` (0..1). */
+export function lighten(hex: string, amount: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) =>
+    Math.round(Math.min(255, v + (255 - v) * amount))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}
+
+/** WCAG relative luminance of a `#rrggbb` colour. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colours (1..21). */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** `fg` drawn at `alpha` over `bg`, as one colour. */
+export function blend(fg: string, bg: string, alpha: number): string {
+  const f = parseInt(fg.slice(1), 16);
+  const b = parseInt(bg.slice(1), 16);
+  const ch = (shift: number) =>
+    Math.round(((f >> shift) & 255) * alpha + ((b >> shift) & 255) * (1 - alpha))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}

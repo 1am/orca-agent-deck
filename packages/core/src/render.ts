@@ -1,17 +1,36 @@
 import type { DeckState } from './status.ts';
 import { naturalMode, orcaIconArt, type IconMode } from './agent-icon-art.ts';
-import { ORCA_ICONS } from './agent-icons.generated.ts';
+import { ORCA_ICONS, type OrcaIcon } from './agent-icons.generated.ts';
 import {
+  FLOOD_STATES,
   FOCUS_BG,
   HIGH_CONTRAST,
   ICONS,
   ICON_OVERRIDES,
   PALETTE,
   PICTOGRAM,
+  blend,
+  contrast,
+  framePalette,
   harnessLabel,
+  lighten,
+  stateGlyph,
+  type FramePalette,
+  type KeyTheme,
 } from './render-art.ts';
-import { BOX, CAP, FONT_STACK, LINE, ellipsis, esc, layoutLabel } from './layout.ts';
-export { ICON_OVERRIDES, harnessLabel } from './render-art.ts';
+import {
+  BOX,
+  CAP,
+  FONT_STACK,
+  LINE,
+  ellipsis,
+  esc,
+  fitLine,
+  layoutLabel,
+  textWidth,
+  type LabelBox,
+} from './layout.ts';
+export { ICON_OVERRIDES, KEY_THEMES, harnessLabel, type KeyTheme } from './render-art.ts';
 export { layoutLabel, textWidth } from './layout.ts';
 
 /** Everything the key renderer needs; produced by DeckController. */
@@ -53,6 +72,8 @@ export interface RenderOptions {
   /** Output size in px; the drawing is always 144 units wide so it stays crisp at 72 and 144. */
   size?: 72 | 144;
   highContrast?: boolean;
+  /** The key look; classic (today's flat keys) when not given. */
+  theme?: KeyTheme;
   /**
    * Spinner rotation in eighth turns (taken modulo `SPIN_STEPS`), advanced by the caller for
    * 'working' keys at the pace `spinnerAdvances` allows.
@@ -80,6 +101,9 @@ const markers = (
   (agent !== undefined ? ` data-agent="${esc(agent)}"` : '') +
   (number ? ` data-number="${esc(number)}"` : '') +
   ' ';
+
+const markersOf = (m: KeyModel, kind: string) =>
+  markers(m.state, m.label, m.line2, kind, m.keyNumber);
 
 export interface DecodedKey {
   state: string;
@@ -115,7 +139,34 @@ export function decodeKey(image: string): DecodedKey | null {
   return out;
 }
 
+/** Orca's agent type, lower-cased once; a pane with no detected agent but a live mapping is a plain shell. */
+const agentKind = (m: KeyModel) =>
+  (m.agent ? m.agent : m.state === 'unmapped' ? '' : 'shell').toLowerCase();
+
+/**
+ * How an agent is shown: an own pictogram where the override table says so, else Orca's icon, else our pictogram,
+ * else a letter. Null for no agent.
+ */
+function agentIcon(
+  kind: string,
+): { orca?: { icon: OrcaIcon; mode: IconMode }; pictogram?: string; letter?: string } | null {
+  if (!kind) return null;
+  const override = ICON_OVERRIDES[kind];
+  const orca = override !== 'own' ? ORCA_ICONS[kind] : undefined;
+  if (orca)
+    return {
+      orca: {
+        icon: orca,
+        mode: override === 'mask' || override === 'chip' ? override : naturalMode(orca),
+      },
+    };
+  const pictogram = PICTOGRAM[kind];
+  return pictogram ? { pictogram } : { letter: harnessLabel(kind) };
+}
+
 export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
+  if (o.theme && o.theme !== 'classic')
+    return framedKey(m, o, framePalette(o.theme, !!o.highContrast));
   const size = o.size ?? 144;
   const base = (o.highContrast && HIGH_CONTRAST[m.state]) || PALETTE[m.state];
   // The focused key goes light (never the near-black text colour of the state palette): it stands out
@@ -129,25 +180,16 @@ export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
         `<text x="${MX}" y="${(BOX.top + CAP * fs + i * fs * LINE).toFixed(1)}" font-size="${fs}" font-weight="${m.focused ? 700 : 500}">${esc(l)}</text>`,
     )
     .join('');
-  // A pane with no detected agent but a live mapping is a plain shell.
-  // Orca's agent type, lower-cased once here for the pictogram and letter lookups.
-  const kind = (m.agent ? m.agent : m.state === 'unmapped' ? '' : 'shell').toLowerCase();
-  // Lookup: an own pictogram where the override table says so, else Orca's icon, else our pictogram, else a letter.
-  const override = ICON_OVERRIDES[kind];
-  const orca = kind && override !== 'own' ? ORCA_ICONS[kind] : undefined;
-  const glyph = orca
-    ? ''
-    : kind
-      ? (PICTOGRAM[kind] ??
-        `<text x="12" y="${harnessLabel(kind).length > 1 ? 16 : 17}" font-size="${harnessLabel(kind).length > 1 ? 11 : 14}" font-weight="500" text-anchor="middle" fill="${pal.bg}" stroke="none">${esc(harnessLabel(kind))}</text>`)
-      : '';
-  const mode: IconMode | null = orca
-    ? override === 'mask' || override === 'chip'
-      ? override
-      : naturalMode(orca)
-    : null;
+  const kind = agentKind(m);
+  const mark = agentIcon(kind);
+  const orca = mark?.orca;
+  const glyph =
+    mark?.pictogram ??
+    (mark?.letter
+      ? `<text x="12" y="${mark.letter.length > 1 ? 16 : 17}" font-size="${mark.letter.length > 1 ? 11 : 14}" font-weight="500" text-anchor="middle" fill="${pal.bg}" stroke="none">${esc(mark.letter)}</text>`
+      : '');
   const badge = orca
-    ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="12" fill="${pal.fg}" fill-opacity=".85"/><g transform="translate(${MX} ${MY})">${orcaIconArt(orca, mode!, pal.bg)}</g>`
+    ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="12" fill="${pal.fg}" fill-opacity=".85"/><g transform="translate(${MX} ${MY})">${orcaIconArt(orca.icon, orca.mode, pal.bg)}</g>`
     : glyph
       ? `<circle cx="${MX + 12}" cy="${MY + 12}" r="12" fill="${pal.fg}" fill-opacity=".85"/><g transform="translate(${MX} ${MY})" fill="none" stroke="${pal.bg}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>`
       : '';
@@ -164,7 +206,7 @@ export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
   const iconX = glyph || orca ? MX + 32 : MX;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ` +
-    markers(m.state, m.label, m.line2, kind, m.keyNumber) +
+    markersOf(m, kind) +
     `style="--bg:${pal.bg}" font-family="${FONT_STACK}" font-weight="400" color="${pal.fg}" fill="${pal.fg}">` +
     `<rect width="144" height="144" fill="${pal.bg}"/>` +
     badge +
@@ -184,9 +226,17 @@ export interface InfoModel {
   tone: DeckState;
   value: string;
   caption: string;
+  /** Framed themes: the heading in the key-number slot (ORCA, ATTENTION). */
+  heading?: string;
+  /** Framed themes: the state glyph beside the caption; `tone` when not given. */
+  glyph?: DeckState;
+  /** Framed themes: a caption short enough for the one-line status row; `caption` when not given. */
+  short?: string;
 }
 
 export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
+  if (o.theme && o.theme !== 'classic')
+    return framedInfo(m, o, framePalette(o.theme, !!o.highContrast));
   const size = o.size ?? 144;
   const pal = (o.highContrast && HIGH_CONTRAST[m.tone]) || PALETTE[m.tone];
   const { lines, size: fs } = layoutLabel(m.caption);
@@ -208,6 +258,254 @@ export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
   );
 }
 
+// ---- Framed themes (Graphite, Jewel): one frame() draws pane keys and info keys alike ----
+
+/** Name box of the framed themes: between the top row and the status row. */
+const FRAME_BOX: LabelBox = {
+  top: 50,
+  bottom: 106,
+  width: 116,
+  minSize: 12,
+  maxSize: 22,
+  line: 1.12,
+  widthScale: 1.04,
+};
+/** Info value: 56, 40 for values longer than 3 characters. */
+const infoValueSize = (v: string) => (v.length > 3 ? 40 : 56);
+/** Caption sizes, largest first; never below 12. */
+const CAPTION_SIZES = [16, 15, 14, 13, 12];
+/** Width of the caption beside the glyph, and alone. */
+const CAPTION_W_GLYPH = 92;
+const CAPTION_W = 116;
+/** Opacity of the content of offline and stale keys; high contrast dims less, so the text stays readable. */
+export const dimOpacity = (hc: boolean) => (hc ? 0.6 : 0.5);
+/** Minimum contrast of text and glyphs on a high-contrast key. */
+const HC_MIN_CONTRAST = 4.5;
+
+/** One key of a framed theme; only the slots differ between pane keys and info keys. */
+interface Frame {
+  markers: string;
+  tone: DeckState;
+  flood: boolean;
+  focused: boolean;
+  /** Content at half opacity (offline, stale). */
+  dim: boolean;
+  /** Dashed bar. */
+  stale: boolean;
+  /** Top left: the key number ("04") or a heading ("ORCA"). */
+  corner: string;
+  heading: boolean;
+  host: string;
+  /** Top right, drawn in the given colour (agent mark). */
+  mark: (color: string) => string;
+  /** The body, drawn in the given colour. */
+  body: (fg: string) => string;
+  glyph: DeckState;
+  caption: string;
+  /** Rotation of the working glyph in degrees. */
+  turn: number;
+}
+
+/**
+ * Background gradient (top, bottom): gently lighter towards the bottom, much stronger on the focused key. Urgent keys
+ * flood with their accent.
+ */
+function background(
+  p: FramePalette,
+  f: Pick<Frame, 'tone' | 'flood' | 'focused'>,
+): [string, string] {
+  const top = f.flood ? p.accent[f.tone] : (p.tint[f.tone] ?? p.key);
+  const lift = f.focused ? (f.flood ? 0.5 : 0.24) : f.flood ? 0.16 : p.calmLift;
+  return [top, lighten(top, lift)];
+}
+
+/** Is `color` (dimmed or not) readable on both stops of the background? */
+const readable = (color: string, stops: string[], dim: boolean) =>
+  stops.every(
+    (s) => contrast(dim ? blend(color, s, dimOpacity(true)) : color, s) >= HC_MIN_CONTRAST,
+  );
+
+/**
+ * Colours of the slots of a frame: label/body, caption and glyph. High contrast checks every one against the
+ * background and draws a caption whose accent is not readable there in the text colour (the bar keeps the accent).
+ */
+export function frameColors(
+  p: FramePalette,
+  hc: boolean,
+  f: Pick<Frame, 'tone' | 'flood' | 'focused' | 'dim'>,
+): { stops: [string, string]; fg: string; caption: string } {
+  const stops = background(p, f);
+  const fg = f.flood ? p.ink : p.text;
+  const accent = f.flood ? p.ink : f.tone === 'unmapped' ? p.muted : p.accent[f.tone];
+  const caption = hc && !readable(accent, stops, f.dim) ? fg : accent;
+  return { stops, fg, caption };
+}
+
+const svgOpen = (size: number, markers: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ${markers}font-family="${FONT_STACK}">`;
+
+/**
+ * The background gradient. Its id is made of its colours: keys inlined into one page (the render gallery) share an id
+ * space, and two gradients with the same id are then the same gradient.
+ */
+const gradient = ([a, b]: [string, string]) => {
+  const id = `bg${a.slice(1)}${b.slice(1)}`;
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="144" height="144" fill="url(#${id})"/>`;
+};
+
+/** Caption size and whether the glyph fits beside it; a caption too long for either is cut to fit at 12. */
+export function fitCaption(caption: string): { text: string; size: number; glyph: boolean } {
+  const fit = (w: number) => CAPTION_SIZES.find((z) => textWidth(caption, z * 1.06) <= w);
+  const beside = fit(CAPTION_W_GLYPH);
+  if (beside) return { text: caption, size: beside, glyph: true };
+  const alone = fit(CAPTION_W);
+  if (alone) return { text: caption, size: alone, glyph: false };
+  return { text: fitLine(caption, 12 * 1.06, CAPTION_W), size: 12, glyph: false };
+}
+
+function frame(p: FramePalette, hc: boolean, f: Frame, size: number): string {
+  const { stops, fg, caption: sc } = frameColors(p, hc, f);
+  const sub = f.flood ? p.ink : p.muted;
+  const out = [
+    svgOpen(size, f.markers),
+    gradient(stops),
+    f.dim ? `<g opacity="${dimOpacity(hc)}">` : '<g>',
+  ];
+  let x = MX;
+  if (f.corner) {
+    out.push(
+      f.heading
+        ? `<text x="${MX}" y="30" font-size="12" font-weight="700" letter-spacing="1.2" fill="${sub}" fill-opacity="${f.flood ? 0.7 : 1}">${esc(f.corner)}</text>`
+        : `<text x="${MX}" y="31" font-size="15" font-weight="700" letter-spacing=".4" fill="${sub}" fill-opacity="${f.flood ? 0.65 : 1}">${esc(f.corner)}</text>`,
+    );
+    x = 40;
+  }
+  if (f.host) {
+    const h = ellipsis(f.host, 8);
+    out.push(
+      `<rect x="${x}" y="16" width="${(textWidth(h, 12) + 14).toFixed(1)}" height="20" rx="10" fill="${fg}" fill-opacity="${f.flood ? 0.14 : 0.1}"/>`,
+      `<text x="${x + 7}" y="30.5" font-size="12" font-weight="600" fill="${fg}" fill-opacity=".85">${esc(h)}</text>`,
+    );
+  }
+  out.push(f.mark(f.flood ? p.ink : p.mark), f.body(fg));
+  const c = fitCaption(f.caption);
+  if (c.glyph)
+    out.push(`<g transform="translate(13 113)">${stateGlyph(f.glyph, sc, stops[0], f.turn)}</g>`);
+  out.push(
+    `<text x="${c.glyph ? 38 : MX}" y="128.5" font-size="${c.size}" font-weight="700" fill="${sc}">${esc(c.text)}</text>`,
+    '</g>',
+  );
+  const a = p.accent[f.tone];
+  if (!f.flood)
+    out.push(
+      f.stale
+        ? `<path d="M0 ${144 - p.bar / 2}H144" stroke="${a}" stroke-width="${p.bar}" stroke-dasharray="10 6"/>`
+        : `<rect y="${144 - p.bar}" width="144" height="${p.bar}" fill="${f.tone === 'unmapped' ? p.faint : a}"/>`,
+    );
+  if (f.focused)
+    out.push(
+      `<rect data-focus="1" x="3" y="3" width="138" height="138" rx="13" fill="none" stroke="${f.flood ? p.ink : '#ffffff'}" stroke-width="5"/>`,
+    );
+  out.push('</svg>');
+  return out.join('');
+}
+
+/** Monochrome agent mark, top right (no disc; Orca icons shown as a chip keep theirs). */
+function agentMark(kind: string, color: string): string {
+  const mark = agentIcon(kind);
+  if (!mark) return '';
+  const at = 'translate(108 12)';
+  if (mark.orca)
+    return `<g transform="${at}">${orcaIconArt(mark.orca.icon, mark.orca.mode, color)}</g>`;
+  if (mark.pictogram)
+    return `<g transform="${at}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${mark.pictogram}</g>`;
+  const l = mark.letter ?? '';
+  return `<text x="120" y="31" font-size="${l.length > 1 ? 14 : 17}" font-weight="700" text-anchor="middle" fill="${color}">${esc(l)}</text>`;
+}
+
+/** The state word of a key: line two without the per-second counter. */
+export const stateCaption = (line2: string) => line2.replace(/\s+\d+s$/, '');
+
+/** Label layout of a framed pane key (22..12 in the name box). */
+export const frameLabel = (label: string) => layoutLabel(label, FRAME_BOX);
+
+function framedKey(m: KeyModel, o: RenderOptions, p: FramePalette): string {
+  const size = o.size ?? 144;
+  const kind = agentKind(m);
+  const markers = markersOf(m, kind);
+  const corner = m.keyNumber ? m.keyNumber.padStart(2, '0') : '';
+  if (m.state === 'unmapped') {
+    // An empty slot: the number and a dashed "+", nothing else.
+    return (
+      svgOpen(size, markers) +
+      gradient(background(p, { tone: 'unmapped', flood: false, focused: false })) +
+      `<rect x="50" y="50" width="44" height="44" rx="12" fill="none" stroke="${p.faint}" stroke-width="2" stroke-dasharray="5 5"/>` +
+      `<path d="M72 63v18M63 72h18" stroke="${p.faint}" stroke-width="2.4" stroke-linecap="round"/>` +
+      (corner
+        ? `<text x="${MX}" y="31" font-size="15" font-weight="600" fill="${p.faint}">${esc(corner)}</text>`
+        : '') +
+      '</svg>'
+    );
+  }
+  const stale = !!m.stale;
+  const focused = !!m.focused;
+  const { lines, size: fs } = frameLabel(m.label);
+  return frame(
+    p,
+    !!o.highContrast,
+    {
+      markers,
+      tone: m.state,
+      flood: FLOOD_STATES.has(m.state) && !stale,
+      focused,
+      // High contrast keeps the focused key at full strength; the dashed bar still says stale.
+      dim: (stale || m.state === 'offline') && !(o.highContrast && focused),
+      stale,
+      corner,
+      heading: false,
+      host: m.host ?? '',
+      mark: (c) => agentMark(kind, c),
+      body: (fg) =>
+        lines
+          .map(
+            (l, i) =>
+              `<text x="${MX}" y="${(FRAME_BOX.top + CAP * fs + i * fs * FRAME_BOX.line).toFixed(1)}" font-size="${fs}" font-weight="${focused ? 700 : 600}" letter-spacing="-.2" fill="${fg}">${esc(l)}</text>`,
+          )
+          .join(''),
+      glyph: m.state,
+      caption: stateCaption(m.line2),
+      turn: (((o.spin ?? 0) % SPIN_STEPS) * 360) / SPIN_STEPS,
+    },
+    size,
+  );
+}
+
+function framedInfo(m: InfoModel, o: RenderOptions, p: FramePalette): string {
+  const vs = infoValueSize(m.value);
+  return frame(
+    p,
+    !!o.highContrast,
+    {
+      markers: markers(m.tone, m.caption, m.value),
+      tone: m.tone,
+      flood: FLOOD_STATES.has(m.tone),
+      focused: false,
+      dim: false,
+      stale: false,
+      corner: m.heading ?? '',
+      heading: true,
+      host: '',
+      mark: () => '',
+      body: (fg) =>
+        `<text x="12" y="${(FRAME_BOX.top + CAP * vs).toFixed(1)}" font-size="${vs}" font-weight="700" letter-spacing="-1.5" fill="${m.tone === 'unmapped' ? p.muted : fg}">${esc(m.value)}</text>`,
+      glyph: m.glyph ?? m.tone,
+      caption: m.short ?? m.caption,
+      turn: 0,
+    },
+    o.size ?? 144,
+  );
+}
+
 /** Status key content: health mode and the worst problem. */
 export function statusInfo(o: {
   mode: 'live' | 'degraded' | 'down';
@@ -216,19 +514,61 @@ export function statusInfo(o: {
   badResponse?: boolean;
   hostsDown: number;
 }): InfoModel {
-  if (o.mode === 'down') return { tone: 'offline', value: 'OFF', caption: 'Orca not running' };
-  if (o.unsupported) return { tone: 'error', value: '!', caption: `Orca ${o.version} too old` };
-  if (o.badResponse) return { tone: 'error', value: '!', caption: 'unexpected Orca response' };
+  const heading = 'ORCA';
+  if (o.mode === 'down')
+    return {
+      tone: 'offline',
+      value: 'OFF',
+      caption: 'Orca not running',
+      heading,
+      glyph: 'offline',
+      short: 'not running',
+    };
+  if (o.unsupported)
+    return {
+      tone: 'error',
+      value: '!',
+      caption: `Orca ${o.version} too old`,
+      heading,
+      glyph: 'error',
+      short: `${o.version} too old`,
+    };
+  if (o.badResponse)
+    return {
+      tone: 'error',
+      value: '!',
+      caption: 'unexpected Orca response',
+      heading,
+      glyph: 'error',
+      short: 'bad response',
+    };
   if (o.hostsDown > 0) {
+    const caption = o.hostsDown === 1 ? 'host down' : 'hosts down';
     return {
       tone: 'idle',
       value: String(o.hostsDown),
-      caption: o.hostsDown === 1 ? 'host down' : 'hosts down',
+      caption,
+      heading,
+      glyph: 'unreachable',
+      short: `${o.hostsDown} ${caption}`,
     };
   }
   return o.mode === 'live'
-    ? { tone: 'completed', value: 'OK', caption: `live ${o.version ?? ''}`.trim() }
-    : { tone: 'idle', value: 'OK', caption: `slow updates ${o.version ?? ''}`.trim() };
+    ? {
+        tone: 'completed',
+        value: 'OK',
+        caption: `live ${o.version ?? ''}`.trim(),
+        heading,
+        glyph: 'completed',
+      }
+    : {
+        tone: 'idle',
+        value: 'OK',
+        caption: `slow updates ${o.version ?? ''}`.trim(),
+        heading,
+        glyph: 'idle',
+        short: 'slow updates',
+      };
 }
 
 /**
@@ -236,11 +576,15 @@ export function statusInfo(o: {
  * the ones that are on no key.
  */
 export function attentionInfo(urgent: number, top: DeckState | null, offDeck = 0): InfoModel {
-  if (urgent === 0 || !top) return { tone: 'unmapped', value: '0', caption: 'all calm' };
+  const heading = 'ATTENTION';
+  if (urgent === 0 || !top)
+    return { tone: 'unmapped', value: '0', caption: 'all calm', heading, glyph: 'unmapped' };
   const caption = top === 'error' ? 'errors' : 'need you';
   return {
     tone: top,
     value: String(urgent),
     caption: offDeck > 0 ? `${caption} +${offDeck}` : caption,
+    heading,
+    glyph: top,
   };
 }
