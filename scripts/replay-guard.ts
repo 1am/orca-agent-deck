@@ -31,17 +31,27 @@ export function snapshotRealState(): { dataDir: string; git: string | null; note
       git: gitStatus(),
       note: `real data dir not compared: in use by a running Agent Deck for Orca (pid ${owner}); every child ran with its own HOME`,
     };
+  const now = Date.now();
   const files = existsSync(dir)
     ? readdirSync(dir)
         .sort()
         .map((f) => {
           const st = statSync(join(dir, f));
+          // A running Orca plugin A without a B retries the bridge and logs every second or so: a log written
+          // just before the snapshot is compared by name only. A test that leaks into it still shows, as the
+          // log then changes from sized to live between the two snapshots.
+          if (f === A_LOG && now - st.mtimeMs < A_LIVE_MS)
+            return `${f} (written by a running Orca plugin)`;
           return `${f} ${st.size} ${st.mtimeMs}`;
         })
         .join('\n')
     : '(absent)';
   return { dataDir: `${dir}\n${files}`, git: gitStatus() };
 }
+
+/** Plugin A's log in the data dir, and how recent a write makes it the log of a running A. */
+const A_LOG = 'plugin-a.log';
+const A_LIVE_MS = 30_000;
 
 function gitStatus(): string | null {
   try {
