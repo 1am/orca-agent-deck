@@ -1168,3 +1168,88 @@ it('a refresh that hangs gives up at its deadline: keys keep their last view, th
   expect((d as unknown as { snapshot: Snapshot }).snapshot.panes).toHaveLength(1);
   expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
 });
+
+describe('Attention key tiers', () => {
+  function world() {
+    const snap: Snapshot = {
+      panes: [pane('a:1'), pane('b:1'), pane('t:1', { agentType: null, lastOutputAt: 50 })],
+      statuses: [
+        { paneKey: 'a:1', state: 'working', stateStartedAt: 10 },
+        { paneKey: 'b:1', state: 'working', stateStartedAt: 20 },
+      ],
+      omittedHostIds: [],
+    };
+    const focused: string[] = [];
+    const a: OrcaAdapter = {
+      health: async () => ({ orcaRunning: true, version: '1.4.0' }),
+      snapshot: async () => snap,
+      focus: async (p) => (focused.push(p.paneKey), { ok: true }),
+    };
+    return { snap, a, focused };
+  }
+  const set = (snap: Snapshot, paneKey: string, s: Partial<Snapshot['statuses'][number]>) => {
+    snap.statuses = snap.statuses.map((x) => (x.paneKey === paneKey ? { ...x, ...s } : x));
+  };
+
+  it('completions found when the deck first sees Orca count as read', async () => {
+    const { a, snap } = world();
+    set(snap, 'a:1', { state: 'done', outcome: 'success', stateStartedAt: 5 });
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 3, finished: 0 });
+  });
+
+  it('walks tier 2 earliest first, reads each pane it shows, then falls back to recent panes', async () => {
+    const { a, snap, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    set(snap, 'b:1', { state: 'done', outcome: 'success', stateStartedAt: 30 });
+    set(snap, 'a:1', { state: 'done', outcome: 'success', stateStartedAt: 40 });
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 2, finished: 2, finishedOffDeck: 2 });
+    await d.pressAttention();
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 2, finished: 1 });
+    await d.pressAttention();
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 3, finished: 0 });
+    expect(focused).toEqual(['b:1', 'a:1']);
+  });
+
+  it('tier 3 walks every live pane by activity, plain terminals included', async () => {
+    const { a, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    for (let i = 0; i < 4; i++) await d.pressAttention();
+    expect(focused).toEqual(['t:1', 'b:1', 'a:1', 't:1']);
+  });
+
+  it('a new event at the top of a tier starts the walk again', async () => {
+    const { a, snap, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    set(snap, 'a:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 100 });
+    set(snap, 'b:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 200 });
+    await d.refresh([], { force: true });
+    await d.pressAttention(); // a:1, waiting longest
+    set(snap, 'b:1', { state: 'error' as never, stateStartedAt: 300 });
+    snap.panes = snap.panes.map((p) => (p.paneKey === 'b:1' ? { ...p, exitCause: 'crash' } : p));
+    snap.statuses = snap.statuses.filter((s) => s.paneKey !== 'b:1');
+    await d.refresh([], { force: true });
+    await d.pressAttention(); // the crash comes first and the walk restarts on it
+    await d.pressAttention();
+    expect(focused).toEqual(['a:1', 'b:1', 'a:1']);
+  });
+
+  it('an error comes before a permission prompt on the Attention key only', async () => {
+    const { a, snap, focused } = world();
+    set(snap, 'a:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 1 });
+    snap.panes = snap.panes.map((p) => (p.paneKey === 'b:1' ? { ...p, exitCause: 'crash' } : p));
+    snap.statuses = snap.statuses.filter((s) => s.paneKey !== 'b:1');
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ urgent: 2, topState: 'needs_input', attentionTier: 1 });
+    await d.pressAttention();
+    expect(focused).toEqual(['b:1']);
+  });
+});

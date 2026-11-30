@@ -227,7 +227,7 @@ Plugin B and the shared packages:
 |---|---|
 | `packages/core/src/deck.ts` | `DeckController`: refresh, press, hold, assign and unmap, health, the Setup list. Wires the modules below |
 | `packages/core/src/reconciler.ts` | `Reconciler`: keeps each key's binding to its pane across pane handle changes and Orca restarts |
-| `packages/core/src/overview.ts` | the Status and Attention key model: health mode, which panes are urgent, "ended badly" |
+| `packages/core/src/overview.ts` | the Status and Attention key model: health mode, which panes are urgent, the tiers an Attention press walks, "ended badly" |
 | `packages/core/src/picker.ts` | the rows of the Orca panel's key picker (`PaneRow`, pane names, at most 200) |
 | `packages/core/src/deck-types.ts` | the types the deck hands to the keys (`SlotView`, `AssignResult`, `PressResult`) |
 | `packages/core/src/shell-activity.ts` | working / idle for panes without an agent, from Orca's terminal activity |

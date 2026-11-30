@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- **The Attention key is now one "what next" key.** A press goes to the panes that need you, errors first. With none, the key shows the finished agents you have not read yet ("2 finished", in the done colour) and a press takes you to them, the first to finish first. With nothing new, the key stays calm and a press cycles through your panes, agents and plain terminals alike, most recently active first. Orca's status bar still counts only the panes that need you.
+
 ### Fixed
 
 - **A key no longer stays on 'needs you' after you answer an agent that goes back to work in the same turn.** The Stream Deck plugin now orders an agent's updates by when the Orca plugin delivered them; update both plugins for the fix.

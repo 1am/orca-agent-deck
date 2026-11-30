@@ -2,7 +2,7 @@
 {"at":0,"do":"orca.pane.add","pane":"a"}
 {"at":0,"do":"orca.pane.add","pane":"b"}
 {"at":0,"do":"orca.pane.add","pane":"c"}
-{"at":0,"do":"expect.key","key":15,"state":"unmapped","line2":"0","label":"all calm"}
+{"at":0,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
 {"at":100,"do":"orca.agent","pane":"a","state":"waiting","toolName":"Bash"}
 {"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"waiting","outcome":null,"stateStartedAt":1800000000100}}
 {"at":150,"do":"orca.agent","pane":"c","state":"waiting","toolName":"Bash"}

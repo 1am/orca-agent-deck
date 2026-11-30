@@ -23,7 +23,7 @@ About 5 minutes. You need Orca, the Elgato Stream Deck app (or OpenDeck on Linux
 
 ### More agents than keys
 
-A plugin cannot change the page of a Stream Deck profile, so Agent Deck for Orca has no page keys of its own. Use the Elgato app's built-in Page or Folder navigation keys to add pages. The Attention key counts every pane that needs you, on any page, and adds `+N` for those that are on no key at all, so an urgent pane on another page is never hidden. Press the Attention key to focus the most urgent pane.
+A plugin cannot change the page of a Stream Deck profile, so Agent Deck for Orca has no page keys of its own. Use the Elgato app's built-in Page or Folder navigation keys to add pages. The Attention key counts every pane that needs you, on any page, and adds `+N` for those that are on no key at all, so an urgent pane on another page is never hidden. Press the Attention key to focus the most urgent pane, errors first, and again for the next one. With nothing urgent it shows the finished agents you have not read yet (press to read the next), and with nothing new it cycles through your panes, most recently active first.
 
 ### Key look
 

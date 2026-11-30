@@ -1,3 +1,4 @@
+import type { AttentionTier } from './overview.ts';
 import type { DeckState } from './status.ts';
 import { naturalMode, orcaIconArt, type IconMode } from './agent-icon-art.ts';
 import { ORCA_ICONS, type OrcaIcon } from './agent-icons.generated.ts';
@@ -239,7 +240,9 @@ export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
     return framedInfo(m, o, framePalette(o.theme, !!o.highContrast));
   const size = o.size ?? 144;
   const pal = (o.highContrast && HIGH_CONTRAST[m.tone]) || PALETTE[m.tone];
-  const { lines, size: fs } = layoutLabel(m.caption);
+  // No value (the Attention key cycling recent panes): the caption and the short form make the two lines.
+  const { lines, size: fs } =
+    m.value === '' && m.short ? { lines: [m.caption, m.short], size: 16 } : layoutLabel(m.caption);
   const caption = lines
     .slice(0, 2)
     .map(
@@ -576,19 +579,49 @@ export function statusInfo(o: {
 }
 
 /**
- * Attention key content: number of urgent panes, coloured by the most urgent state, plus "+N" for
- * the ones that are on no key.
+ * Attention key content, by the tier an Attention press walks (`Overview.attentionTier`):
+ * 1. the number of urgent panes, coloured by the most urgent state;
+ * 2. none urgent: the number of finished panes not read yet, in the completed colour;
+ * 3. nothing new: a calm key with no number, a press cycles the recent panes;
+ * 0. no live pane: a calm "0".
+ * The counted tiers add "+N" for their panes that are on no key.
  */
-export function attentionInfo(urgent: number, top: DeckState | null, offDeck = 0): InfoModel {
+export function attentionInfo(
+  urgent: number,
+  top: DeckState | null,
+  offDeck = 0,
+  next: { tier: AttentionTier; finished?: number; finishedOffDeck?: number } = { tier: 0 },
+): InfoModel {
   const heading = 'ATTENTION';
-  if (urgent === 0 || !top)
-    return { tone: 'unmapped', value: '0', caption: 'all calm', heading, glyph: 'unmapped' };
-  const caption = top === 'error' ? 'errors' : 'need you';
-  return {
-    tone: top,
-    value: String(urgent),
-    caption: offDeck > 0 ? `${caption} +${offDeck}` : caption,
-    heading,
-    glyph: top,
-  };
+  const plus = (caption: string, n: number) => (n > 0 ? `${caption} +${n}` : caption);
+  if (urgent > 0 && top) {
+    const caption = top === 'error' ? 'errors' : 'need you';
+    return {
+      tone: top,
+      value: String(urgent),
+      caption: plus(caption, offDeck),
+      heading,
+      glyph: top,
+    };
+  }
+  const finished = next.finished ?? 0;
+  if (next.tier === 2 && finished > 0)
+    return {
+      tone: 'completed',
+      value: String(finished),
+      caption: plus('finished', next.finishedOffDeck ?? 0),
+      heading,
+      glyph: 'completed',
+      short: plus(`${finished} finished`, next.finishedOffDeck ?? 0),
+    };
+  if (next.tier === 3)
+    return {
+      tone: 'unmapped',
+      value: '',
+      caption: 'all calm',
+      heading,
+      glyph: 'unmapped',
+      short: 'press: recent',
+    };
+  return { tone: 'unmapped', value: '0', caption: 'all calm', heading, glyph: 'unmapped' };
 }

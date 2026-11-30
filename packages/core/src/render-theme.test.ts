@@ -67,6 +67,8 @@ const INFOS: InfoModel[] = [
   attentionInfo(3, 'needs_input'),
   attentionInfo(31, 'awaiting_reply', 28),
   attentionInfo(2, 'error', 1),
+  attentionInfo(0, null, 0, { tier: 2, finished: 4, finishedOffDeck: 2 }),
+  attentionInfo(0, null, 0, { tier: 3 }),
 ];
 
 describe.each(VARIANTS)('framed theme $theme, high contrast $hc', ({ theme, hc }) => {

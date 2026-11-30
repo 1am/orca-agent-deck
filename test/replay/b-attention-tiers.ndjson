@@ -1,0 +1,56 @@
+{"v":2,"name":"b-attention-tiers","description":"The Attention key walks three tiers: with nothing new it is calm with no number and a press goes to the most recently active pane (plain terminals too); an unread completion shows as 'finished' in the completed colour and a press reads it; a permission wait takes over as 'need you'; with no live pane it is the calm '0'. Each look is checked in Jewel, Classic and High contrast. Completions already there when the deck starts count as read. Revert check: return tier 1 for an empty tier 2 in attentionPanes (core/src/overview.ts), or drop the tier argument in the Attention key's attentionInfo call.","sides":["b"],"keys":{"1":"a","2":"b","3":"t","15":{"action":"attention"}}}
+{"at":0,"do":"orca.pane.add","pane":"a"}
+{"at":0,"do":"orca.pane.add","pane":"b"}
+{"at":0,"do":"orca.pane.add","pane":"t","agent":null}
+{"at":0,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":10,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"classic","highContrast":false}}
+{"at":10,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":20,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":true}}
+{"at":20,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":30,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":false}}
+{"at":30,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":100,"do":"orca.agent","pane":"b","state":"working"}
+{"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-b","state":"working","outcome":null,"stateStartedAt":1800000000100}}
+{"at":150,"do":"deck.down","key":15}
+{"at":150,"do":"deck.up","key":15}
+{"at":150,"do":"expect.focus","pane":"b"}
+{"at":200,"do":"orca.agent","pane":"a","state":"working"}
+{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"working","outcome":null,"stateStartedAt":1800000000200}}
+{"at":250,"do":"orca.agent","pane":"a","state":"done","outcome":"success"}
+{"at":250,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"done","outcome":"success","stateStartedAt":1800000000250}}
+{"at":250,"do":"expect.key","key":15,"state":"completed","line2":"1","label":"finished"}
+{"at":260,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"classic","highContrast":false}}
+{"at":260,"do":"expect.key","key":15,"state":"completed","line2":"1","label":"finished"}
+{"at":270,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":true}}
+{"at":270,"do":"expect.key","key":15,"state":"completed","line2":"1","label":"finished"}
+{"at":280,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":false}}
+{"at":280,"do":"expect.key","key":15,"state":"completed","line2":"1","label":"finished"}
+{"at":300,"do":"deck.down","key":15}
+{"at":300,"do":"deck.up","key":15}
+{"at":300,"do":"expect.focus","pane":"a"}
+{"at":300,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":310,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"classic","highContrast":false}}
+{"at":310,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":320,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":true}}
+{"at":320,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":330,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":false}}
+{"at":330,"do":"expect.key","key":15,"state":"unmapped","line2":"","label":"all calm"}
+{"at":400,"do":"orca.agent","pane":"b","state":"waiting","toolName":"Bash"}
+{"at":400,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-b","state":"waiting","outcome":null,"stateStartedAt":1800000000400}}
+{"at":400,"do":"expect.key","key":15,"state":"needs_input","line2":"1","label":"need you"}
+{"at":410,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"classic","highContrast":false}}
+{"at":410,"do":"expect.key","key":15,"state":"needs_input","line2":"1","label":"need you"}
+{"at":420,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":true}}
+{"at":420,"do":"expect.key","key":15,"state":"needs_input","line2":"1","label":"need you"}
+{"at":430,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":false}}
+{"at":430,"do":"expect.key","key":15,"state":"needs_input","line2":"1","label":"need you"}
+{"at":500,"do":"orca.pane.remove","pane":"a"}
+{"at":500,"do":"orca.pane.remove","pane":"b"}
+{"at":500,"do":"orca.pane.remove","pane":"t"}
+{"at":500,"do":"expect.key","key":15,"state":"unmapped","line2":"0","label":"all calm"}
+{"at":510,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"classic","highContrast":false}}
+{"at":510,"do":"expect.key","key":15,"state":"unmapped","line2":"0","label":"all calm"}
+{"at":520,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":true}}
+{"at":520,"do":"expect.key","key":15,"state":"unmapped","line2":"0","label":"all calm"}
+{"at":530,"do":"deck.pi.send","key":15,"message":{"type":"appearance","keyTheme":"jewel","highContrast":false}}
+{"at":530,"do":"expect.key","key":15,"state":"unmapped","line2":"0","label":"all calm"}

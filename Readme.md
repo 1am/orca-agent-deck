@@ -13,7 +13,7 @@ https://github.com/user-attachments/assets/e582b431-699e-401b-8338-61762e6e8f5a
 ## What you get
 
 - **Pane keys** show each pane's state (working, needs input, awaiting reply, done, error, offline). Press one to focus that pane in Orca.
-- **Attention key** counts the panes that need you.
+- **Attention key** counts the panes that need you and takes you to the next one, errors first. With none, it brings up finished agents you have not read yet, and with nothing new it cycles through your panes, most recent first.
 - **Status key** shows setup checks.
 - **Agent Deck panel** in Orca's right sidebar is where you map panes to keys. Open it by holding a key, clicking "Agent Deck" in Orca's status bar, or pressing Cmd+Alt+K (Ctrl+Alt+K on Windows and Linux).
 - **Key themes**: Jewel (the default), Graphite or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.

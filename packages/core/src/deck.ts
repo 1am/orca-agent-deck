@@ -14,7 +14,14 @@ import { Reconciler, bindingOf } from './reconciler.ts';
 import { PANEL_PANES_MAX, paneRows, paneSuffix, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
-import { endedBadly, urgentPanes, type Overview, type UrgentPane } from './overview.ts';
+import {
+  attentionPanes,
+  endedBadly,
+  urgentPanes,
+  type AttentionTier,
+  type Overview,
+  type UrgentPane,
+} from './overview.ts';
 import { deriveDeckState, lineTwo, type DeckState, type PaneObservation } from './status.ts';
 
 const short = (id: string) => id.slice(0, 6);
@@ -72,6 +79,10 @@ export class DeckController {
     fast: false,
   };
   private attentionCursor = 0;
+  /** The tier and first pane the cursor walks: a change starts the walk again from the top. */
+  private attentionHead = '';
+  /** The deck has fed the ack tracker from a live Orca once (completions found before count as read). */
+  private sawOrca = false;
   private refreshedAt = 0;
   /** When the adapter was last read (see `OrcaAdapter.minReadIntervalMs`). */
   private polledAt = 0;
@@ -313,11 +324,13 @@ export class DeckController {
    */
   private async trackAcks(): Promise<void> {
     const now = Date.now();
+    const firstSight = !this.sawOrca;
+    this.sawOrca = true;
     for (const pane of this.snapshot.panes) {
       const synthetic = !!this.statusByKey.get(pane.paneKey)?.synthetic;
       if ((!pane.agentType && !synthetic && !endedBadly(pane)) || pane.orphaned) continue;
       const state = this.paneState(pane);
-      if (state) this.acks.update(pane.paneKey, state, now);
+      if (state) this.acks.update(pane.paneKey, state, now, firstSight);
     }
     if (!this.health.fast || !this.adapter.focusedPaneKey) {
       this.focusedKey = undefined;
@@ -558,6 +571,7 @@ export class DeckController {
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
   overview(): Overview {
     const urgent = this.urgentPanes();
+    const next = this.attentionPanes();
     const onKeys = this.store.mappedPaneKeys();
     const down = this.reconciler.downHostsInUse(this.snapshot);
     return {
@@ -571,19 +585,49 @@ export class DeckController {
       topState: urgent[0]?.state ?? null,
       offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,
       fast: this.health.fast,
+      attentionTier: next.tier,
+      finished: next.tier === 2 ? next.panes.length : 0,
+      finishedOffDeck:
+        next.tier === 2 ? next.panes.filter((p) => !onKeys.has(p.paneKey)).length : 0,
     };
   }
 
-  /** Focuses the most urgent pane; repeated presses walk down the list and wrap around. */
+  /**
+   * Focuses the first pane of the Attention key's current tier (`attentionPanes`); repeated presses walk down the
+   * list and wrap around. A new tier, or a new pane at its top, starts the walk again, so a new event is always next.
+   */
   async pressAttention(): Promise<PressResult> {
-    const urgent = this.urgentPanes();
-    if (urgent.length === 0) return 'unmapped';
-    this.attentionCursor %= urgent.length;
-    const pane = urgent[this.attentionCursor]?.pane;
+    const { tier, panes } = this.attentionPanes();
+    if (panes.length === 0) return 'unmapped';
+    const head = `${tier} ${panes[0]?.hostId} ${panes[0]?.paneKey}`;
+    if (head !== this.attentionHead) {
+      this.attentionHead = head;
+      this.attentionCursor = 0;
+    }
+    this.attentionCursor %= panes.length;
+    const pane = panes[this.attentionCursor];
     this.attentionCursor++;
     const r = await this.focus(pane);
     if (r === 'focused' && pane) this.ack(pane.paneKey, 'press');
     return r;
+  }
+
+  private attentionPanes(): { tier: AttentionTier; panes: PaneInfo[] } {
+    if (!this.orcaRunning) return { tier: 0, panes: [] };
+    const down = new Set(this.snapshot.omittedHostIds);
+    const now = Date.now();
+    return attentionPanes(this.snapshot.panes, (p) => {
+      if (down.has(p.hostId)) return null;
+      const av = this.acks.view(p.paneKey, now);
+      const status = this.statusByKey.get(p.paneKey);
+      return {
+        state: deriveDeckState(this.observe(p.paneKey, p, false)).state,
+        unread: av?.unread,
+        beforeStart: av?.beforeStart ?? false,
+        startedAt: status?.stateStartedAt ?? 0,
+        lastOutputAt: p.lastOutputAt ?? null,
+      };
+    });
   }
 
   private urgentPanes(): UrgentPane[] {
