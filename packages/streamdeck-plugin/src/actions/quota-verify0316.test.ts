@@ -504,7 +504,7 @@ describe("item 4 (the list of 23:23): flux's rows are gone, dev is back, renota2
     r.writes(id).map((w) => ({ accountId: w['accountId'], account: w['account'] }));
   const repointLines = async () => (await logs()).filter((l) => l.startsWith('quota repoint'));
 
-  it('(a) dev (id gone) is pointed at dev 62d023; masa stays; flux is「ずれ」and is pointed nowhere; renota (prefix) is pointed nowhere', async () => {
+  it('(a) dev and renota are pointed by name, masa stays, and flux still refuses', async () => {
     const r = await rig({ accs: NOW, activeId: '83cd81', policy: 'keep' });
     for (const [id, s] of Object.entries(KEYS)) await r.appear(id, s);
     expect(writeOf(r, 'K-dev')).toEqual([{ accountId: '62d023', account: 1 }]);
@@ -518,17 +518,13 @@ describe("item 4 (the list of 23:23): flux's rows are gone, dev is back, renota2
     expect(writeOf(r, 'K-flux')).toEqual([]);
     expect(r.key.view('K-flux').nameMismatch).toBe(true);
     expect(r.key.view('K-flux').active).toBe(true);
-    // renota: the saved id 09a84c is gone and「renota」is the beginning of renota2021 on two rows.
-    // A beginning resolves one row only — two rows, one account or two, decide nothing.
-    expect(writeOf(r, 'K-renota')).toEqual([]);
-    expect(r.key.view('K-renota').accountMissing).toBe(true);
+    // A prefix of two rows with the same complete fingerprint points to the earlier row.
+    expect(writeOf(r, 'K-renota')).toEqual([{ accountId: '209fec', account: 2 }]);
+    expect(r.key.view('K-renota').accountMissing).toBeFalsy();
     const mark = (await logs()).length;
-    for (const id of ['K-flux', 'K-renota']) {
-      await r.press(id);
-      await vi.advanceTimersByTimeAsync(1_000);
-      await r.press(id);
-      await vi.advanceTimersByTimeAsync(6_000);
-    }
+    await r.press('K-flux');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await r.press('K-flux');
     expect(pressLines(await sinceMark(mark)).filter((l) => l.includes('switch: armed'))).toEqual(
       [],
     );
@@ -570,6 +566,33 @@ describe("item 4 (the list of 23:23): flux's rows are gone, dev is back, renota2
     await vi.advanceTimersByTimeAsync(1_000);
     await r.press('K-x');
     expect(r.selected()).toEqual([]);
+  });
+
+  it('keeps the saved active duplicate row when its short name is a prefix', async () => {
+    const r = await rig({ accs: NOW, activeId: '83cd81', policy: 'keep' });
+    await r.appear('K-renota', { accountId: '83cd81', name: 'renota' });
+    expect(r.writes('K-renota')).toEqual([]);
+    expect(r.key.view('K-renota')).toMatchObject({ nameMismatch: false, active: true });
+    await r.press('K-renota');
+    expect(r.methods()).toEqual([]);
+    expect(await logs()).toContain('press Quota key=K-reno switch: already active');
+  });
+
+  it.each([
+    { organizationName: 'org-y' },
+    { organizationName: '' },
+    { email: 'renota2021@y.invalid' },
+  ])('refuses a prefix match with an incomplete or different identity: %j', async (flags) => {
+    const accs = NOW.map((a) =>
+      a.id === '83cd81' ? { ...a, flags: { ...a.flags, ...flags } } : a,
+    );
+    const r = await rig({ accs, activeId: '62d023', policy: 'keep' });
+    await r.appear('K-renota', { accountId: '209fec', name: 'renota' });
+    expect(r.writes('K-renota')).toEqual([]);
+    expect(r.key.view('K-renota').nameMismatch).toBe(true);
+    await r.press('K-renota');
+    await r.press('K-renota');
+    expect(r.methods()).toEqual([]);
   });
 });
 

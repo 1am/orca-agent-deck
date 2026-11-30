@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { ChromeProfiles } from '../chrome-profiles.ts';
 
 const ui = vi.hoisted(() => ({
   action: undefined as { id: string } | undefined,
@@ -117,6 +118,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: true,
+      chromeOn: false,
+      chromeProfile: null,
     });
     // The switch flag (0.3.15): on unless the inspector set `switch: false`.
     expect(quotaSettings({ switch: false }).switchOn).toBe(false);
@@ -127,6 +130,8 @@ describe('quota key', () => {
       accountId: null,
       name: '仕事',
       switchOn: true,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(quotaSettings({ account: 9 })).toEqual({
       provider: 'claude',
@@ -134,6 +139,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: true,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(quotaSettings({ account: 0 })).toEqual({
       provider: 'claude',
@@ -141,6 +148,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: true,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(quotaSettings({ account: '2', name: 7 })).toEqual({
       provider: 'claude',
@@ -148,6 +157,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: true,
+      chromeOn: false,
+      chromeProfile: null,
     });
     // A Codex or Grok key ignores every Claude field, whatever an existing profile holds.
     expect(quotaSettings({ provider: 'codex', account: 4, name: 'x', switch: true })).toEqual({
@@ -156,6 +167,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: false,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(quotaSettings({ provider: 'grok' }).provider).toBe('grok');
     expect(quotaSettings({ provider: 'other' }).provider).toBe('claude');
@@ -330,6 +343,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: false,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(key.view('K6')).toMatchObject({ provider: 'codex', name: 'Codex' });
     const resized = ev('K6', {}, { provider: 'grok', account: 4, accountId: 'id-2', name: 'masa' });
@@ -343,6 +358,8 @@ describe('quota key', () => {
       accountId: null,
       name: null,
       switchOn: false,
+      chromeOn: false,
+      chromeProfile: null,
     });
     expect(
       quotaSettingsToStore({ provider: 'codex', account: 2, accountId: 'id-2', name: 'x' }),
@@ -866,6 +883,8 @@ async function switchKey(
     globals?: Record<string, unknown>;
     /** 0.3.16: from `failRead` on, every read of the list throws (the key keeps its last good values). */
     failRead?: () => boolean;
+    select?: 'refused' | 'unchanged';
+    chrome?: ChromeProfiles;
   } = {},
 ) {
   let activeId = o.activeId ?? 'id-2';
@@ -894,8 +913,10 @@ async function switchKey(
       };
     }
     if (method === 'accounts.selectClaude') {
-      activeId = String(params['accountId']);
-      return { accounts: [], activeAccountId: activeId };
+      if (o.select === 'refused') throw new Error('refused');
+      const requestedId = String(params['accountId']);
+      if (o.select !== 'unchanged') activeId = requestedId;
+      return { accounts: [], activeAccountId: requestedId };
     }
     throw new Error(`unexpected ${method}`);
   });
@@ -915,6 +936,7 @@ async function switchKey(
     accountListSource(exec),
     switcher,
     confirmStore,
+    o.chrome,
   );
   const shown = ev('K1', {}, { accountId: 'id-1', name: 'secret', ...(o.settings ?? {}) });
   await key.onWillAppear(shown.event);
@@ -956,6 +978,153 @@ const pastPace = async (ms = 120_000, tick = true) => {
 };
 const sentImages = (e: ReturnType<typeof ev>) =>
   setImageOf(e).mock.calls.map((c) => decodeURIComponent(String(c[0])));
+
+describe('Chrome window on a Claude account key', () => {
+  const enabled = { chromeOn: true, chromeProfile: 'Profile 2' };
+  const chromeMock = () => ({
+    list: vi.fn<ChromeProfiles['list']>(async () => [{ directory: 'Profile 2', name: '仕事' }]),
+    open: vi.fn<ChromeProfiles['open']>(async () => 'requested'),
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+    vi.resetModules();
+    ui.action = { id: 'K1' };
+    ui.sendToPropertyInspector.mockClear();
+  });
+
+  it.each([undefined, false, 'true'])('does not open Chrome with chromeOn=%s', async (chromeOn) => {
+    const chrome = chromeMock();
+    const { key } = await switchKey({ policy: 'keep', chrome, settings: { ...enabled, chromeOn } });
+    await twoPresses(key);
+    expect(key.view('K1').active).toBe(true);
+    expect(chrome.open).not.toHaveBeenCalled();
+  });
+
+  it('opens only after the second press and the fresh read confirms selection', async () => {
+    const chrome = chromeMock();
+    chrome.open.mockImplementationOnce(async (_directory, stillCurrent) => {
+      expect(stillCurrent()).toBe(true);
+      return 'requested';
+    });
+    const { key, exec, shown } = await switchKey({ policy: 'keep', chrome, settings: enabled });
+    await key.onKeyDown(ev('K1').event);
+    expect(chrome.open).not.toHaveBeenCalled();
+    await key.onKeyDown(ev('K1').event);
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(chrome.open).toHaveBeenCalledTimes(1);
+    expect(chrome.open).toHaveBeenCalledWith('Profile 2', expect.any(Function));
+    expect(chrome.open.mock.invocationCallOrder[0]).toBeGreaterThan(
+      exec.mock.invocationCallOrder[1]!,
+    );
+    expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
+  });
+
+  it.each(['refused', 'unchanged'] as const)(
+    'does not open when selection is %s',
+    async (select) => {
+      const chrome = chromeMock();
+      const { key, call } = await switchKey({ policy: 'keep', select, chrome, settings: enabled });
+      await twoPresses(key);
+      expect(call.mock.calls.map(([method]) => method)).toContain('accounts.selectClaude');
+      expect(chrome.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not open when policy refuses the switch', async () => {
+    const chrome = chromeMock();
+    const { key, call } = await switchKey({ policy: 'ask', chrome, settings: enabled });
+    await twoPresses(key);
+    expect(call.mock.calls.map(([method]) => method)).toEqual(['settings.get']);
+    expect(chrome.open).not.toHaveBeenCalled();
+  });
+
+  it('does not open when the post-switch re-read fails', async () => {
+    const chrome = chromeMock();
+    let fail = false;
+    const { key, shown } = await switchKey({
+      policy: 'keep',
+      chrome,
+      settings: enabled,
+      failRead: () => fail,
+    });
+    await key.onKeyDown(ev('K1').event);
+    fail = true;
+    await key.onKeyDown(ev('K1').event);
+    expect(chrome.open).not.toHaveBeenCalled();
+    expect(sentImages(shown).at(-1)).toContain('読み直せず');
+  });
+
+  it('opens on one press for the active account without sending a selection RPC', async () => {
+    const chrome = chromeMock();
+    const { key, call, shown } = await switchKey({ activeId: 'id-1', chrome, settings: enabled });
+    await key.onKeyDown(ev('K1').event);
+    expect(chrome.open).toHaveBeenCalledTimes(1);
+    expect(call).not.toHaveBeenCalled();
+    expect(sentImages(shown).at(-1)).toContain('使用中');
+  });
+
+  it.each([{ switch: false }, { provider: 'codex' }])('is disabled for %j', async (setting) => {
+    const chrome = chromeMock();
+    const { key, call } = await switchKey({
+      activeId: 'id-1',
+      chrome,
+      settings: { ...enabled, ...setting },
+    });
+    await twoPresses(key);
+    expect(call).not.toHaveBeenCalled();
+    expect(chrome.open).not.toHaveBeenCalled();
+  });
+
+  it('shows a missing selection without calling the opener', async () => {
+    const chrome = chromeMock();
+    const { key, shown } = await switchKey({
+      policy: 'keep',
+      chrome,
+      settings: { chromeOn: true },
+    });
+    await twoPresses(key);
+    expect(chrome.open).not.toHaveBeenCalled();
+    expect(sentImages(shown).at(-1)).toContain('Chrome 要設定');
+  });
+
+  it('shows the Chrome failure alongside the confirmed Orca switch', async () => {
+    const chrome = chromeMock();
+    chrome.open.mockResolvedValueOnce('failed');
+    const { key, shown } = await switchKey({ policy: 'keep', chrome, settings: enabled });
+    await twoPresses(key);
+    expect(sentImages(shown).at(-1)).toContain('✓ 切替済');
+    expect(sentImages(shown).at(-1)).toContain('Chrome 開けず');
+  });
+
+  it('rechecks the Chrome selection if settings change while its profiles are read', async () => {
+    const chrome = chromeMock();
+    const { key } = await switchKey({ activeId: 'id-1', chrome, settings: enabled });
+    chrome.open.mockImplementationOnce(async (_directory, stillCurrent) => {
+      await key.onDidReceiveSettings(
+        ev('K1', {}, { accountId: 'id-1', ...enabled, chromeOn: false }).event,
+      );
+      expect(stillCurrent()).toBe(false);
+      return 'skipped';
+    });
+    await key.onKeyDown(ev('K1').event);
+    expect(chrome.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns only the current key selection and sanitized list to the inspector', async () => {
+    const chrome = chromeMock();
+    const { key } = await switchKey({ chrome, settings: enabled });
+    await key.onPropertyInspectorDidAppear({ action: { id: 'K1' } });
+    expect(ui.sendToPropertyInspector).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        chromeOn: true,
+        chromeProfile: 'Profile 2',
+        chromeProfiles: [{ directory: 'Profile 2', name: '仕事' }],
+      }),
+    );
+  });
+});
 
 describe('quota key: a Claude account key switches (0.3.15)', () => {
   beforeEach(async () => {

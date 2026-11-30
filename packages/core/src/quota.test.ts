@@ -1115,8 +1115,11 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
       how: 'duplicate',
       account: { id: '209fec' },
     });
-    // The beginning of a longer local part resolves one row only: two rows, one account or two, nothing.
-    expect(matchAccountForName(long, 'flux')).toBeNull();
+    expect(matchAccountForName(long, 'flux')).toMatchObject({
+      how: 'duplicate',
+      account: { id: '209fec' },
+    });
+    expect(matchAccountForName({ ...long, truncated: true }, 'flux')).toBeNull();
     const twoAccounts = parse([
       { id: '209fec', ...FLUX, email: 'fluxwork@x.invalid' },
       { id: '6b36b5', ...FLUX2, email: 'fluxwork@y.invalid' },

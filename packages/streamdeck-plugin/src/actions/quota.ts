@@ -32,6 +32,7 @@ import {
 import { InfoKey, type PressResult } from './info-key.ts';
 import { isCurrentPi, replyToPi } from './pi.ts';
 import { log, shortId } from '../log.ts';
+import { isProfileDirectory, type ChromeProfiles } from '../chrome-profiles.ts';
 
 /**
  * Settings of one key: the AI (`provider`, Claude by default); for Claude its `accountId` (0.3.5), the
@@ -45,6 +46,8 @@ export type QuotaSettings = {
   accountId?: string;
   name?: string;
   switch?: boolean;
+  chromeOn?: boolean;
+  chromeProfile?: string;
   /** The SDK's settings are JSON objects. */
   [key: string]: unknown;
 };
@@ -120,6 +123,8 @@ export type QuotaKeySetting = {
   name: string | null;
   /** Whether a second press switches to this key's account (0.3.15; a Claude key only). */
   switchOn: boolean;
+  chromeOn: boolean;
+  chromeProfile: string | null;
 };
 
 /** One read of all accounts (the adapter's route: runtime socket, else the CLI); null when unreadable. */
@@ -149,9 +154,31 @@ export function quotaSettings(raw: unknown): QuotaKeySetting {
     typeof o['accountId'] === 'string' && o['accountId'].trim() ? o['accountId'].trim() : null;
   const name = typeof o['name'] === 'string' && o['name'].trim() ? o['name'].trim() : null;
   if (provider !== 'claude')
-    return { provider, account: 1, accountId: null, name: null, switchOn: false };
-  return { provider, account, accountId, name, switchOn: o['switch'] !== false };
+    return {
+      provider,
+      account: 1,
+      accountId: null,
+      name: null,
+      switchOn: false,
+      chromeOn: false,
+      chromeProfile: null,
+    };
+  const chromeProfile =
+    typeof o['chromeProfile'] === 'string' && isProfileDirectory(o['chromeProfile'])
+      ? o['chromeProfile']
+      : null;
+  return {
+    provider,
+    account,
+    accountId,
+    name,
+    switchOn: o['switch'] !== false,
+    chromeOn: o['chromeOn'] === true,
+    chromeProfile,
+  };
 }
+
+const DEFAULT_QUOTA_SETTING = quotaSettings({});
 
 /**
  * What a Codex or Grok key keeps in the profile: the AI only. Claude's `account`, `accountId` and
@@ -170,7 +197,9 @@ export function quotaSettingsToStore(settings: QuotaSettings): QuotaSettings {
 export const quotaSettingsNeedRewrite = (raw: unknown): boolean => {
   const o = (raw ?? {}) as Record<string, unknown>;
   if (quotaSettings(o).provider === 'claude') return false;
-  return 'account' in o || 'accountId' in o || 'name' in o;
+  return (
+    'account' in o || 'accountId' in o || 'name' in o || 'chromeOn' in o || 'chromeProfile' in o
+  );
 };
 
 /** The one cache every quota key of the plugin reads; built once with the source the first key got. */
@@ -198,6 +227,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   private lastStatusLines = '';
   private readonly switcher: AccountSwitcher | undefined;
   private readonly confirmStore: SwitchConfirmStore | undefined;
+  private readonly chrome: ChromeProfiles | undefined;
   /** The inspector's confirmation, read from the global settings; off until the store says `true`. */
   private switchConfirmed = false;
   constructor(
@@ -205,10 +235,12 @@ export class QuotaKey extends InfoKey<QuotaView> {
     source?: QuotaSource,
     switcher?: AccountSwitcher,
     confirmStore?: SwitchConfirmStore,
+    chrome?: ChromeProfiles,
   ) {
     super(create);
     this.switcher = switcher;
     this.confirmStore = confirmStore;
+    this.chrome = chrome;
     quotaCache(source).onRead = (read) => this.logStatus(read);
     // The confirmation is not read here: the global settings answer only once the plugin is connected
     // (awaiting them earlier never settles), so it is read on willAppear, from the PI and before a switch.
@@ -254,15 +286,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
 
   /** Account, name and switch flag of a key; an account outside 1..4 (or none yet) shows the first. */
   setting(id: string): QuotaKeySetting {
-    return (
-      this.settings.get(id) ?? {
-        provider: 'claude',
-        account: 1,
-        accountId: null,
-        name: null,
-        switchOn: true,
-      }
-    );
+    return this.settings.get(id) ?? DEFAULT_QUOTA_SETTING;
   }
 
   /**
@@ -449,20 +473,26 @@ export class QuotaKey extends InfoKey<QuotaView> {
     if (!isCurrentPi(id)) return;
     await this.readConfirmation();
     await this.readAccounts();
+    const s = this.setting(id);
+    const chromeProfiles = s.provider === 'claude' ? await this.chrome?.list() : undefined;
+    if (s !== this.setting(id)) return; // A newer settings event replies with its own selection.
     const v = this.view(id);
     await replyToPi(id, {
       type: 'quota',
-      provider: this.setting(id).provider,
-      providerName: QUOTA_PROVIDER_LABEL[this.setting(id).provider],
-      account: this.setting(id).account,
-      accountId: this.setting(id).accountId,
+      provider: s.provider,
+      providerName: QUOTA_PROVIDER_LABEL[s.provider],
+      account: s.account,
+      accountId: s.accountId,
       accountMissing: v.accountMissing ?? false,
       matchedByName: v.matchedByName ?? false,
       nameMismatch: v.nameMismatch ?? false,
       needsSignIn: v.needsSignIn ?? false,
       identityMismatch: v.identityMismatch ?? false,
-      switchOn: this.setting(id).switchOn,
+      switchOn: s.switchOn,
       switchConfirmed: this.switchConfirmed,
+      chromeOn: s.chromeOn,
+      chromeProfile: s.chromeProfile,
+      chromeProfiles: chromeProfiles ?? [],
       name: v.name,
       active: v.active,
       level: v.level,
@@ -538,12 +568,11 @@ export class QuotaKey extends InfoKey<QuotaView> {
     }
     if (v.active) {
       trace('switch: already active');
-      await say('使用中');
-      return 'nothing';
+      return this.finishConfirmedPress(id, s, trace, say, 'nothing');
     }
     const until = this.armed.get(id);
     if (until !== undefined && Date.now() <= until)
-      return this.switchAccount(id, accountId, trace, say);
+      return this.switchAccount(id, accountId, s, trace, say);
     this.armed.set(id, Date.now() + SWITCH_ASK_MS);
     trace(`switch: armed (${SWITCH_ASK_MS / 1000}s)`);
     await this.flash(id, renderQuotaMark(v, '切替?', 'もう一度押す'), SWITCH_ASK_MS);
@@ -567,6 +596,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
   private async switchAccount(
     id: string,
     accountId: string,
+    atPress: QuotaKeySetting,
     trace: AccountSwitchTrace,
     say: (what: string, note?: string) => Promise<void>,
   ): Promise<PressResult> {
@@ -577,7 +607,6 @@ export class QuotaKey extends InfoKey<QuotaView> {
       return 'failed';
     }
     // What the press judged: the key's settings as they were when it read the list.
-    const atPress = this.setting(id);
     const sameSettings = (): boolean => {
       const s = this.setting(id);
       return (
@@ -620,8 +649,7 @@ export class QuotaKey extends InfoKey<QuotaView> {
     if (now.needsSignIn) return notAnymore('changed', '✗ 要ログイン', 'Orca でサインイン');
     if (now.active) {
       trace('switch: already active');
-      await say('使用中');
-      return 'nothing';
+      return this.finishConfirmedPress(id, atPress, trace, say, 'nothing');
     }
     // (4) The policy still allows it (the value read above, the confirmation as read now).
     const allowed = policy === 'keep' || (policy === null && this.switchConfirmedOrUnknown());
@@ -655,11 +683,49 @@ export class QuotaKey extends InfoKey<QuotaView> {
     trace(
       `account list: ${outcome}${activeId ? ` active=${shortId(activeId)}` : ' active=none'} (${switched ? 'switched' : 'unchanged'})`,
     );
-    if (switched) {
-      await say('✓ 切替済');
-      return 'ok';
-    }
+    if (switched) return this.finishConfirmedPress(id, atPress, trace, say, 'ok');
     await say('✗ 切り替えず', outcome === 'ok' ? '使用中が変わらず' : '読み直せず');
     return 'failed';
+  }
+
+  private async finishConfirmedPress(
+    id: string,
+    atPress: QuotaKeySetting,
+    trace: AccountSwitchTrace,
+    say: (what: string, note?: string) => Promise<void>,
+    result: 'ok' | 'nothing',
+  ): Promise<PressResult> {
+    const mark = result === 'ok' ? '✓ 切替済' : '使用中';
+    const stillCurrent = () => {
+      const s = this.settings.get(id);
+      if (
+        !s ||
+        s.provider !== 'claude' ||
+        !s.switchOn ||
+        !s.chromeOn ||
+        s.chromeProfile !== atPress.chromeProfile ||
+        s.accountId !== atPress.accountId ||
+        s.name !== atPress.name ||
+        quotaCache().degraded
+      )
+        return false;
+      const v = this.view(id);
+      return (
+        v.active && !v.accountMissing && !v.nameMismatch && !v.identityMismatch && !v.needsSignIn
+      );
+    };
+    if (!atPress.chromeOn || !this.chrome || !stillCurrent()) {
+      await say(mark);
+      return result;
+    }
+    const opened = atPress.chromeProfile
+      ? await this.chrome.open(atPress.chromeProfile, stillCurrent)
+      : 'missing';
+    trace(`chrome: ${opened}`);
+    await say(
+      mark,
+      opened === 'failed' ? 'Chrome 開けず' : opened === 'missing' ? 'Chrome 要設定' : '',
+    );
+    return result;
   }
 }

@@ -193,13 +193,14 @@ export function nameFitsLocalPart(name: string, localPart: string | null | undef
  * The account a key's saved name points to (0.3.16): (i) exactly one account whose local part is
  * that name; else (ii) when the name is 6 characters or fewer, exactly one whose local part begins
  * with it. 0 or 2+ matches, an empty name, a row without an id: null. `how` says which rule found it.
- * (iii) One rule more (verify-0316b #3/#4): when (i) finds two or more rows and they all are the
+ * (iii) When either match finds two or more rows and they all are the
  * same account — the same whole e-mail address (local part and domain, neither empty) and the same
  * organization (its id, else its whole name; nothing cut), none of them missing — they count as
  * one: the row that comes first in a fixed order (the earliest `createdAt`, else the smaller id),
  * whichever is active, so nothing is pointed again when the active row changes. One e-mail or
  * organization that differs, is missing or unreadable, and the name names no account: nothing is
- * guessed. A beginning (ii) never resolves two or more rows. `how` is then `duplicate`.
+ * guessed. A truncated list cannot establish that all prefix matches belong to one account.
+ * `how` is then `duplicate`.
  */
 export function matchAccountForName(
   read: QuotaRead | null,
@@ -218,7 +219,8 @@ export function matchAccountForName(
     (a) => a.id !== null && a.defaultName?.startsWith(wanted) === true,
   );
   if (prefixed.length === 1) return { account: prefixed[0]!, how: 'prefix' };
-  return null;
+  const duplicate = read.truncated ? null : sameAccountOne(prefixed);
+  return duplicate ? { account: duplicate, how: 'duplicate' } : null;
 }
 
 /** Whether two rows are the same account: the same whole e-mail address and organization (by fingerprint). */
@@ -262,7 +264,10 @@ function namePointsElsewhere(read: QuotaRead | null, name: string, account: Quot
   )
     return false;
   const m = matchAccountForName(read, name);
-  return m === null || m.account.id !== account.id;
+  return (
+    m === null ||
+    (m.account.id !== account.id && !(m.how === 'duplicate' && sameAccount(m.account, account)))
+  );
 }
 
 /**

@@ -162,6 +162,9 @@
       summary {
         cursor: pointer;
       }
+      #chromeRow p {
+        margin: 2px 0;
+      }
     </style>
   </head>
   <body>
@@ -217,6 +220,20 @@
         Claude is running in terminals → Never restart
       </div>
     </div>
+    <details id="chromeRow" hidden>
+      <summary>Chrome の窓</summary>
+      <div class="confirm">
+        <label for="chromeOn"><input id="chromeOn" type="checkbox" />Chrome の窓を出す</label>
+      </div>
+      <div class="row">
+        <label for="chromeProfile">プロファイル</label>
+        <select id="chromeProfile"></select>
+      </div>
+      <p>
+        このキーでの切り替えがオンのとき、2 回押して Orca の切り替えを確認した後に開きます。
+        すでに使用中のアカウントは 1 回で開きます。
+      </p>
+    </details>
     <script src="pi.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
@@ -229,6 +246,29 @@
             : w.remaining < 20
               ? 'warn'
               : '';
+      function renderChrome(m) {
+        $('chromeRow').hidden = m.provider !== 'claude';
+        $('chromeOn').checked = m.chromeOn === true;
+        const profiles = Array.isArray(m.chromeProfiles) ? m.chromeProfiles : [];
+        const select = $('chromeProfile');
+        const selected = m.chromeProfile || '';
+        select.replaceChildren(
+          new Option(profiles.length ? '選択してください' : 'プロファイルを読めません', ''),
+          ...profiles.map(
+            (profile) =>
+              new Option(
+                profile.name === profile.directory
+                  ? profile.name
+                  : profile.name + ' (' + profile.directory + ')',
+                profile.directory,
+              ),
+          ),
+        );
+        if (selected && !profiles.some((profile) => profile.directory === selected)) {
+          select.add(new Option('保存したプロファイルが見つかりません', selected));
+        }
+        select.value = selected;
+      }
       function render(m) {
         const provider = m.provider || 'claude';
         $('provider').value = provider;
@@ -268,6 +308,7 @@
         $('switch').checked = m.switchOn !== false;
         $('confirm').checked = confirmed;
         $('confirm').disabled = m.switchOn === false;
+        renderChrome(m);
         if (document.activeElement !== $('name'))
           $('name').value = m.name && !/^A[1-4]$/.test(m.name) ? m.name : '';
         const rows =
@@ -340,7 +381,15 @@
             : provider +
               ' の使用量を出します。キーには週の残り % と、そのリセットまでの時間を出し、読めた窓 (5時間・週・月) の棒も出します。Claude と同じ 1 回の読み取りを分け合います。アカウント番号は使いません。';
       }
-      let settings = { provider: 'claude', account: 1, accountId: '', name: '', switch: true };
+      let settings = {
+        provider: 'claude',
+        account: 1,
+        accountId: '',
+        name: '',
+        switch: true,
+        chromeOn: false,
+        chromeProfile: '',
+      };
       const send = connectPi('quota', (m) => {
         settings = {
           provider: m.provider || 'claude',
@@ -348,6 +397,8 @@
           accountId: m.accountId || '',
           name: m.name && !/^A[1-4]$/.test(m.name) ? m.name : '',
           switch: m.switchOn !== false,
+          chromeOn: m.chromeOn === true,
+          chromeProfile: m.chromeProfile || '',
         };
         render(m);
       });
@@ -372,6 +423,14 @@
       };
       $('switch').onchange = () => {
         settings.switch = $('switch').checked;
+        save();
+      };
+      $('chromeOn').onchange = () => {
+        settings.chromeOn = $('chromeOn').checked;
+        save();
+      };
+      $('chromeProfile').onchange = () => {
+        settings.chromeProfile = $('chromeProfile').value;
         save();
       };
       // The confirmation is not this key's setting: the plugin keeps one value for all four keys

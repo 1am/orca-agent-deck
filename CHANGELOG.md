@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.17] - unreleased
+
+- Claude アカウントキーごとに、通常版 Chrome のプロファイルを選べます。既定はオフです。オンにすると Orca の切り替えを確認した後に開きます。対象が使用中なら 1 回の押下で開きます。
+- 短い名前が先頭一致する行が複数あっても、同じアカウントだと照合できた行は 1 件として扱います。
+
 ## [0.3.16] - unreleased
 
 Two fixes of the Stream Deck plugin (B) found by the non-author verification of 0.3.15 (verify-cw: §3.3 medium, §5.2 low), and one addition asked by the owner through the Orca Bots relay (「STREAM DECKは修正せよ」): the user should not have to pick accounts again in the inspector — the plugin does it. **Only B changes (0.3.15 → 0.3.16); the Orca plugin (A) keeps its code** (its `orca-plugin.json` version string follows the repo's version, as every release). UUIDs are unchanged.

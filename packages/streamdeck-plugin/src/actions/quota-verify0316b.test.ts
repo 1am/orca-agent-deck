@@ -518,18 +518,18 @@ describe('verify-0316b #3/#4/#5: rows of one account, and where a key is pointed
     });
   });
 
-  it('#4: the active row of one account changes, the key is pointed at nothing again (no prefix resolution either)', async () => {
+  it('#4: a prefix points to one duplicate row and later active row changes write nothing', async () => {
     const rows = [row('first', 'same-extended'), row('second', 'same-extended')];
     const reply = envelope(rows, 'first');
     const r = await rig({ reply, file: 'keep' });
     const k = await r.add('verify', 'absent', 'same'); // the beginning of both local parts
-    expect(k.writes).toEqual([]); // two rows by a beginning: nothing is decided
+    expect(k.writes).toEqual(['first']);
     for (const next of ['second', 'first']) {
       reply.result.claude.activeAccountId = next;
       vi.setSystemTime(Date.now() + 120_001);
       await readAccounts(r);
     }
-    expect(k.writes).toEqual([]);
+    expect(k.writes).toEqual(['first']);
     expect(selects(r)).toEqual([]);
   });
 

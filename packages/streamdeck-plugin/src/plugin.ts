@@ -19,6 +19,7 @@ import { PaneSlot } from './actions/pane-slot.ts';
 import { StatusKey } from './actions/status.ts';
 import { AttentionKey } from './actions/attention.ts';
 import { QuotaKey, accountListSource, accountSwitcher } from './actions/quota.ts';
+import { chromeProfiles } from './chrome-profiles.ts';
 import { BotKey, botReadSource } from './actions/bot.ts';
 import { BridgedAdapter, WorkspaceOpener } from '@orca-agent-deck/adapter-bridge';
 import { log, shortId } from './log.ts';
@@ -258,10 +259,16 @@ const attentionKey = new AttentionKey(controller);
 // CLI), one exec route for all of them. A Claude account key also switches Orca's account (0.3.15)
 // through the runtime socket itself (`settings.get` for one key, `accounts.selectClaude` with keep).
 const execRoute = makeRuntimeExec({ client: runtime, fallback: makeExec() });
-const quotaKey = new QuotaKey(controller, accountListSource(execRoute), accountSwitcher(runtime), {
-  get: () => globalSettings.get(),
-  set: (confirmed) => globalSettings.set({ quotaSwitchConfirmed: confirmed }),
-});
+const quotaKey = new QuotaKey(
+  controller,
+  accountListSource(execRoute),
+  accountSwitcher(runtime),
+  {
+    get: () => globalSettings.get(),
+    set: (confirmed) => globalSettings.set({ quotaSwitchConfirmed: confirmed }),
+  },
+  chromeProfiles(),
+);
 // A Bot key press raises Orca, asks A (minor 6) to show the Bot's folder workspace in Orca's window, then
 // selects the open Home Chat tab (actions/bot.ts, adapter-runtime/bot-chat.ts). The workspace opener is made
 // here: it listens to the bridge from the start, so an answer is never missed between press and result.
