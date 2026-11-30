@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - unreleased
 
 The Attention key becomes one "what next" key: the panes that need you first, then the agents that finished while you were away, then your recent panes. The pane list in the Agent Deck panel follows Orca's sidebar, a key no longer sticks on "needs you" after you answer an agent, and Orca's plugin directory now leads with a photo of a real Stream Deck. Update the Stream Deck plugin and the Orca plugin together to get the "needs you" fix; plugins from 0.4.0 on still work with each other.
 
