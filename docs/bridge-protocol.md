@@ -47,7 +47,7 @@ Fields marked `?` are optional, `null` marks nullable. All carry `v` and `type`.
 | --- | --- | --- |
 | `hello` | `orcaVersion: string`, `pluginVersion: string` | First message after proof. B answers `helloAck`. |
 | `auth` | `nonce: string` (32 hex), `mac: string` | Answer to `challenge`, see Handshake. |
-| `agentStatus` | `paneKey: string`, `state: string`, `outcome?: string \| null`, `stateStartedAt: number` (ms epoch), `agentType?: string \| null` | An agent in a pane changed state. `agentType` is the harness id (claude, codex, pi) when Orca's event has it. |
+| `agentStatus` | `paneKey: string`, `state: string`, `outcome?: string \| null`, `stateStartedAt: number` (ms epoch), `receivedAt?: number` (ms epoch), `agentType?: string \| null` | An agent in a pane changed state. `receivedAt` is when A took the event from Orca; an Orca plugin up to 1.0.0 leaves it out. `agentType` is the harness id (claude, codex, pi) when Orca's event has it. |
 | `requestDeck` | none | Asks B to send `deckState` now (the Orca panel opened). |
 | `assignKey` | `requestId: string`, `key: int >= 1`, `replace: boolean`, `paneKey?: string`, `hostId?: string` | A choice in the key picker of the Orca panel: B puts the pane `paneKey` names (one of `deckState.panes`, on host `hostId` when given: tab and leaf ids repeat across hosts) on that key, or the focused pane when there is none, and answers `assignResult` (`noSuchPane` when `paneKey` is not a pane Orca lists any more). A key that shows a pane needs `replace: true`, else `assignResult` says `occupied`. B checks that the key exists on the deck it shows (`noSuchKey`), never A. |
 | `unmapKey` | `requestId: string`, `key: int >= 1` | Empties a key; B answers `assignResult` with `action: "unmapped"`. |
@@ -73,7 +73,8 @@ Fields marked `?` are optional, `null` marks nullable. All carry `v` and `type`.
 
 - **State source.** A derives `state` from `mainAgent.state` of Orca's `agent.status.changed` event and falls back to the top-level `state` (which can be stale; Pi reports only the top level). `outcome`, `stateStartedAt` and `agentType` come from `mainAgent` as well; `stateStartedAt` falls back to the time Orca received the event.
 - **Dedup.** Orca delivers one transition two or three times. A drops an event whose `(paneKey, state, stateStartedAt)` equals the last one it forwarded for that pane.
-- **Replay.** After `helloAck` A re-sends its last `agentStatus` per pane (at most 500 panes, least recently updated dropped first). B treats a replay as ordinary input: it never moves a pane backwards and never revives an expired status.
+- **Order.** A stamps every forwarded `agentStatus` with `receivedAt`, its own clock, strictly increasing within one A. B orders a pane's statuses by `receivedAt` and only between equal ones (or for a status without it, from an older A) by `stateStartedAt`: `stateStartedAt` can go back, since an agent that goes from waiting back to working in the same turn reports the turn's start again.
+- **Replay.** After `helloAck` A re-sends its last `agentStatus` per pane (at most 500 panes, least recently updated dropped first) with its original `receivedAt`. B treats a replay as ordinary input: it never moves a pane backwards and never revives an expired status.
 - **Ordering and loss.** Messages are ordered within a connection. A message sent while not connected is dropped (`send` returns false); the replay on the next connection covers status, not key clicks or their results.
 - **Unknown types.** After auth, B ignores a message that fails validation (logged as "malformed", no content) and A hands unknown B types to its handler, which ignores them. Before auth, any invalid message closes the connection.
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **A key no longer stays on 'needs you' after you answer an agent that goes back to work in the same turn.** The Stream Deck plugin now orders an agent's updates by when the Orca plugin delivered them; update both plugins for the fix.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release. It brings together 0.4.0 and 0.4.1, released earlier the same day, and a Windows fix, so these notes list everything since 0.3.2. The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.

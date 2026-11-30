@@ -101,16 +101,16 @@ sequenceDiagram
   Ag->>O: hook event (working / waiting / done)
   O->>A: agent.status.changed (starts the worker if asleep)
   A->>A: mainAgent first, drop duplicates (pane+state+stateStartedAt)
-  A->>B: agentStatus {paneKey, state, outcome, stateStartedAt, agentType?}
+  A->>B: agentStatus {paneKey, state, outcome, stateStartedAt, receivedAt, agentType?}
   B->>F: message (only after an authenticated hello)
-  F->>F: ignore older or repeated stateStartedAt, and expired statuses
+  F->>F: ignore older or repeated deliveries (receivedAt, then stateStartedAt), and expired statuses
   F->>S: onChange -> nudge()
   S->>C: refresh(slots)
   C-->>S: SlotView per key
   S->>S: render SVG, setImage only if changed
 ```
 
-A merges at snapshot time (`BridgedAdapter.snapshot`): a push wins over the polled row when it is newer, polled `toolName` and `agentType` are kept when the state is the same, and a push for a pane that has had no Orca agent row for two polls is expired for good (Orca sends no event when a row disappears). After a reconnect A replays its last state per pane; replays never move a pane backwards and never revive an expired status.
+A merges at snapshot time (`BridgedAdapter.snapshot`): a push wins over the polled row when it is newer, polled `toolName` and `agentType` are kept when the state is the same, and a push for a pane that has had no Orca agent row for two polls is expired for good (Orca sends no event when a row disappears). After a reconnect A replays its last state per pane with its original delivery time (`receivedAt`); replays never move a pane backwards and never revive an expired status.
 
 ## Refresh loop
 

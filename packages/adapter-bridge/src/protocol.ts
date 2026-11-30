@@ -33,6 +33,11 @@ export const agentStatus = base('agentStatus').extend({
   state: z.string(),
   outcome: z.string().nullish(),
   stateStartedAt: z.number(),
+  /**
+   * When A took the event from Orca (A's clock, ms epoch, strictly increasing within one A). B orders a pane's
+   * statuses by it; a replay carries the original value. Missing from an Orca plugin up to 1.0.0.
+   */
+  receivedAt: z.number().optional(),
   /** Harness id (claude, codex, pi) when Orca's event has it. */
   agentType: z.string().nullish(),
 });
