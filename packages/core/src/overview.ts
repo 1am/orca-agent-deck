@@ -49,6 +49,8 @@ export interface AttentionFacts {
   beforeStart: boolean;
   /** When the current state started (ms). */
   startedAt: number;
+  /** When the deck saw the current state begin (the ack episode), the same clock for every pane; tier 2 order. */
+  seenAt: number;
   /** The pane's last output (ms), when Orca reports it. */
   lastOutputAt: number | null;
 }
@@ -59,7 +61,7 @@ const NEEDS_YOU: DeckState[] = ['error', 'needs_input', 'awaiting_reply'];
 /**
  * What the next Attention press walks, the first tier with any pane in it:
  * 1. needs you: errors, then needs_input, then awaiting_reply, the one waiting longest first;
- * 2. finished and unread: completions the user has not looked at, the one that finished first first;
+ * 2. finished and unread: completions the user has not looked at, the one the deck saw finish first first;
  * 3. nothing new: every live pane, agents and plain terminals alike, most recently active first.
  * Tier 0 (no panes) when no pane is live. `facts` returns null for a pane whose host is down.
  */
@@ -88,7 +90,7 @@ export function attentionPanes(
   if (urgent.length) return { tier: 1, panes: urgent.map((e) => e.pane) };
   const finished = live
     .filter(({ f }) => f.state === 'completed' && f.unread === true && !f.beforeStart)
-    .sort((a, b) => a.f.startedAt - b.f.startedAt);
+    .sort((a, b) => a.f.seenAt - b.f.seenAt);
   if (finished.length) return { tier: 2, panes: finished.map((e) => e.pane) };
   const activity = (f: AttentionFacts) => f.lastOutputAt ?? f.startedAt;
   const recent = [...live].sort((a, b) => activity(b.f) - activity(a.f));

@@ -21,6 +21,7 @@ const fact = (over: Partial<AttentionFacts> = {}): AttentionFacts => ({
   unread: false,
   beforeStart: false,
   startedAt: 0,
+  seenAt: 0,
   lastOutputAt: null,
   ...over,
 });
@@ -63,13 +64,13 @@ describe('attentionPanes', () => {
     expect(pick([[crashed, fact({ state: 'error', unread: true })]]).tier).toBe(1);
   });
 
-  it('tier 2: unread completions, the one that finished first first; read ones and ones from before start are out', () => {
+  it('tier 2: unread completions, the one seen finishing first first; read ones and ones from before start are out', () => {
     expect(
       pick([
-        [pane('late'), fact({ state: 'completed', unread: true, startedAt: 300 })],
-        [pane('early'), fact({ state: 'completed', unread: true, startedAt: 100 })],
-        [pane('read'), fact({ state: 'completed', unread: false, startedAt: 50 })],
-        [pane('old'), fact({ state: 'completed', unread: true, beforeStart: true, startedAt: 1 })],
+        [pane('late'), fact({ state: 'completed', unread: true, seenAt: 300 })],
+        [pane('early'), fact({ state: 'completed', unread: true, seenAt: 100 })],
+        [pane('read'), fact({ state: 'completed', unread: false, seenAt: 50 })],
+        [pane('old'), fact({ state: 'completed', unread: true, beforeStart: true, seenAt: 1 })],
         [pane('work'), fact({ state: 'working' })],
       ]),
     ).toEqual({ tier: 2, keys: ['early', 'late'] });

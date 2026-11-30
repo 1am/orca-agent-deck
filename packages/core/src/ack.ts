@@ -13,6 +13,8 @@ export interface AckView {
   from: DeckState;
   /** The episode is a completion the deck found when it first saw Orca (see `update`). */
   beforeStart: boolean;
+  /** When the deck saw the current state begin (ms). */
+  since: number;
 }
 
 interface Entry {
@@ -67,6 +69,7 @@ export class AckTracker {
       doneMinutes: ackedDone ? mins : null,
       from: e.state,
       beforeStart: !!e.beforeStart,
+      since: e.since,
     };
   }
 }

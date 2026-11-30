@@ -44,6 +44,11 @@ function labelOf(b: PaneBinding, suffix = ''): string {
 /** Orca titles a pane running a tmux client `tmux`. */
 const TMUX_TITLE = /^tmux\b/;
 
+/** A press on the Attention key after this long without one starts a new walk of the recent panes. */
+const RECENT_WALK_IDLE_MS = 10_000;
+
+const paneId = (p: PaneInfo | undefined): string => (p ? `${p.hostId} ${p.paneKey}` : '');
+
 /**
  * Glue between the adapter and the slots: one `refresh` per poll yields the view of every
  * slot, `press` focuses the pane behind a slot. A key shows the pane pinned to it, or nothing.
@@ -81,6 +86,11 @@ export class DeckController {
   private attentionCursor = 0;
   /** The tier and first pane the cursor walks: a change starts the walk again from the top. */
   private attentionHead = '';
+  /**
+   * Tier 3's order, frozen when its walk starts: the panes' activity reshuffles the live order on every poll while
+   * one prints. Null outside tier 3.
+   */
+  private recentWalk: { ids: string[]; next: number; pressedAt: number } | null = null;
   /** The deck has fed the ack tracker from a live Orca once (completions found before count as read). */
   private sawOrca = false;
   private refreshedAt = 0;
@@ -290,6 +300,8 @@ export class DeckController {
       await this.trackAcks();
       phase.focus = Date.now() - t0;
     }
+    // Something needs you or finished meanwhile: the next walk of the recent panes starts fresh.
+    if (this.recentWalk && this.attentionPanes().tier !== 3) this.recentWalk = null;
 
     const out = new Map<string, SlotView>();
     for (const s of slots) out.set(s, this.view(s));
@@ -599,17 +611,47 @@ export class DeckController {
   async pressAttention(): Promise<PressResult> {
     const { tier, panes } = this.attentionPanes();
     if (panes.length === 0) return 'unmapped';
-    const head = `${tier} ${panes[0]?.hostId} ${panes[0]?.paneKey}`;
+    const pane = tier === 3 ? this.nextRecent(panes) : this.nextInTier(tier, panes);
+    const r = await this.focus(pane);
+    if (r === 'focused' && pane) this.ack(pane.paneKey, 'press');
+    return r;
+  }
+
+  /** Tiers 1 and 2: walk the live list; a new tier or a new pane at its top starts again from the top. */
+  private nextInTier(tier: AttentionTier, panes: PaneInfo[]): PaneInfo | undefined {
+    this.recentWalk = null;
+    const head = `${tier} ${paneId(panes[0])}`;
     if (head !== this.attentionHead) {
       this.attentionHead = head;
       this.attentionCursor = 0;
     }
     this.attentionCursor %= panes.length;
-    const pane = panes[this.attentionCursor];
-    this.attentionCursor++;
-    const r = await this.focus(pane);
-    if (r === 'focused' && pane) this.ack(pane.paneKey, 'press');
-    return r;
+    return panes[this.attentionCursor++];
+  }
+
+  /**
+   * Tier 3: walk the order frozen at the walk's first press, skipping panes that have gone. A walk starts again after
+   * another tier, or after `RECENT_WALK_IDLE_MS` without a press.
+   */
+  private nextRecent(panes: PaneInfo[]): PaneInfo | undefined {
+    const now = Date.now();
+    const live = new Map(panes.map((p) => [paneId(p), p]));
+    let w = this.recentWalk;
+    if (!w || now - w.pressedAt > RECENT_WALK_IDLE_MS || !w.ids.some((id) => live.has(id))) {
+      w = { ids: panes.map(paneId), next: 0, pressedAt: now };
+      this.recentWalk = w;
+    }
+    this.attentionHead = '3';
+    w.pressedAt = now;
+    for (let i = 0; i < w.ids.length; i++) {
+      const at = (w.next + i) % w.ids.length;
+      const pane = live.get(w.ids[at] ?? '');
+      if (pane) {
+        w.next = at + 1;
+        return pane;
+      }
+    }
+    return undefined;
   }
 
   private attentionPanes(): { tier: AttentionTier; panes: PaneInfo[] } {
@@ -625,6 +667,7 @@ export class DeckController {
         unread: av?.unread,
         beforeStart: av?.beforeStart ?? false,
         startedAt: status?.stateStartedAt ?? 0,
+        seenAt: av?.since ?? 0,
         lastOutputAt: p.lastOutputAt ?? null,
       };
     });
