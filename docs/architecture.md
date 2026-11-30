@@ -132,10 +132,11 @@ sequenceDiagram
   par local panes
     X->>R: terminal.list (+ layouts)
     X->>R: worktree.ps
+    X->>R: repo.list (at most once a minute, for the sidebar order)
   end
   X->>R: ssh.listTargets (+ stat orca-environments.json)
   loop each paired server
-    X->>CLI: terminal list / worktree ps (served from a cache, refreshed in the background every 5 s, a failed read on the next poll)
+    X->>CLI: terminal list / worktree ps (served from a cache, refreshed in the background every 5 s, a failed read on the next poll), repo list (at most once a minute)
   end
   BA-->>C: panes + statuses merged with pushes
   C->>C: shell activity, reconcile, refresh labels
@@ -267,6 +268,7 @@ Plugin A lives in `orca-plugin/src/` and is bundled with Rollup into the committ
 | Focused pane from the snapshot | used while at most 300 ms old | `deck.ts` |
 | Paired servers | CLI reads refreshed in the background every 5 s; 5 s timeout per CLI call | `adapter-runtime/src/exec.ts`, `adapter-cli` |
 | CLI fallback | a full read at most every 4 s (4 spawns) when the runtime socket is unusable | `adapter-cli` |
+| Project order (`repo list`) | read at most once a minute per Orca, for the pane list's sidebar order; a failed read keeps the last order | `adapter-cli` |
 | A's handshake | 5 s from connect to a verified proof | `orca-plugin/src/bridge.mjs` |
 | B's handshake | 2 s from accept to `hello` | `server.ts` |
 | A reconnect | backoff 1 s doubling to 30 s; re-reads `bridge.json` every 5 s while connected | `orca-plugin/src/bridge.mjs` |

@@ -1,6 +1,6 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { writeFile } from 'node:fs/promises';
-import { hostList, terminalList, worktreePs } from './render.ts';
+import { hostList, repoList, terminalList, worktreePs } from './render.ts';
 import { focus, type SimState } from './sim.ts';
 
 /**
@@ -111,6 +111,8 @@ export class FakeRuntime {
         return terminalList(s).result;
       case 'worktree.ps':
         return worktreePs(s).result;
+      case 'repo.list':
+        return repoList().result;
       case 'ssh.listTargets':
         return {
           targets: hostList(s)

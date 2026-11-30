@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Changed
 
+- **The pane list in the Agent Deck panel follows the order of Orca's sidebar.** Hosts (this machine first), projects, workspaces (pinned first) and tabs come in the order Orca shows them, in the panel and in a key's settings alike.
 - **The Attention key is now one "what next" key.** A press goes to the panes that need you, errors first. With none, the key shows the finished agents you have not read yet ("2 finished", in the done colour) and a press takes you to them, the first to finish first. With nothing new, the key stays calm and a press cycles through your panes, agents and plain terminals alike, most recently active first. Orca's status bar still counts only the panes that need you.
 
 ### Fixed

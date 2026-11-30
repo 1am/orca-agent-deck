@@ -330,6 +330,7 @@ describe('runtime exec mapped onto CliAdapter', () => {
       if (m === 'status.get') return { graphStatus: 'ready', appVersion: '1.4.245' };
       if (m === 'terminal.list') return fx('terminal-list.json').result;
       if (m === 'worktree.ps') return fx('worktree-ps.json').result;
+      if (m === 'repo.list') return fx('repo-list.json').result;
       if (m === 'ssh.listTargets')
         return { targets: [{ id: 'ssh-1', label: 'dev box', connected: true }] };
       if (m === 'terminal.focus') return { focus: { navigated: true } };
@@ -396,6 +397,7 @@ describe('runtime exec mapped onto CliAdapter', () => {
     expect(snap.statuses.length).toBeGreaterThan(0);
     expect((await a.health()).version).toBe('1.4.245');
     expect(cliCalls).toEqual([]);
+    expect(requests.some((r) => r.method === 'repo.list')).toBe(true);
   });
 
   it('matches the CLI-only snapshot for the same fixture data', async () => {
@@ -403,6 +405,7 @@ describe('runtime exec mapped onto CliAdapter', () => {
       const k = args.slice(0, 2).join(' ');
       if (k === 'terminal list') return JSON.stringify(fx('terminal-list.json'));
       if (k === 'worktree ps') return JSON.stringify(fx('worktree-ps.json'));
+      if (k === 'repo list') return JSON.stringify(fx('repo-list.json'));
       if (k === 'host list')
         return JSON.stringify({
           ok: true,

@@ -1339,3 +1339,41 @@ describe('Attention key tiers', () => {
     expect(focused).toEqual(['b:1']);
   });
 });
+
+describe('pane list in Orca sidebar order', () => {
+  it('listPanes follows the sidebar rank; a pane without one comes last in Orca order', async () => {
+    const panes = [
+      pane('c:1', { repo: 'b', sidebarRank: [0, 1, 1, -5, 0, 0] }),
+      pane('x:1', { repo: 'z' }),
+      pane('a:1', { repo: 'a', sidebarRank: [0, 0, 1, 0, 1, 0] }),
+      pane('d:1', { repo: 'b', sidebarRank: [0, 1, 0, 0, 2, 0] }),
+      pane('b:2', { repo: 'b', sidebarRank: [0, 1, 1, -5, 0, 1] }),
+      pane('r:1', {
+        repo: 'a',
+        hostId: 'ssh:box',
+        hostName: 'box',
+        sidebarRank: [1, 0, 1, 0, 3, 0],
+      }),
+    ];
+    const d = new DeckController(
+      fake({ panes, statuses: [], omittedHostIds: [] }).a,
+      new MappingStore(),
+    );
+    await d.refresh([]);
+    expect(d.listPanes().map((p) => p.paneKey)).toEqual(['a:1', 'd:1', 'c:1', 'b:2', 'r:1', 'x:1']);
+  });
+
+  it('the panel puts the focused pane on top and the rest of its group right after it', async () => {
+    const panes = [
+      pane('a:1', { repo: 'a', branch: 'main', sidebarRank: [0, 0, 1, 0, 0, 0] }),
+      pane('b:1', { repo: 'b', branch: 'main', sidebarRank: [0, 1, 1, 0, 1, 0] }),
+      pane('b:2', { repo: 'b', branch: 'main', sidebarRank: [0, 1, 1, 0, 1, 1] }),
+    ];
+    const { a } = fake({ panes, statuses: [], omittedHostIds: [] });
+    a.health = async () => ({ orcaRunning: true, version: '1.4.0', fast: true });
+    a.focusedPaneKey = async () => 'b:2';
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    expect(d.panelPanes(() => null).map((p) => p.paneKey)).toEqual(['b:2', 'a:1', 'b:1']);
+  });
+});

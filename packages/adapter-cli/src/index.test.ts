@@ -534,3 +534,136 @@ it('logs skipped items under the call that produced them even when its parse the
   await expect(a.snapshot()).rejects.toThrow();
   expect(logs).toEqual(['orca terminal list: skipped terminals[0] (term_b): leafId invalid_type']);
 });
+
+/** One Orca with two projects (repo list order: r2 before r1) and a paired server. */
+function sidebarWorld() {
+  const calls: string[] = [];
+  const term = (worktreeId: string, tabId: string, leafId: string, host = 'local') => ({
+    handle: `h-${tabId}-${leafId}`,
+    worktreeId,
+    tabId,
+    leafId,
+    title: '',
+    connected: true,
+    executionHostId: host,
+  });
+  const layout = (worktreeId: string, tabs: Array<[string, string[]]>) => ({
+    worktreeId,
+    root: {
+      type: 'group',
+      tabs: tabs.map(([tabId, leaves]) => ({
+        tabId,
+        panes:
+          leaves.length === 1
+            ? { type: 'terminal', tabId, leafId: leaves[0] }
+            : {
+                type: 'pane-split',
+                first: { type: 'terminal', tabId, leafId: leaves[0] },
+                second: { type: 'terminal', tabId, leafId: leaves[1] },
+              },
+      })),
+    },
+  });
+  const ok = (result: unknown) => JSON.stringify({ ok: true, result });
+  const exec: Exec = async (args) => {
+    const k = args.slice(0, 2).join(' ');
+    const env = args.includes('--environment');
+    calls.push(env ? `${k} env` : k);
+    if (k === 'host list')
+      return ok({
+        hosts: [
+          { kind: 'local', name: 'this machine', id: 'local' },
+          { kind: 'ssh', name: 'box', id: 'ssh-1', connected: true },
+          { kind: 'environment', name: 'srv', id: 'e1' },
+        ],
+      });
+    if (env) {
+      if (k === 'terminal list') return ok({ terminals: [term('ew', 'et', 'el')] });
+      if (k === 'worktree ps') return ok({ worktrees: [{ worktreeId: 'ew', repoId: 'er' }] });
+      if (k === 'repo list') return ok({ repos: [{ id: 'er' }] });
+    }
+    if (k === 'terminal list')
+      return ok({
+        // Listed in an order unlike the sidebar on purpose.
+        terminals: [
+          term('w-ssh', 's', '1', 'ssh-1'),
+          term('w-unknown', 'u', '1'),
+          term('w-old', 'o', '1'),
+          term('w-new', 'n2', '1'),
+          term('w-new', 'n1', '2'),
+          term('w-new', 'n1', '1'),
+          term('w-pin', 'p', '1'),
+          term('w-r2', 'x', '1'),
+        ],
+        visualLayouts: [
+          layout('w-new', [
+            ['n1', ['1', '2']],
+            ['n2', ['1']],
+          ]),
+        ],
+      });
+    if (k === 'worktree ps')
+      return ok({
+        worktrees: [
+          { worktreeId: 'w-ssh', repoId: 'r1', hostId: 'ssh-1', sortOrder: 9 },
+          { worktreeId: 'w-unknown', repoId: 'gone', sortOrder: 99 },
+          { worktreeId: 'w-old', repoId: 'r1', sortOrder: 1 },
+          { worktreeId: 'w-new', repoId: 'r1', sortOrder: 5 },
+          { worktreeId: 'w-pin', repoId: 'r1', sortOrder: 0, isPinned: true },
+          { worktreeId: 'w-r2', repoId: 'r2', sortOrder: 0 },
+        ],
+      });
+    if (k === 'repo list') return ok({ repos: [{ id: 'r2' }, { id: 'r1' }] });
+    throw new Error(`unexpected ${k}`);
+  };
+  return { exec, calls };
+}
+
+const bySidebar = (panes: import('@orca-agent-deck/core').PaneInfo[]) =>
+  [...panes]
+    .sort((a, b) => {
+      const x = a.sidebarRank ?? [];
+      const y = b.sidebarRank ?? [];
+      for (let i = 0; i < x.length; i++)
+        if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+      return 0;
+    })
+    .map((p) => `${p.worktreeId}/${p.paneKey}`);
+
+it('ranks panes in sidebar order: host, project, pinned, sortOrder descending, tab and split', async () => {
+  const { exec } = sidebarWorld();
+  const s = await new CliAdapter(exec).snapshot();
+  expect(bySidebar(s.panes)).toEqual([
+    'w-r2/x:1', // project r2 comes first in repo list
+    'w-pin/p:1', // pinned workspace first within r1
+    'w-new/n1:1', // then sortOrder descending; tabs and splits as drawn
+    'w-new/n1:2',
+    'w-new/n2:1',
+    'w-old/o:1',
+    'w-unknown/u:1', // a project repo list does not know comes last
+    'w-ssh/s:1', // an SSH host after this machine
+    'ew/et:el', // a paired server after it, as host list orders them
+  ]);
+});
+
+it('reads repo list at most once a minute per Orca, and keeps the order when a read fails', async () => {
+  const { exec, calls } = sidebarWorld();
+  let now = 0;
+  let fail = false;
+  const a = new CliAdapter(
+    async (args) => {
+      if (fail && args[0] === 'repo') throw new Error('down');
+      return exec(args);
+    },
+    () => now,
+  );
+  await a.snapshot();
+  now = 30_000;
+  await a.snapshot();
+  expect(calls.filter((c) => c.startsWith('repo list'))).toEqual(['repo list', 'repo list env']);
+  now = 61_000;
+  fail = true;
+  const s = await a.snapshot();
+  expect(calls.filter((c) => c.startsWith('repo list'))).toHaveLength(2);
+  expect(bySidebar(s.panes)[0]).toBe('w-r2/x:1');
+});

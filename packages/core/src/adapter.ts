@@ -35,6 +35,12 @@ export interface PaneInfo extends PaneRef {
   orphaned?: boolean;
   /** ms epoch of the pane's last output, when Orca reports it. */
   lastOutputAt?: number | null;
+  /**
+   * Where Orca's sidebar shows the pane, lower first, compared item by item: host (this machine first, then
+   * `host list` order), project (`repo list` order, unknown last), workspace (pinned first, then Orca's `sortOrder`
+   * descending), then the pane's place in the workspace's tabs and splits. Absent when the adapter cannot tell.
+   */
+  sidebarRank?: readonly number[];
 }
 
 export interface PaneStatusEvent {

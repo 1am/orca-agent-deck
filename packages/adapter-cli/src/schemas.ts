@@ -64,7 +64,9 @@ export const terminalListResponse = envelope(
   z.object({
     terminals: lenientArray('terminals', terminal, 'handle'),
     hostScope: hostScope.optional(),
-    visualLayouts: z.array(z.object({ root: z.unknown() }).passthrough()).optional(),
+    visualLayouts: z
+      .array(z.object({ root: z.unknown(), worktreeId: z.unknown().optional() }).passthrough())
+      .optional(),
   }),
 );
 
@@ -96,6 +98,11 @@ export const worktreePsResponse = envelope(
       z.object({
         worktreeId: z.string(),
         repo: z.string().nullish(),
+        /** The project (`repo list` id) the worktree belongs to. */
+        repoId: z.string().nullish(),
+        /** Orca's sidebar order of the workspace: higher first, after the pinned ones. */
+        sortOrder: z.number().nullish(),
+        isPinned: z.boolean().nullish(),
         branch: z.string().nullish(),
         hostId: nullishDefault(z.string(), 'local'),
         /** True for the worktree the Orca window currently shows. */
@@ -107,6 +114,43 @@ export const worktreePsResponse = envelope(
     hostScope: hostScope.optional(),
   }),
 );
+
+/** `repo list`: the projects in the order Orca's sidebar shows them. */
+export const repoListResponse = envelope(
+  z.object({ repos: lenientArray('repos', z.object({ id: z.string() }), 'id') }),
+);
+
+/**
+ * Each pane's place in its workspace as Orca draws it: tabs in tab order, then the leaves of a tab in split order
+ * (first before second). Keyed `worktreeId` -> `tabId:leafId` -> position; a pane missing from the tree has none.
+ */
+export function layoutPositions(
+  layouts: { worktreeId?: unknown; root?: unknown }[] | undefined,
+): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const l of layouts ?? []) {
+    if (typeof l.worktreeId !== 'string') continue;
+    const at = out.get(l.worktreeId) ?? new Map<string, number>();
+    out.set(l.worktreeId, at);
+    const walk = (n: unknown): void => {
+      if (Array.isArray(n)) return n.forEach(walk);
+      if (!n || typeof n !== 'object') return;
+      const o = n as Record<string, unknown>;
+      if (
+        o['type'] === 'terminal' &&
+        typeof o['tabId'] === 'string' &&
+        typeof o['leafId'] === 'string'
+      ) {
+        const key = `${o['tabId']}:${o['leafId']}`;
+        if (!at.has(key)) at.set(key, at.size);
+      }
+      for (const k of ['root', 'tabs', 'panes', 'first', 'second', 'children'])
+        if (k in o) walk(o[k]);
+    };
+    walk(l.root);
+  }
+  return out;
+}
 
 /** Collects tabId -> title from the (arbitrarily nested) visual layout tree. */
 export function tabTitles(layouts: { root?: unknown }[] | undefined): Map<string, string> {

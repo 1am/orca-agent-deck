@@ -1,0 +1,16 @@
+{
+  "id": "fixture",
+  "ok": true,
+  "result": {
+    "repos": [
+      {
+        "id": "01c08ce0-a871-4445-bfbf-21f58f29dc96",
+        "addedAt": 1794132295890
+      },
+      {
+        "id": "15af3d07-eb94-4efc-ab86-44149986d5d0",
+        "addedAt": 1794749583644
+      }
+    ]
+  }
+}
