@@ -3,7 +3,8 @@ Running several coding agents at once? Agent Deck for Orca puts every agent and 
 Features:
 - Pane keys show each pane's state: working, needs input, awaiting reply, done, error or offline
 - Press a key to focus that pane in Orca, hold it to assign the current pane (local only)
-- An attention key counts the panes that need you and takes you to the most urgent one
+- Map keys from the Agent Deck panel in Orca, its pane list in the order of Orca's sidebar
+- An attention key counts the panes that need you and takes you to the next one, errors first; with nothing urgent it brings up finished agents you have not read, then your recent panes
 - A status key shows setup checks
 - Works with local panes and panes on SSH hosts, including tmux (one agent per tmux session)
 

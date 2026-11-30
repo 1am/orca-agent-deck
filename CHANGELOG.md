@@ -4,15 +4,17 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+The Attention key becomes one "what next" key: the panes that need you first, then the agents that finished while you were away, then your recent panes. The pane list in the Agent Deck panel follows Orca's sidebar, a key no longer sticks on "needs you" after you answer an agent, and Orca's plugin directory now leads with a photo of a real Stream Deck. Update the Stream Deck plugin and the Orca plugin together to get the "needs you" fix; plugins from 0.4.0 on still work with each other.
+
 ### Changed
 
-- **A photo of a real Stream Deck is now the main picture in Orca's plugin directory.** The rendered key art and the deck grid follow as screenshots.
-- **The pane list in the Agent Deck panel follows the order of Orca's sidebar.** Hosts (this machine first), projects, workspaces (pinned first) and tabs come in the order Orca shows them, in the panel and in a key's settings alike.
 - **The Attention key is now one "what next" key.** A press goes to the panes that need you, errors first. With none, the key shows the finished agents you have not read yet ("2 finished", in the done colour) and a press takes you to them, the first to finish first. With nothing new, the key stays calm and a press cycles through your panes, agents and plain terminals alike, most recently active first. Orca's status bar still counts only the panes that need you.
+- **The pane list in the Agent Deck panel follows the order of Orca's sidebar.** Hosts (this machine first), projects, workspaces (pinned first) and tabs come in the order Orca shows them, in the panel and in a key's settings alike.
+- **A photo of a real Stream Deck is now the main picture in Orca's plugin directory.** The rendered key art and the deck grid follow as screenshots.
 
 ### Fixed
 
-- **A key no longer stays on 'needs you' after you answer an agent that goes back to work in the same turn.** The Stream Deck plugin now orders an agent's updates by when the Orca plugin delivered them; update both plugins for the fix.
+- **A key no longer stays on "needs you" after you answer an agent that goes back to work in the same turn.** The Stream Deck plugin now orders an agent's updates by when the Orca plugin delivered them; update both plugins for the fix.
 
 ## [1.0.0] - 2026-11-29
 
