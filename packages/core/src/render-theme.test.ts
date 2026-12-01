@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   attentionInfo,
   decodeKey,
+  driftClock,
+  driftSeed,
   dimOpacity,
   fitCaption,
   frameColors,
@@ -13,14 +15,8 @@ import {
   type InfoModel,
   type KeyModel,
 } from './render.ts';
-import {
-  FLOOD_STATES,
-  blend,
-  contrast,
-  framePalette,
-  stateGlyph,
-  type KeyTheme,
-} from './render-art.ts';
+import { FLOOD_STATES, blend, contrast, framePalette, stateGlyph } from './render-art.ts';
+import { KeyTheme } from './key-theme.ts';
 import { lineTwo, type DeckState } from './status.ts';
 
 const STATES: DeckState[] = [
@@ -35,7 +31,7 @@ const STATES: DeckState[] = [
   'error',
   'cancelled',
 ];
-const THEMES: Exclude<KeyTheme, 'classic'>[] = ['graphite', 'jewel'];
+const THEMES = [KeyTheme.Graphite, KeyTheme.Jewel] as const;
 const VARIANTS = THEMES.flatMap((theme) => [false, true].map((hc) => ({ theme, hc })));
 
 const key = (state: DeckState, extra: Partial<KeyModel> = {}): KeyModel => ({
@@ -283,4 +279,40 @@ it('Jewel is playful: diagonal gems, a gloss, the caption in a chip; Graphite st
       );
     expect(jewel).toContain(`fill="${framePalette('jewel', hc).text}">working</text>`);
   }
+});
+
+describe('Jewel drift', () => {
+  const gemOf = (svg: string) => svg.match(/<path d="M0 0H144[^>]*>(<circle[^>]*>){2}/)?.[0];
+  const jewel = (drift?: { t: number; seed: number }, theme: KeyTheme = 'jewel') =>
+    renderKey(key('idle'), { theme, ...(drift ? { drift } : {}) });
+
+  it('rests where it always did without a drift', () => {
+    expect(gemOf(jewel())).toContain('M0 0H144V44C100 58 44 58 0 44Z');
+    expect(gemOf(jewel())).toContain('cx="128" cy="116"');
+  });
+
+  it('moves with time, each key at its own pace, and only a few units', () => {
+    expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 0, seed: 7 })));
+    expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 4000, seed: 300 })));
+    for (let t = 0; t < 60_000; t += 1700) {
+      const g = gemOf(jewel({ t, seed: (t / 1700) * 37 }))!;
+      const [, cx, cy] = /cx="([\d.]+)" cy="([\d.]+)" r="30"/.exec(g)!.map(Number);
+      expect(Math.abs(cx! - 128)).toBeLessThanOrEqual(4);
+      expect(Math.abs(cy! - 116)).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('leaves Graphite and Classic alone', () => {
+    const d = { t: 5000, seed: 3 };
+    expect(jewel(d, 'graphite')).toBe(jewel(undefined, 'graphite'));
+    expect(jewel(d, 'classic')).toBe(jewel(undefined, 'classic'));
+  });
+
+  it('steps its clock so a deck stays near the image rate guideline', () => {
+    expect(driftClock(1234, 1)).toBe(1000);
+    // 30 keys: one step every 5 s, 6 images per second together.
+    expect(driftClock(12_345, 30)).toBe(10_000);
+    expect(driftSeed('abc')).toBe(driftSeed('abc'));
+    expect(driftSeed('abc')).not.toBe(driftSeed('abd'));
+  });
 });

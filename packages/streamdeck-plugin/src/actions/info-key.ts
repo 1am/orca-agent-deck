@@ -5,7 +5,13 @@ import {
   type WillAppearEvent,
   type WillDisappearEvent,
 } from '@elgato/streamdeck';
-import { renderInfoKey, type DeckController, type InfoModel } from '@orca-agent-deck/core';
+import {
+  driftClock,
+  driftSeed,
+  renderInfoKey,
+  type DeckController,
+  type InfoModel,
+} from '@orca-agent-deck/core';
 
 import { appearance } from '../appearance.ts';
 import { KeyCanvas } from './key-canvas.ts';
@@ -52,7 +58,20 @@ export abstract class InfoKey extends SingletonAction {
     const c = await this.create();
     await c.refresh([]);
     const model = this.model(c);
-    const svg = renderInfoKey(model, { size: 144, ...appearance.options() });
-    await Promise.all([...this.canvas.keys].map(([id, k]) => this.canvas.draw(id, k, svg)));
+    // Each key drifts at its own pace (Jewel); the clock steps once a second at the most, with the repaint.
+    const t = driftClock(Date.now(), this.canvas.keys.size);
+    await Promise.all(
+      [...this.canvas.keys].map(([id, k]) =>
+        this.canvas.draw(
+          id,
+          k,
+          renderInfoKey(model, {
+            size: 144,
+            drift: { t, seed: driftSeed(id) },
+            ...appearance.options(),
+          }),
+        ),
+      ),
+    );
   }
 }

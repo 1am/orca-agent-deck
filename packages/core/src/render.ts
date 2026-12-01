@@ -17,8 +17,8 @@ import {
   lighten,
   stateGlyph,
   type FramePalette,
-  type KeyTheme,
 } from './render-art.ts';
+import { KeyTheme } from './key-theme.ts';
 import {
   BOX,
   CAP,
@@ -31,7 +31,8 @@ import {
   textWidth,
   type LabelBox,
 } from './layout.ts';
-export { ICON_OVERRIDES, KEY_THEMES, harnessLabel, type KeyTheme } from './render-art.ts';
+export { ICON_OVERRIDES, harnessLabel } from './render-art.ts';
+export { KEY_THEMES, KeyTheme } from './key-theme.ts';
 export { layoutLabel, textWidth } from './layout.ts';
 
 /** Everything the key renderer needs; produced by DeckController. */
@@ -80,6 +81,35 @@ export interface RenderOptions {
    * 'working' keys at the pace `spinnerAdvances` allows.
    */
   spin?: number;
+  /** Jewel: the gloss wave and bubbles drift slowly; static when not given. */
+  drift?: Drift;
+}
+
+/** Where a key's Jewel decoration has drifted to: `t` is a clock in ms, `seed` gives each key its own pace. */
+export interface Drift {
+  t: number;
+  seed: number;
+}
+
+/** Image updates per second the drift may spend across the keys of one action, and its shortest step. */
+const DRIFT_RATE = 6;
+const DRIFT_MIN_STEP_MS = 500;
+
+/**
+ * The drift clock: `now` rounded down to a step that keeps `keys` drifting keys at about `DRIFT_RATE` images per second
+ * together (Elgato's guideline is about 10), never under `DRIFT_MIN_STEP_MS`. Between steps the images do not change, so
+ * the canvas sends nothing.
+ */
+export function driftClock(now: number, keys: number): number {
+  const step = Math.max(DRIFT_MIN_STEP_MS, Math.ceil((keys * 1000) / DRIFT_RATE));
+  return Math.floor(now / step) * step;
+}
+
+/** A stable seed for `driftClock` from a key's id. */
+export function driftSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) % 1000;
 }
 
 /** Margins: 10% left/right, 15% top/bottom of the 144-unit key. */
@@ -166,7 +196,7 @@ function agentIcon(
 }
 
 export function renderKey(m: KeyModel, o: RenderOptions = {}): string {
-  if (o.theme && o.theme !== 'classic')
+  if (o.theme && o.theme !== KeyTheme.Classic)
     return framedKey(m, o, framePalette(o.theme, !!o.highContrast));
   const size = o.size ?? 144;
   const base = (o.highContrast && HIGH_CONTRAST[m.state]) || PALETTE[m.state];
@@ -236,7 +266,7 @@ export interface InfoModel {
 }
 
 export function renderInfoKey(m: InfoModel, o: RenderOptions = {}): string {
-  if (o.theme && o.theme !== 'classic')
+  if (o.theme && o.theme !== KeyTheme.Classic)
     return framedInfo(m, o, framePalette(o.theme, !!o.highContrast));
   const size = o.size ?? 144;
   const pal = (o.highContrast && HIGH_CONTRAST[m.tone]) || PALETTE[m.tone];
@@ -367,11 +397,38 @@ const gradient = ([a, b]: [string, string], diagonal = false) => {
   return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="${diagonal ? 1 : 0}" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="144" height="144" fill="url(#${id})"/>`;
 };
 
-/** Playful decoration under the content: a gloss over the top and two soft bubbles in the bottom right corner. */
-const GEM =
-  '<path d="M0 0H144V44C100 58 44 58 0 44Z" fill="#ffffff" fill-opacity=".13"/>' +
-  '<circle cx="128" cy="116" r="30" fill="#ffffff" fill-opacity=".09"/>' +
-  '<circle cx="102" cy="140" r="11" fill="#ffffff" fill-opacity=".07"/>';
+/**
+ * Playful decoration under the content: a gloss over the top and two soft bubbles in the bottom right corner. With a
+ * drift the wave sways and the bubbles wander a few units, slowly (a turn every 24 to 30 s at the key's own pace,
+ * 0.6x to 1.4x); without one they rest where the static key has them.
+ */
+function gem(d?: Drift): string {
+  let wave = [44, 58, 58, 44];
+  let big = [128, 116];
+  let small = [102, 140];
+  if (d) {
+    const pace = 0.6 + ((d.seed * 0.618034) % 1) * 0.8;
+    const phase = d.seed * 2.39996;
+    const s = (d.t / 1000) * pace;
+    const w = (2 * Math.PI * s) / 24 + phase;
+    const b = (2 * Math.PI * s) / 30 + phase * 1.3;
+    wave = [
+      44 + 3 * Math.sin(w),
+      58 + 3 * Math.sin(w * 0.7 + 1),
+      58 + 3 * Math.cos(w * 0.9),
+      44 - 3 * Math.sin(w),
+    ];
+    big = [128 + 4 * Math.sin(b), 116 + 4 * Math.cos(b * 0.8)];
+    small = [102 + 4 * Math.sin(b * 1.3 + 2), 138 + 3 * Math.cos(b * 1.1)];
+  }
+  const n = (v: number) => String(+v.toFixed(1));
+  const [r, c1, c2, l] = wave.map(n);
+  return (
+    `<path d="M0 0H144V${r}C100 ${c1} 44 ${c2} 0 ${l}Z" fill="#ffffff" fill-opacity=".13"/>` +
+    `<circle cx="${n(big[0]!)}" cy="${n(big[1]!)}" r="30" fill="#ffffff" fill-opacity=".09"/>` +
+    `<circle cx="${n(small[0]!)}" cy="${n(small[1]!)}" r="11" fill="#ffffff" fill-opacity=".07"/>`
+  );
+}
 
 /** Caption size and whether the glyph fits beside it; a caption too long for either is cut to fit at 12. */
 export function fitCaption(caption: string): { text: string; size: number; glyph: boolean } {
@@ -383,13 +440,13 @@ export function fitCaption(caption: string): { text: string; size: number; glyph
   return { text: fitLine(caption, 12 * 1.06, CAPTION_W), size: 12, glyph: false };
 }
 
-function frame(p: FramePalette, hc: boolean, f: Frame, size: number): string {
+function frame(p: FramePalette, hc: boolean, f: Frame, size: number, drift?: Drift): string {
   const { stops, fg, caption: sc } = frameColors(p, hc, f);
   const sub = f.flood ? p.ink : p.muted;
   const out = [
     svgOpen(size, f.markers),
     gradient(stops, p.playful),
-    p.playful ? GEM : '',
+    p.playful ? gem(drift) : '',
     f.dim ? `<g opacity="${dimOpacity(hc)}">` : '<g>',
   ];
   let x = MX;
@@ -509,6 +566,7 @@ function framedKey(m: KeyModel, o: RenderOptions, p: FramePalette): string {
       turn: (((o.spin ?? 0) % SPIN_STEPS) * 360) / SPIN_STEPS,
     },
     size,
+    o.drift,
   );
 }
 
@@ -535,6 +593,7 @@ function framedInfo(m: InfoModel, o: RenderOptions, p: FramePalette): string {
       turn: 0,
     },
     o.size ?? 144,
+    o.drift,
   );
 }
 

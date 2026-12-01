@@ -1,6 +1,7 @@
 // What a key's state and harness look like: colours, state icons and the pictograms of harnesses without an Orca icon.
 import type { DeckState } from './status.ts';
 import type { IconMode } from './agent-icon-art.ts';
+import { KeyTheme } from './key-theme.ts';
 
 /** Colour-blind-safe default palette (blue / amber / green / red differ in lightness and icon shape). */
 export const PALETTE: Record<DeckState, { bg: string; fg: string }> = {
@@ -92,10 +93,6 @@ export function harnessLabel(kind: string): string {
   );
   return clash && kind.length > 1 ? first + kind.slice(1, 2).toLowerCase() : first;
 }
-
-/** The key look: today's flat keys (classic) or one of the framed themes. */
-export type KeyTheme = 'classic' | 'graphite' | 'jewel';
-export const KEY_THEMES: readonly KeyTheme[] = ['classic', 'graphite', 'jewel'];
 
 /** Colours of a framed theme (everything but classic). */
 export interface FramePalette {
@@ -259,10 +256,13 @@ const HC_OVERLAY = {
 } satisfies Partial<FramePalette>;
 
 /** The palette of a framed theme; High contrast keeps Graphite's tints and deepens Jewel's gems. */
-export function framePalette(theme: Exclude<KeyTheme, 'classic'>, hc: boolean): FramePalette {
-  const base = theme === 'jewel' ? JEWEL : GRAPHITE;
+export function framePalette(
+  theme: Exclude<KeyTheme, typeof KeyTheme.Classic>,
+  hc: boolean,
+): FramePalette {
+  const base = theme === KeyTheme.Jewel ? JEWEL : GRAPHITE;
   if (!hc) return base;
-  return { ...base, ...HC_OVERLAY, ...(theme === 'jewel' ? JEWEL_HC : {}) };
+  return { ...base, ...HC_OVERLAY, ...(theme === KeyTheme.Jewel ? JEWEL_HC : {}) };
 }
 
 /**

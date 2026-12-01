@@ -695,6 +695,10 @@ function itemFor({ state, deck, versionNote = null, deckConnected = null, urgent
   return { text: 'Agent Deck', tone: 'neutral', tooltip: OPEN_TIP };
 }
 
+/** The key look: today's flat keys (classic) or one of the framed themes. */
+const KeyTheme = { Classic: 'classic', Graphite: 'graphite', Jewel: 'jewel' };
+const KEY_THEMES$1 = [KeyTheme.Classic, KeyTheme.Graphite, KeyTheme.Jewel];
+
 // The Agent Deck panel's calls into the worker (deck.get, deck.assign, ...) and the push that tells it the link is gone.
 
 /** How long the panel waits for the deck's state, and for the result of a click. */
@@ -708,7 +712,7 @@ const OPEN_WAIT_MS = 3000;
  */
 const PANEL_VIEW_GAP_MS = 5000;
 /** The key themes the panel's Theme select may set (B's `KeyTheme`). */
-const KEY_THEMES = new Set(['classic', 'graphite', 'jewel']);
+const KEY_THEMES = new Set(KEY_THEMES$1);
 /** What the panel may ask A to log about its own lifecycle (never content). */
 const PANEL_LOG_EVENTS = new Set(['setup', 'abort']);
 
