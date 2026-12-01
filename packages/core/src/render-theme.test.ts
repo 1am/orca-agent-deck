@@ -260,9 +260,27 @@ it('Classic is the default theme', () => {
   );
 });
 
-it('Jewel tints calm keys per state; Graphite does not', () => {
+it('both framed themes tint calm keys per state', () => {
   const stop = (theme: KeyTheme, state: DeckState) =>
     /stop-color="([^"]+)"/.exec(renderKey(key(state), { theme }))?.[1];
-  expect(stop('jewel', 'working')).not.toBe(stop('jewel', 'completed'));
-  expect(stop('graphite', 'working')).toBe(stop('graphite', 'completed'));
+  for (const theme of THEMES) expect(stop(theme, 'working')).not.toBe(stop(theme, 'completed'));
+  expect(stop('jewel', 'working')).not.toBe(stop('graphite', 'working'));
+});
+
+it('Jewel is playful: diagonal gems, a gloss, the caption in a chip; Graphite stays plain', () => {
+  for (const hc of [false, true]) {
+    const jewel = renderKey(key('working'), { theme: 'jewel', highContrast: hc });
+    const graphite = renderKey(key('working'), { theme: 'graphite', highContrast: hc });
+    expect(jewel).toContain('x2="1" y2="1"');
+    expect(jewel).toContain('fill-opacity=".13"');
+    expect(jewel).toContain('rx="14"');
+    expect(graphite).toContain('x2="0" y2="1"');
+    expect(graphite).not.toContain('rx="14"');
+    // Calm Jewel captions are in the text colour, Graphite's in the state's accent (high contrast may fall back).
+    if (!hc)
+      expect(graphite).toContain(
+        `fill="${framePalette('graphite', hc).accent.working}">working</text>`,
+      );
+    expect(jewel).toContain(`fill="${framePalette('jewel', hc).text}">working</text>`);
+  }
 });

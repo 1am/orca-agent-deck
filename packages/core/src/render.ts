@@ -310,14 +310,17 @@ interface Frame {
 }
 
 /**
- * Background gradient (top, bottom): gently lighter towards the bottom, much stronger on the focused key. Urgent keys
- * flood with their accent.
+ * Background gradient (start, end): gently lighter towards the end, much stronger on the focused key. Urgent keys
+ * flood with their accent. A theme with its own end colours (Jewel) goes from one colour to the other, the end lighter
+ * on the focused key.
  */
 function background(
   p: FramePalette,
   f: Pick<Frame, 'tone' | 'flood' | 'focused'>,
 ): [string, string] {
   const top = f.flood ? p.accent[f.tone] : (p.tint[f.tone] ?? p.key);
+  const end = f.flood ? p.floodEnd[f.tone] : p.tintEnd[f.tone];
+  if (end) return [top, f.focused ? lighten(end, f.flood ? 0.3 : 0.12) : end];
   const lift = f.focused ? (f.flood ? 0.5 : 0.24) : f.flood ? 0.16 : p.calmLift;
   return [top, lighten(top, lift)];
 }
@@ -329,7 +332,8 @@ const readable = (color: string, stops: string[], dim: boolean) =>
   );
 
 /**
- * Colours of the slots of a frame: label/body, caption and glyph. High contrast checks every one against the
+ * Colours of the slots of a frame: label/body, caption and glyph. The caption is in the state's accent, or in the text
+ * colour on a playful theme (its keys are already in the state's colour). High contrast checks every one against the
  * background and draws a caption whose accent is not readable there in the text colour (the bar keeps the accent).
  */
 export function frameColors(
@@ -339,7 +343,13 @@ export function frameColors(
 ): { stops: [string, string]; fg: string; caption: string } {
   const stops = background(p, f);
   const fg = f.flood ? p.ink : p.text;
-  const accent = f.flood ? p.ink : f.tone === 'unmapped' ? p.muted : p.accent[f.tone];
+  const accent = f.flood
+    ? p.ink
+    : f.tone === 'unmapped'
+      ? p.muted
+      : p.playful
+        ? p.text
+        : p.accent[f.tone];
   const caption = hc && !readable(accent, stops, f.dim) ? fg : accent;
   return { stops, fg, caption };
 }
@@ -348,13 +358,20 @@ const svgOpen = (size: number, markers: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 144 144" ${markers}font-family="${FONT_STACK}">`;
 
 /**
- * The background gradient. Its id is made of its colours: keys inlined into one page (the render gallery) share an id
- * space, and two gradients with the same id are then the same gradient.
+ * The background gradient: top to bottom, or top left to bottom right on a playful theme. Its id is made of its
+ * direction and colours: keys inlined into one page (the render gallery) share an id space, and two gradients with the
+ * same id are then the same gradient.
  */
-const gradient = ([a, b]: [string, string]) => {
-  const id = `bg${a.slice(1)}${b.slice(1)}`;
-  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="144" height="144" fill="url(#${id})"/>`;
+const gradient = ([a, b]: [string, string], diagonal = false) => {
+  const id = `${diagonal ? 'bd' : 'bg'}${a.slice(1)}${b.slice(1)}`;
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="${diagonal ? 1 : 0}" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="144" height="144" fill="url(#${id})"/>`;
 };
+
+/** Playful decoration under the content: a gloss over the top and two soft bubbles in the bottom right corner. */
+const GEM =
+  '<path d="M0 0H144V44C100 58 44 58 0 44Z" fill="#ffffff" fill-opacity=".13"/>' +
+  '<circle cx="128" cy="116" r="30" fill="#ffffff" fill-opacity=".09"/>' +
+  '<circle cx="102" cy="140" r="11" fill="#ffffff" fill-opacity=".07"/>';
 
 /** Caption size and whether the glyph fits beside it; a caption too long for either is cut to fit at 12. */
 export function fitCaption(caption: string): { text: string; size: number; glyph: boolean } {
@@ -371,7 +388,8 @@ function frame(p: FramePalette, hc: boolean, f: Frame, size: number): string {
   const sub = f.flood ? p.ink : p.muted;
   const out = [
     svgOpen(size, f.markers),
-    gradient(stops),
+    gradient(stops, p.playful),
+    p.playful ? GEM : '',
     f.dim ? `<g opacity="${dimOpacity(hc)}">` : '<g>',
   ];
   let x = MX;
@@ -392,6 +410,13 @@ function frame(p: FramePalette, hc: boolean, f: Frame, size: number): string {
   }
   out.push(f.mark(f.flood ? p.ink : p.mark), f.body(fg));
   const c = fitCaption(f.caption);
+  // Playful: the glyph and caption sit in a chip, darker on calm keys, lighter on flooded ones.
+  if (p.playful && c.text) {
+    const w = Math.min(130, (c.glyph ? 31 : MX - 7) + textWidth(c.text, c.size * 1.06) + 8);
+    out.push(
+      `<rect x="7" y="108" width="${w.toFixed(1)}" height="28" rx="14" fill="${f.flood ? '#ffffff' : '#000000'}" fill-opacity="${f.flood ? 0.3 : 0.22}"/>`,
+    );
+  }
   if (c.glyph)
     out.push(`<g transform="translate(13 113)">${stateGlyph(f.glyph, sc, stops[0], f.turn)}</g>`);
   out.push(
@@ -445,7 +470,7 @@ function framedKey(m: KeyModel, o: RenderOptions, p: FramePalette): string {
     // An empty slot: the number and a dashed "+", nothing else.
     return (
       svgOpen(size, markers) +
-      gradient(background(p, { tone: 'unmapped', flood: false, focused: false })) +
+      gradient(background(p, { tone: 'unmapped', flood: false, focused: false }), p.playful) +
       `<rect x="50" y="50" width="44" height="44" rx="12" fill="none" stroke="${p.faint}" stroke-width="2" stroke-dasharray="5 5"/>` +
       `<path d="M72 63v18M63 72h18" stroke="${p.faint}" stroke-width="2.4" stroke-linecap="round"/>` +
       (corner
