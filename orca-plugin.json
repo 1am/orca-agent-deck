@@ -13,7 +13,7 @@
   "screenshots": [
     {
       "path": "orca-plugin/images/cover.png",
-      "alt": "Rendered Stream Deck keys in the Jewel theme with Orca agent states",
+      "alt": "Rendered Stream Deck keys in the Graphite theme with Orca agent states",
       "caption": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty"
     },
     {

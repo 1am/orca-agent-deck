@@ -82,7 +82,7 @@ The headings below are the Classic captions. On the Graphite and Jewel themes th
 
 ## Pane keys
 
-The colours below are the Classic theme's. On Jewel (the default) and Graphite calm keys stay dark: read the state word at the bottom of the key (empty, offline, idle, host down, done).
+The colours below are the Classic theme's. On Graphite (the default) and Jewel calm keys have their own colours: read the state word at the bottom of the key (empty, offline, idle, host down, done).
 
 ### Key stays grey
 

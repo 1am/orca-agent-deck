@@ -8,15 +8,16 @@ it('the bridge offers exactly the key themes the renderer draws', () => {
 });
 
 describe('parseAppearance', () => {
-  it('defaults to Jewel without high contrast: a new install, or an upgrade that never stored a theme', () => {
-    expect(parseAppearance(undefined)).toEqual({ keyTheme: 'jewel', highContrast: false });
+  it('defaults to Graphite without high contrast: a new install, or an upgrade that never stored a theme', () => {
+    expect(parseAppearance(undefined)).toEqual({ keyTheme: 'graphite', highContrast: false });
     expect(parseAppearance({ slots: { a: {} } })).toEqual({
-      keyTheme: 'jewel',
+      keyTheme: 'graphite',
       highContrast: false,
     });
   });
 
-  it('keeps a stored Classic', () => {
+  it('keeps a stored Classic or Jewel', () => {
+    expect(parseAppearance({ slots: {}, keyTheme: 'jewel' }).keyTheme).toBe('jewel');
     expect(parseAppearance({ slots: {}, keyTheme: 'classic' })).toEqual({
       keyTheme: 'classic',
       highContrast: false,
@@ -29,7 +30,7 @@ describe('parseAppearance', () => {
       highContrast: true,
     });
     expect(parseAppearance({ keyTheme: 'neon', highContrast: 'yes' })).toEqual({
-      keyTheme: 'jewel',
+      keyTheme: 'graphite',
       highContrast: false,
     });
   });
@@ -48,11 +49,11 @@ describe('global settings', () => {
   it('a theme write keeps the slots cache and host aliases', async () => {
     const slots = { a: { paneKey: 'p1' } };
     const { write, look } = setup({ slots, hostAliases: { 'ssh:b': 'b' } });
-    await look.set({ keyTheme: 'graphite' });
+    await look.set({ keyTheme: 'jewel' });
     expect(write).toHaveBeenLastCalledWith({
       slots,
       hostAliases: { 'ssh:b': 'b' },
-      keyTheme: 'graphite',
+      keyTheme: 'jewel',
       highContrast: false,
     });
   });
@@ -84,7 +85,7 @@ describe('global settings', () => {
     const repaint = vi.fn();
     look.onChange(repaint);
     await look.set({ highContrast: true });
-    expect(repaint).toHaveBeenCalledWith({ keyTheme: 'jewel', highContrast: true });
+    expect(repaint).toHaveBeenCalledWith({ keyTheme: 'graphite', highContrast: true });
     await look.set({ highContrast: true });
     expect(repaint).toHaveBeenCalledOnce();
     expect(write).toHaveBeenCalledOnce();
