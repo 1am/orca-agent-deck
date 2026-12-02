@@ -397,19 +397,59 @@ const gradient = ([a, b]: [string, string], diagonal = false) => {
   return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="${diagonal ? 1 : 0}" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="144" height="144" fill="url(#${id})"/>`;
 };
 
+/** Seconds one bubble lap across the key takes, shortest and longest; each key picks its own in between. */
+export const BUBBLE_LAP_MIN_S = 180;
+export const BUBBLE_LAP_MAX_S = 360;
+
+/**
+ * How far along its lap (0 to 1, growing without bound) a bubble is after `s` seconds. The speed wavers around the
+ * mean at two unrelated rates, never stopping or going back: the swing's top speed stays under the mean's.
+ */
+function lap(s: number, lapS: number, phase: number): number {
+  const mean = s / lapS;
+  const a = (2 * Math.PI) / 70;
+  const b = (2 * Math.PI) / 113;
+  // d/ds of the swing peaks at (0.45 + 0.35) / lapS, below the mean speed 1 / lapS.
+  const swing =
+    ((0.45 / a) * Math.sin(a * s + phase) + (0.35 / b) * Math.sin(b * s + phase * 1.7)) / lapS;
+  return mean + swing;
+}
+
+/** A bubble at `x` drawn again one key width to either side where it shows, so it leaves right and enters left. */
+function wrapped(
+  x: number,
+  y: string,
+  r: number,
+  opacity: string,
+  n: (v: number) => string,
+): string {
+  const at = ((x % 144) + 144) % 144;
+  return [at - 144, at, at + 144]
+    .map((cx) => +n(cx))
+    .filter((cx) => cx + r > 0 && cx - r < 144)
+    .map((cx) => `<circle cx="${cx}" cy="${y}" r="${r}" fill="#ffffff" fill-opacity="${opacity}"/>`)
+    .join('');
+}
+
 /**
  * Playful decoration under the content: a gloss over the top and two soft bubbles in the bottom right corner. With a
- * drift the wave sways and the bubbles wander a few units, slowly (a turn every 24 to 30 s at the key's own pace,
- * 0.6x to 1.4x); without one they rest where the static key has them.
+ * drift the wave sways (a turn every 24 to 30 s at the key's own pace, 0.6x to 1.4x) and the bubbles travel right,
+ * wrapping round to the left, a lap every 3 to 6 minutes at a wavering speed of the key's own; without one they rest
+ * where the static key has them.
  */
 function gem(d?: Drift): string {
+  const n = (v: number) => String(+v.toFixed(1));
   let wave = [44, 58, 58, 44];
   let big = [128, 116];
   let small = [102, 140];
   if (d) {
-    const pace = 0.6 + ((d.seed * 0.618034) % 1) * 0.8;
+    const r1 = (d.seed * 0.618034) % 1;
+    const r2 = (d.seed * 0.414214) % 1;
+    const r3 = (d.seed * 0.732051) % 1;
+    const pace = 0.6 + r1 * 0.8;
     const phase = d.seed * 2.39996;
-    const s = (d.t / 1000) * pace;
+    const sec = d.t / 1000;
+    const s = sec * pace;
     const w = (2 * Math.PI * s) / 24 + phase;
     const b = (2 * Math.PI * s) / 30 + phase * 1.3;
     wave = [
@@ -418,15 +458,19 @@ function gem(d?: Drift): string {
       58 + 3 * Math.cos(w * 0.9),
       44 - 3 * Math.sin(w),
     ];
-    big = [128 + 4 * Math.sin(b), 116 + 4 * Math.cos(b * 0.8)];
-    small = [102 + 4 * Math.sin(b * 1.3 + 2), 138 + 3 * Math.cos(b * 1.1)];
+    const lapBig = BUBBLE_LAP_MIN_S + r2 * (BUBBLE_LAP_MAX_S - BUBBLE_LAP_MIN_S);
+    const lapSmall = BUBBLE_LAP_MIN_S + r3 * (BUBBLE_LAP_MAX_S - BUBBLE_LAP_MIN_S);
+    // Start from a different spot on every key, so a deck's bubbles are not in step.
+    big = [128 + 144 * (r2 + lap(sec, lapBig, phase)), 116 + 4 * Math.cos(b * 0.8)];
+    small = [102 + 144 * (r3 + lap(sec, lapSmall, phase + 2)), 138 + 3 * Math.cos(b * 1.1)];
   }
-  const n = (v: number) => String(+v.toFixed(1));
   const [r, c1, c2, l] = wave.map(n);
   return (
     `<path d="M0 0H144V${r}C100 ${c1} 44 ${c2} 0 ${l}Z" fill="#ffffff" fill-opacity=".13"/>` +
-    `<circle cx="${n(big[0]!)}" cy="${n(big[1]!)}" r="30" fill="#ffffff" fill-opacity=".09"/>` +
-    `<circle cx="${n(small[0]!)}" cy="${n(small[1]!)}" r="11" fill="#ffffff" fill-opacity=".07"/>`
+    (d
+      ? wrapped(big[0]!, n(big[1]!), 30, '.09', n) + wrapped(small[0]!, n(small[1]!), 11, '.07', n)
+      : `<circle cx="128" cy="116" r="30" fill="#ffffff" fill-opacity=".09"/>` +
+        `<circle cx="102" cy="140" r="11" fill="#ffffff" fill-opacity=".07"/>`)
   );
 }
 

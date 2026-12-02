@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUBBLE_LAP_MAX_S,
+  BUBBLE_LAP_MIN_S,
   attentionInfo,
   decodeKey,
   driftClock,
@@ -291,15 +293,54 @@ describe('Jewel drift', () => {
     expect(gemOf(jewel())).toContain('cx="128" cy="116"');
   });
 
-  it('moves with time, each key at its own pace, and only a few units', () => {
+  it('moves with time, each key at its own pace', () => {
     expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 0, seed: 7 })));
     expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 4000, seed: 300 })));
-    for (let t = 0; t < 60_000; t += 1700) {
-      const g = gemOf(jewel({ t, seed: (t / 1700) * 37 }))!;
-      const [, cx, cy] = /cx="([\d.]+)" cy="([\d.]+)" r="30"/.exec(g)!.map(Number);
-      expect(Math.abs(cx! - 128)).toBeLessThanOrEqual(4);
-      expect(Math.abs(cy! - 116)).toBeLessThanOrEqual(4);
-    }
+  });
+
+  describe('big bubble', () => {
+    const bigs = (svg: string) =>
+      [...svg.matchAll(/cx="(-?[\d.]+)" cy="([\d.]+)" r="30"/g)].map((m) => [
+        Number(m[1]),
+        Number(m[2]),
+      ]);
+
+    it('travels right, never back, wrapping from the right edge to the left within 6 minutes', () => {
+      for (const seed of [0, 7, 300, 999]) {
+        let prev: number | undefined;
+        let travelled = 0;
+        for (let t = 0; t <= BUBBLE_LAP_MAX_S * 1000; t += 1000) {
+          const all = bigs(jewel({ t, seed }));
+          expect(all.length).toBeGreaterThanOrEqual(1);
+          expect(all.length).toBeLessThanOrEqual(2);
+          for (const [cx, cy] of all) {
+            expect(cx! + 30).toBeGreaterThan(0);
+            expect(cx! - 30).toBeLessThan(144);
+            expect(Math.abs(cy! - 116)).toBeLessThanOrEqual(4);
+          }
+          // The copy whose centre is on the key is the bubble's position along its lap.
+          const x = all.map(([cx]) => cx!).find((cx) => cx >= 0 && cx < 144)!;
+          if (prev !== undefined) {
+            const step = (x - prev + 144) % 144;
+            expect(step).toBeLessThan(10);
+            travelled += step;
+          }
+          prev = x;
+        }
+        // About a lap, give or take the wavering speed's swing (under 15 units either way).
+        expect(travelled).toBeGreaterThan(144 - 15);
+        expect(travelled).toBeLessThan(144 * (BUBBLE_LAP_MAX_S / BUBBLE_LAP_MIN_S) + 15);
+      }
+    });
+
+    it('shows on both edges while it wraps', () => {
+      const straddling = Array.from({ length: 360 }, (_, i) =>
+        bigs(jewel({ t: i * 1000, seed: 7 })),
+      ).find((all) => all.length === 2);
+      expect(straddling).toBeDefined();
+      const [a, b] = straddling!.map(([cx]) => cx!);
+      expect(Math.abs(a! - b!)).toBe(144);
+    });
   });
 
   it('leaves Graphite and Classic alone', () => {
