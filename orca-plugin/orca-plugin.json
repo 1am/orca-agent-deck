@@ -7,19 +7,19 @@
   "description": "See at a glance which Orca agent needs you. Each pane gets a Stream Deck key that shows its state and focuses the pane when pressed.",
   "icon": "images/icon.png",
   "cover": {
-    "path": "images/desk.jpg",
-    "alt": "A Stream Deck in front of a laptop, its keys lit with agent status colors and one key counting 1 agent that needs you"
+    "path": "images/listing.jpg",
+    "alt": "Your agents, one glance away: see which one needs you, then press its key to jump straight to its pane"
   },
   "screenshots": [
     {
-      "path": "images/cover.png",
-      "alt": "Rendered Stream Deck keys in the Graphite theme with Orca agent states",
-      "caption": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty"
+      "path": "images/deck.png",
+      "alt": "A 5x3 Stream Deck of Orca pane keys in the Graphite theme: working, needs you, done, asks you, error, idle and stopped",
+      "caption": "Working, done or waiting for you: every agent on its own key, and the Attention key counts who needs you"
     },
     {
-      "path": "images/deck.png",
-      "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
-      "caption": "Know which agent is working, done or waiting for you, without switching windows"
+      "path": "images/deck-jewel.png",
+      "alt": "The same Stream Deck in the Jewel theme, with bright gradient keys",
+      "caption": "Like more colour? Switch to Jewel, or turn on High contrast, right from the Agent Deck panel"
     }
   ],
   "engines": {

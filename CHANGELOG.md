@@ -11,7 +11,7 @@ The Attention key becomes one "what next" key: the panes that need you first, th
 - **The Attention key is now one "what next" key.** A press goes to the panes that need you, errors first. With none, the key shows the finished agents you have not read yet ("2 finished", in the done colour) and a press takes you to them, the first to finish first. With nothing new, the key stays calm and a press cycles through your panes, agents and plain terminals alike, most recently active first. Orca's status bar still counts only the panes that need you.
 - **The pane list in the Agent Deck panel follows the order of Orca's sidebar.** Hosts (this machine first), projects, workspaces (pinned first) and tabs come in the order Orca shows them, in the panel and in a key's settings alike.
 - **Graphite is the new default theme and has Jewel's 1.0.0 look; Jewel is brighter and more playful.** A theme you picked yourself stays. Jewel keys are bright two-colour gems (blue while working, green when done, violet when stopped) with a soft gloss, white text and the state word in a chip; the keys that need you flood with sunny yellow, orange or pink. Graphite takes over the dark keys with a deep tint per state that Jewel had in 1.0.0, so a deck that never picked a theme looks as it did. High contrast works with both and keeps every text at 4.5:1 or more.
-- **A photo of a real Stream Deck is now the main picture in Orca's plugin directory.** The rendered key art and the deck grid follow as screenshots.
+- **A photo of a real Stream Deck is now the main picture in Orca's plugin directory**, with three lines on what the plugin does next to it. The deck grid follows as screenshots, in the Graphite and Jewel themes.
 
 ### Fixed
 

@@ -11,6 +11,13 @@ OUT = ROOT / "docs" / "marketplace"
 BG = (14, 14, 16)
 FG = (240, 242, 245)
 MUTED = (150, 156, 166)
+ACCENT = (52, 211, 153)
+# One short line each, next to the desk photo.
+FEATURES = (
+    "Live state for every agent",
+    "Press a key to jump to its pane",
+    "Your attention where it matters",
+)
 BOLD = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 REGULAR = "/System/Library/Fonts/Supplemental/Arial.ttf"
 
@@ -39,28 +46,29 @@ def app_icon():
     return icon
 
 
-def thumbnail(icon):
-    img = canvas()
-    d = ImageDraw.Draw(img)
-    big = Image.open(SRC / "icon.png").convert("RGBA").resize((420, 420), Image.LANCZOS)
-    img.paste(big, (260, 270), big)
-    d.text((780, 330), "Agent Deck for Orca", font=font(BOLD, 96), fill=FG)
-    d.text((784, 480), "See which agent needs you.", font=font(REGULAR, 56), fill=MUTED)
-    d.text((784, 560), "Press a key to jump to its pane.", font=font(REGULAR, 56), fill=MUTED)
-    img.save(OUT / "thumbnail-1920x960.png")
-
-
 def gallery_desk():
     img = canvas()
     d = ImageDraw.Draw(img)
     photo = Image.open(SRC / "desk.jpg").convert("RGB")
     photo = photo.resize((round(photo.width * 960 / photo.height), 960), Image.LANCZOS)
     img.paste(photo, (0, 0))
-    x = photo.width + 90
-    d.text((x, 330), "Your agents,", font=font(BOLD, 80), fill=FG)
-    d.text((x, 430), "one glance away", font=font(BOLD, 80), fill=FG)
-    d.text((x + 4, 570), "Press a key to jump to its pane.", font=font(REGULAR, 40), fill=MUTED)
+    # The photo is 4:3, so the text column is 1920 - 1280 = 640 px wide.
+    x = photo.width + 64
+    room = 1920 - x - 48
+    d.text((x, 270), "Your agents,", font=font(BOLD, 64), fill=FG)
+    d.text((x, 350), "one glance away", font=font(BOLD, 64), fill=FG)
+    features = font(REGULAR, 34)
+    for i, line in enumerate(FEATURES):
+        y = 490 + i * 62
+        assert d.textlength(line, font=features) + 40 <= room, f"feature too long: {line}"
+        d.ellipse((x + 4, y + 13, x + 16, y + 25), fill=ACCENT)
+        d.text((x + 40, y), line, font=features, fill=MUTED)
     img.save(OUT / "gallery-1-desk-1920x960.png")
+    # The same picture is the Marketplace thumbnail and the cover of Orca's plugin directory
+    # (a JPEG there: a listing image may be at most 1 MiB).
+    img.save(OUT / "thumbnail-1920x960.png")
+    img.save(SRC / "listing.jpg", quality=86, optimize=True)
+    assert (SRC / "listing.jpg").stat().st_size <= 1 << 20, "listing.jpg is over 1 MiB"
 
 
 def gallery_hero():
@@ -102,7 +110,7 @@ def gallery_features():
 
 
 if __name__ == "__main__":
-    thumbnail(app_icon())
+    app_icon()
     gallery_desk()
     gallery_hero()
     gallery_deck()

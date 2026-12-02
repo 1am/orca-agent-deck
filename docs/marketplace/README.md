@@ -1,12 +1,12 @@
 # Elgato Marketplace assets
 
-Images for the Maker Console listing. `python3 docs/marketplace/generate.py` rebuilds them from `orca-plugin/images`.
+Images for the Maker Console listing. `python3 docs/marketplace/generate.py` (needs Pillow: `uv run --no-project --with pillow python docs/marketplace/generate.py`) rebuilds them from `orca-plugin/images`. It also writes `orca-plugin/images/listing.jpg`, the same desk picture as the thumbnail, used as the cover of Orca's plugin directory. The feature lines next to the photo are `FEATURES` in the script.
 
 | File | Use | Size |
 | --- | --- | --- |
 | `app-icon-288.png` | App icon | 288x288 |
-| `thumbnail-1920x960.png` | Thumbnail | 1920x960 |
-| `gallery-1-desk-1920x960.png` | Gallery 1, photo of a real deck | 1920x960 |
+| `thumbnail-1920x960.png` | Thumbnail, the desk photo with three feature lines | 1920x960 |
+| `gallery-1-desk-1920x960.png` | The same picture as the thumbnail, for the Readme (not uploaded as a gallery item) | 1920x960 |
 | `gallery-2-overview-1920x960.png` | Gallery 2 | 1920x960 |
 | `gallery-3-deck-1920x960.png` | Gallery 3 | 1920x960 |
 | `gallery-4-actions-1920x960.png` | Gallery 4 | 1920x960 |
@@ -25,7 +25,7 @@ ffmpeg -i demo-1236x720.mp4 \
 
 ## Not covered
 
-- Only gallery 1 is a photo. The other images are rendered key art.
+- Only the thumbnail is a photo. The gallery images are rendered key art.
 - Gallery 3 shows faint edges where the deck art meets the flat background.
 
 ## Listing text
@@ -46,7 +46,7 @@ ffmpeg -i demo-1236x720.mp4 \
 | 2 Details | Pricing | Free |
 | 2 Details | Additional links | Source and docs: https://github.com/1am/orca-agent-deck - Install guide: https://github.com/1am/orca-agent-deck/blob/main/docs/install.md - Support: https://github.com/1am/orca-agent-deck/issues - Orca plugin: https://orca.dev/plugins/1am/orca-agent-deck |
 | 3 Media | Thumbnail | `thumbnail-1920x960.png` |
-| 3 Media | Gallery | `gallery-1` to `gallery-4`, then the video |
+| 3 Media | Gallery | `gallery-2` to `gallery-4`, then the video |
 | 3 Media | App icon | `app-icon-288.png` |
 | 3 Media | Release notes | `release-notes.md` |
 
