@@ -1,0 +1,182 @@
+{
+  "id": "fixture",
+  "ok": true,
+  "result": {
+    "terminals": [
+      {
+        "handle": "term_d4b2acdb-814c-4136-876a-463966c31f9e",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+        "leafId": "e175a318-dd72-45af-8871-08937727ff00",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_a0879d12-61c2-4426-ad99-ea34eab566f1",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+        "leafId": "f9f4ff43-3dc5-42dc-be19-46a000d9836c",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_7ddbcde0-5c5d-4e7b-b714-559fe641f1f6",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+        "leafId": "6807aae1-546b-4d99-8c5c-1790b918e642",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_a312bb4d-bb50-4770-bece-6e0161163990",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "4b3202da-5c04-409e-af88-30a9b743d3f1",
+        "leafId": "8dd2fcaa-e017-4445-befa-76d82d843e38",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_9326ffde-5a2f-4e9c-b378-78a7d4011c8e",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "4bbb8554-0406-4682-b38d-c65b32881e2d",
+        "leafId": "a34e122c-7953-41b6-9a59-3a2dcb178a4d",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_1f2be2ba-960b-40a9-870f-73f5ccdb0c76",
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "tabId": "4bbb8554-0406-4682-b38d-c65b32881e2d",
+        "leafId": "4a825040-2a22-4dec-a9a3-47c376da43eb",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_ed50c488-19ef-464d-b7a4-13f7095c08b6",
+        "worktreeId": "01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/agent-deck",
+        "tabId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@a3639353",
+        "leafId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@a3639353",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_8acbc9e7-ad4f-4e57-9f20-a0a200b45b76",
+        "worktreeId": "01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/agent-deck",
+        "tabId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@6f8ae2b8",
+        "leafId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@6f8ae2b8",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_67d6ccbb-4def-44a5-9bd6-4b4d917f168d",
+        "worktreeId": "01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/agent-deck",
+        "tabId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@ad39c609",
+        "leafId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@ad39c609",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      },
+      {
+        "handle": "term_668ea495-c765-4b1d-8846-6da465ea64eb",
+        "worktreeId": "01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/agent-deck",
+        "tabId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@76ff22bc",
+        "leafId": "pty:01c08ce0-a871-4445-bfbf-21f58f29dc96::/Users/dev/projects/folder@@76ff22bc",
+        "title": "",
+        "connected": true,
+        "executionHostId": "local"
+      }
+    ],
+    "visualLayouts": [
+      {
+        "worktreeId": "15af3d07-eb94-4efc-ab86-44149986d5d0::/Users/dev/projects/agent-deck",
+        "root": {
+          "type": "group",
+          "groupId": "b524c080-0e4c-5d11-855e-e6daed920793",
+          "activeTabId": "9960c2b6-8601-476b-a033-180c426efc23",
+          "tabs": [
+            {
+              "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+              "activeLeafId": "e175a318-dd72-45af-8871-08937727ff00",
+              "panes": {
+                "type": "pane-split",
+                "direction": "vertical",
+                "first": {
+                  "type": "terminal",
+                  "handle": "term_d4b2acdb-814c-4136-876a-463966c31f9e",
+                  "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+                  "leafId": "e175a318-dd72-45af-8871-08937727ff00",
+                  "connected": true,
+                  "active": true
+                },
+                "second": {
+                  "type": "pane-split",
+                  "direction": "horizontal",
+                  "first": {
+                    "type": "terminal",
+                    "handle": "term_a0879d12-61c2-4426-ad99-ea34eab566f1",
+                    "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+                    "leafId": "f9f4ff43-3dc5-42dc-be19-46a000d9836c",
+                    "connected": true,
+                    "active": false
+                  },
+                  "second": {
+                    "type": "terminal",
+                    "handle": "term_7ddbcde0-5c5d-4e7b-b714-559fe641f1f6",
+                    "tabId": "9960c2b6-8601-476b-a033-180c426efc23",
+                    "leafId": "6807aae1-546b-4d99-8c5c-1790b918e642",
+                    "connected": true,
+                    "active": false
+                  }
+                }
+              }
+            },
+            {
+              "tabId": "4bbb8554-0406-4682-b38d-c65b32881e2d",
+              "activeLeafId": "a34e122c-7953-41b6-9a59-3a2dcb178a4d",
+              "panes": {
+                "type": "pane-split",
+                "direction": "horizontal",
+                "first": {
+                  "type": "terminal",
+                  "handle": "term_9326ffde-5a2f-4e9c-b378-78a7d4011c8e",
+                  "tabId": "4bbb8554-0406-4682-b38d-c65b32881e2d",
+                  "leafId": "a34e122c-7953-41b6-9a59-3a2dcb178a4d",
+                  "connected": true,
+                  "active": true
+                },
+                "second": {
+                  "type": "terminal",
+                  "handle": "term_1f2be2ba-960b-40a9-870f-73f5ccdb0c76",
+                  "tabId": "4bbb8554-0406-4682-b38d-c65b32881e2d",
+                  "leafId": "4a825040-2a22-4dec-a9a3-47c376da43eb",
+                  "connected": true,
+                  "active": false
+                }
+              }
+            },
+            {
+              "tabId": "4b3202da-5c04-409e-af88-30a9b743d3f1",
+              "activeLeafId": "8dd2fcaa-e017-4445-befa-76d82d843e38",
+              "panes": {
+                "type": "terminal",
+                "handle": "term_a312bb4d-bb50-4770-bece-6e0161163990",
+                "tabId": "4b3202da-5c04-409e-af88-30a9b743d3f1",
+                "leafId": "8dd2fcaa-e017-4445-befa-76d82d843e38",
+                "connected": true,
+                "active": true
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

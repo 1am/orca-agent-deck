@@ -118,8 +118,11 @@ export function worktreePs(s: SimState) {
   const hosts = ['local', ...remotes];
   const worktrees = hosts.map((host) => ({
     worktreeId: worktreeOf(host),
+    repoId: 'fake-repo',
     hostId: host,
     path: '/fake/agent-deck',
+    isPinned: false,
+    sortOrder: 0,
     isActive: focused ? focused.executionHostId === host : false,
     liveTerminalCount: s.panes.filter((p) => p.executionHostId === host).length,
     agents: agentsOf(host),
@@ -152,4 +155,9 @@ export function status(s: SimState) {
     app: { running: true, desktopWindowStatus: 'available' },
     runtime: { state: 'ready', reachable: true, appVersion: s.appVersion },
   });
+}
+
+/** `repo list`: the one project every simulated worktree belongs to. */
+export function repoList() {
+  return envelope({ repos: [{ id: 'fake-repo' }], repoIconIds: [] });
 }

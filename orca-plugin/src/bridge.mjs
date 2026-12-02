@@ -284,10 +284,12 @@ export function toAgentStatus(ev, now = Date.now()) {
 /**
  * Forwards status events and replays the last known state of every pane after a
  * (re)connect. Orca delivers the same transition 2-3 times, so duplicates
- * (same pane, state and stateStartedAt) are dropped.
+ * (same pane, state and stateStartedAt) are dropped. Each forwarded status gets
+ * `receivedAt`, A's delivery time; a replay re-sends it unchanged.
  */
-export function createForwarder(bridge, { maxPanes = 500 } = {}) {
+export function createForwarder(bridge, { maxPanes = 500, now = Date.now } = {}) {
   const lastByPane = new Map();
+  let lastAt = 0;
   const forward = (msg) => bridge.send(msg);
   return {
     onStatus(ev) {
@@ -297,6 +299,10 @@ export function createForwarder(bridge, { maxPanes = 500 } = {}) {
       if (prev && prev.state === msg.state && prev.stateStartedAt === msg.stateStartedAt) {
         return false;
       }
+      // A's delivery time orders a pane's statuses in B (stateStartedAt can go back within a turn).
+      // Strictly increasing, so two events in the same millisecond still keep their order.
+      lastAt = Math.max(now(), lastAt + 1);
+      msg.receivedAt = lastAt;
       // Re-insert so the Map keeps the most recently updated panes last.
       lastByPane.delete(msg.paneKey);
       lastByPane.set(msg.paneKey, msg);

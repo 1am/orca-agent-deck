@@ -61,7 +61,7 @@
     {
       "UUID": "pl.1am.orca-agent-deck.attention",
       "Name": "Attention",
-      "Tooltip": "Number of panes that need you. Press to focus the most urgent.",
+      "Tooltip": "Panes that need you, else finished ones you have not read. Press for the next one; with nothing new, cycles your recent panes.",
       "Icon": "imgs/action-attention",
       "Controllers": ["Keypad"],
       "States": [

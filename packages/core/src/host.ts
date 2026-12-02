@@ -26,7 +26,7 @@ const OS: Partial<Record<NodeJS.Platform, DeckOs>> = {
 };
 
 /**
- * Signals, in order (source review of OpenDeck 2.14.2, docs/compatibility.md): the registration info names no app,
+ * Signals, in order (OpenDeck notes in docs/compatibility.md, read from v2.14.2): the registration info names no app,
  * but OpenDeck registers Node plugins with version `7.1.0`, `devicePixelRatio` 0 and platform `windows` on every
  * OS, while the Elgato app sends a 4-part build version. There is no Elgato app on Linux.
  */

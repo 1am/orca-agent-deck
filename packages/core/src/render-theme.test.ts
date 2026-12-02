@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUBBLE_LAP_MAX_S,
+  BUBBLE_LAP_MIN_S,
   attentionInfo,
   decodeKey,
+  driftClock,
+  driftSeed,
   dimOpacity,
   fitCaption,
   frameColors,
@@ -13,14 +17,8 @@ import {
   type InfoModel,
   type KeyModel,
 } from './render.ts';
-import {
-  FLOOD_STATES,
-  blend,
-  contrast,
-  framePalette,
-  stateGlyph,
-  type KeyTheme,
-} from './render-art.ts';
+import { FLOOD_STATES, blend, contrast, framePalette, stateGlyph } from './render-art.ts';
+import { KeyTheme } from './key-theme.ts';
 import { lineTwo, type DeckState } from './status.ts';
 
 const STATES: DeckState[] = [
@@ -35,7 +33,7 @@ const STATES: DeckState[] = [
   'error',
   'cancelled',
 ];
-const THEMES: Exclude<KeyTheme, 'classic'>[] = ['graphite', 'jewel'];
+const THEMES = [KeyTheme.Graphite, KeyTheme.Jewel] as const;
 const VARIANTS = THEMES.flatMap((theme) => [false, true].map((hc) => ({ theme, hc })));
 
 const key = (state: DeckState, extra: Partial<KeyModel> = {}): KeyModel => ({
@@ -67,6 +65,8 @@ const INFOS: InfoModel[] = [
   attentionInfo(3, 'needs_input'),
   attentionInfo(31, 'awaiting_reply', 28),
   attentionInfo(2, 'error', 1),
+  attentionInfo(0, null, 0, { tier: 2, finished: 4, finishedOffDeck: 2 }),
+  attentionInfo(0, null, 0, { tier: 3 }),
 ];
 
 describe.each(VARIANTS)('framed theme $theme, high contrast $hc', ({ theme, hc }) => {
@@ -258,9 +258,102 @@ it('Classic is the default theme', () => {
   );
 });
 
-it('Jewel tints calm keys per state; Graphite does not', () => {
+it('both framed themes tint calm keys per state', () => {
   const stop = (theme: KeyTheme, state: DeckState) =>
     /stop-color="([^"]+)"/.exec(renderKey(key(state), { theme }))?.[1];
-  expect(stop('jewel', 'working')).not.toBe(stop('jewel', 'completed'));
-  expect(stop('graphite', 'working')).toBe(stop('graphite', 'completed'));
+  for (const theme of THEMES) expect(stop(theme, 'working')).not.toBe(stop(theme, 'completed'));
+  expect(stop('jewel', 'working')).not.toBe(stop('graphite', 'working'));
+});
+
+it('Jewel is playful: diagonal gems, a gloss, the caption in a chip; Graphite stays plain', () => {
+  for (const hc of [false, true]) {
+    const jewel = renderKey(key('working'), { theme: 'jewel', highContrast: hc });
+    const graphite = renderKey(key('working'), { theme: 'graphite', highContrast: hc });
+    expect(jewel).toContain('x2="1" y2="1"');
+    expect(jewel).toContain('fill-opacity=".13"');
+    expect(jewel).toContain('rx="14"');
+    expect(graphite).toContain('x2="0" y2="1"');
+    expect(graphite).not.toContain('rx="14"');
+    // Calm Jewel captions are in the text colour, Graphite's in the state's accent (high contrast may fall back).
+    if (!hc)
+      expect(graphite).toContain(
+        `fill="${framePalette('graphite', hc).accent.working}">working</text>`,
+      );
+    expect(jewel).toContain(`fill="${framePalette('jewel', hc).text}">working</text>`);
+  }
+});
+
+describe('Jewel drift', () => {
+  const gemOf = (svg: string) => svg.match(/<path d="M0 0H144[^>]*>(<circle[^>]*>){2}/)?.[0];
+  const jewel = (drift?: { t: number; seed: number }, theme: KeyTheme = 'jewel') =>
+    renderKey(key('idle'), { theme, ...(drift ? { drift } : {}) });
+
+  it('rests where it always did without a drift', () => {
+    expect(gemOf(jewel())).toContain('M0 0H144V44C100 58 44 58 0 44Z');
+    expect(gemOf(jewel())).toContain('cx="128" cy="116"');
+  });
+
+  it('moves with time, each key at its own pace', () => {
+    expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 0, seed: 7 })));
+    expect(gemOf(jewel({ t: 4000, seed: 7 }))).not.toBe(gemOf(jewel({ t: 4000, seed: 300 })));
+  });
+
+  describe('big bubble', () => {
+    const bigs = (svg: string) =>
+      [...svg.matchAll(/cx="(-?[\d.]+)" cy="([\d.]+)" r="30"/g)].map((m) => [
+        Number(m[1]),
+        Number(m[2]),
+      ]);
+
+    it('travels right, never back, wrapping from the right edge to the left within 6 minutes', () => {
+      for (const seed of [0, 7, 300, 999]) {
+        let prev: number | undefined;
+        let travelled = 0;
+        for (let t = 0; t <= BUBBLE_LAP_MAX_S * 1000; t += 1000) {
+          const all = bigs(jewel({ t, seed }));
+          expect(all.length).toBeGreaterThanOrEqual(1);
+          expect(all.length).toBeLessThanOrEqual(2);
+          for (const [cx, cy] of all) {
+            expect(cx! + 30).toBeGreaterThan(0);
+            expect(cx! - 30).toBeLessThan(144);
+            expect(Math.abs(cy! - 116)).toBeLessThanOrEqual(4);
+          }
+          // The copy whose centre is on the key is the bubble's position along its lap.
+          const x = all.map(([cx]) => cx!).find((cx) => cx >= 0 && cx < 144)!;
+          if (prev !== undefined) {
+            const step = (x - prev + 144) % 144;
+            expect(step).toBeLessThan(10);
+            travelled += step;
+          }
+          prev = x;
+        }
+        // About a lap, give or take the wavering speed's swing (under 15 units either way).
+        expect(travelled).toBeGreaterThan(144 - 15);
+        expect(travelled).toBeLessThan(144 * (BUBBLE_LAP_MAX_S / BUBBLE_LAP_MIN_S) + 15);
+      }
+    });
+
+    it('shows on both edges while it wraps', () => {
+      const straddling = Array.from({ length: 360 }, (_, i) =>
+        bigs(jewel({ t: i * 1000, seed: 7 })),
+      ).find((all) => all.length === 2);
+      expect(straddling).toBeDefined();
+      const [a, b] = straddling!.map(([cx]) => cx!);
+      expect(Math.abs(a! - b!)).toBe(144);
+    });
+  });
+
+  it('leaves Graphite and Classic alone', () => {
+    const d = { t: 5000, seed: 3 };
+    expect(jewel(d, 'graphite')).toBe(jewel(undefined, 'graphite'));
+    expect(jewel(d, 'classic')).toBe(jewel(undefined, 'classic'));
+  });
+
+  it('steps its clock so a deck stays near the image rate guideline', () => {
+    expect(driftClock(1234, 1)).toBe(1000);
+    // 30 keys: one step every 5 s, 6 images per second together.
+    expect(driftClock(12_345, 30)).toBe(10_000);
+    expect(driftSeed('abc')).toBe(driftSeed('abc'));
+    expect(driftSeed('abc')).not.toBe(driftSeed('abd'));
+  });
 });

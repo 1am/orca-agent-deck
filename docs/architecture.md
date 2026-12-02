@@ -101,16 +101,16 @@ sequenceDiagram
   Ag->>O: hook event (working / waiting / done)
   O->>A: agent.status.changed (starts the worker if asleep)
   A->>A: mainAgent first, drop duplicates (pane+state+stateStartedAt)
-  A->>B: agentStatus {paneKey, state, outcome, stateStartedAt, agentType?}
+  A->>B: agentStatus {paneKey, state, outcome, stateStartedAt, receivedAt, agentType?}
   B->>F: message (only after an authenticated hello)
-  F->>F: ignore older or repeated stateStartedAt, and expired statuses
+  F->>F: ignore older or repeated deliveries (receivedAt, then stateStartedAt), and expired statuses
   F->>S: onChange -> nudge()
   S->>C: refresh(slots)
   C-->>S: SlotView per key
   S->>S: render SVG, setImage only if changed
 ```
 
-A merges at snapshot time (`BridgedAdapter.snapshot`): a push wins over the polled row when it is newer, polled `toolName` and `agentType` are kept when the state is the same, and a push for a pane that has had no Orca agent row for two polls is expired for good (Orca sends no event when a row disappears). After a reconnect A replays its last state per pane; replays never move a pane backwards and never revive an expired status.
+A merges at snapshot time (`BridgedAdapter.snapshot`): a push wins over the polled row when it is newer, polled `toolName` and `agentType` are kept when the state is the same, and a push for a pane that has had no Orca agent row for two polls is expired for good (Orca sends no event when a row disappears). After a reconnect A replays its last state per pane with its original delivery time (`receivedAt`); replays never move a pane backwards and never revive an expired status.
 
 ## Refresh loop
 
@@ -132,10 +132,11 @@ sequenceDiagram
   par local panes
     X->>R: terminal.list (+ layouts)
     X->>R: worktree.ps
+    X->>R: repo.list (at most once a minute, for the sidebar order)
   end
   X->>R: ssh.listTargets (+ stat orca-environments.json)
   loop each paired server
-    X->>CLI: terminal list / worktree ps (served from a cache, refreshed in the background every 5 s, a failed read on the next poll)
+    X->>CLI: terminal list / worktree ps (served from a cache, refreshed in the background every 5 s, a failed read on the next poll), repo list (at most once a minute)
   end
   BA-->>C: panes + statuses merged with pushes
   C->>C: shell activity, reconcile, refresh labels
@@ -227,7 +228,7 @@ Plugin B and the shared packages:
 |---|---|
 | `packages/core/src/deck.ts` | `DeckController`: refresh, press, hold, assign and unmap, health, the Setup list. Wires the modules below |
 | `packages/core/src/reconciler.ts` | `Reconciler`: keeps each key's binding to its pane across pane handle changes and Orca restarts |
-| `packages/core/src/overview.ts` | the Status and Attention key model: health mode, which panes are urgent, "ended badly" |
+| `packages/core/src/overview.ts` | the Status and Attention key model: health mode, which panes are urgent, the tiers an Attention press walks, "ended badly" |
 | `packages/core/src/picker.ts` | the rows of the Orca panel's key picker (`PaneRow`, pane names, at most 200) |
 | `packages/core/src/deck-types.ts` | the types the deck hands to the keys (`SlotView`, `AssignResult`, `PressResult`) |
 | `packages/core/src/shell-activity.ts` | working / idle for panes without an agent, from Orca's terminal activity |
@@ -267,6 +268,7 @@ Plugin A lives in `orca-plugin/src/` and is bundled with Rollup into the committ
 | Focused pane from the snapshot | used while at most 300 ms old | `deck.ts` |
 | Paired servers | CLI reads refreshed in the background every 5 s; 5 s timeout per CLI call | `adapter-runtime/src/exec.ts`, `adapter-cli` |
 | CLI fallback | a full read at most every 4 s (4 spawns) when the runtime socket is unusable | `adapter-cli` |
+| Project order (`repo list`) | read at most once a minute per Orca, for the pane list's sidebar order; a failed read keeps the last order | `adapter-cli` |
 | A's handshake | 5 s from connect to a verified proof | `orca-plugin/src/bridge.mjs` |
 | B's handshake | 2 s from accept to `hello` | `server.ts` |
 | A reconnect | backoff 1 s doubling to 30 s; re-reads `bridge.json` every 5 s while connected | `orca-plugin/src/bridge.mjs` |

@@ -29,6 +29,8 @@ import { spawnPlan } from './spawn-plan.ts';
 import {
   environmentListResponse,
   hostListResponse,
+  layoutPositions,
+  repoListResponse,
   tabTitles,
   activePaneKey,
   statusResponse,
@@ -111,6 +113,9 @@ export function awaitingOf(
 
 export { unreachableHostIds, type ListingHostScope };
 
+/** How long a `repo list` read stands: the project order changes only when the user drags a project. */
+const REPO_LIST_MS = 60_000;
+
 export class CliAdapter implements OrcaAdapter {
   /**
    * One read costs 4 `orca` spawns (status, terminal list, worktree ps, host list), and NFR-2 allows
@@ -132,6 +137,8 @@ export class CliAdapter implements OrcaAdapter {
   /** Last host list that answered: a failing `host list` must not make paired servers vanish. */
   private lastHosts: HostInfo[] = [];
   private envLabels: { key: string; labels: Map<string, string> } | null = null;
+  /** Project order per Orca (`''` = this one, else the paired server's id): `repo list` read at most once a minute. */
+  private readonly repoOrders = new Map<string, { at: number; index: Map<string, number> }>();
   constructor(exec: Exec = makeExec(), now: () => number = Date.now) {
     this.exec = exec;
     this.now = now;
@@ -219,6 +226,17 @@ export class CliAdapter implements OrcaAdapter {
       pane.hostName = h ? (h.label ?? h.name) : null;
       if (h?.label) pane.hostAddress = h.name;
     }
+    // Sidebar order: this machine first, then the hosts as `host list` gives them, an unknown one last.
+    const hostRank = new Map<string, number>();
+    hosts.forEach((h, i) => {
+      hostRank.set(h.id, i + 1);
+      hostRank.set(envHostId(h.id), i + 1);
+    });
+    for (const pane of local.panes) {
+      if (!pane.sidebarRank) continue;
+      const host = isLocalHost(pane.hostId) ? 0 : (hostRank.get(pane.hostId) ?? hosts.length + 1);
+      pane.sidebarRank = [host, ...pane.sidebarRank];
+    }
     return local;
   }
 
@@ -231,6 +249,20 @@ export class CliAdapter implements OrcaAdapter {
     if (!environment) this.localRead = { ps, terms, at: this.now() };
     const titles = tabTitles(terms.result.visualLayouts);
     const wts = new Map(ps.result.worktrees.map((w) => [w.worktreeId, w]));
+    const positions = layoutPositions(terms.result.visualLayouts);
+    const repos = await this.repoOrder(environment);
+    const wtIndex = new Map(ps.result.worktrees.map((w, i) => [w.worktreeId, i]));
+    /** The sidebar rank without the host (`snapshot` adds it): project, workspace, place in the workspace. */
+    const rankOf = (t: { worktreeId: string; tabId: string; leafId: string }): number[] => {
+      const wt = wts.get(t.worktreeId);
+      return [
+        repos.get(wt?.repoId ?? '') ?? repos.size,
+        wt?.isPinned ? 0 : 1,
+        -(wt?.sortOrder ?? 0),
+        wtIndex.get(t.worktreeId) ?? wtIndex.size,
+        positions.get(t.worktreeId)?.get(`${t.tabId}:${t.leafId}`) ?? Number.MAX_SAFE_INTEGER,
+      ];
+    };
     const panes: PaneInfo[] = terms.result.terminals.map((t) => ({
       paneKey: paneKey(t.tabId, t.leafId),
       tabId: t.tabId,
@@ -254,6 +286,7 @@ export class CliAdapter implements OrcaAdapter {
       tabTitle: titles.get(t.tabId) ?? null,
       orphaned: t.orphaned ?? false,
       lastOutputAt: t.lastOutputAt ?? null,
+      sidebarRank: rankOf(t),
     }));
     const statuses: PaneStatusEvent[] = [];
     for (const wt of ps.result.worktrees) {
@@ -297,6 +330,27 @@ export class CliAdapter implements OrcaAdapter {
       downHostIds: unreachableHostIds(termScope, psScope),
       busyHostIds: [...busy],
     };
+  }
+
+  /**
+   * Project id -> its place in Orca's sidebar, from `repo list` (the runtime socket's `repo.list` when it answers),
+   * read at most once a minute per Orca. A failed read keeps the last order, else none: every project then ranks
+   * the same and the workspace order decides.
+   */
+  private async repoOrder(environment: string | null): Promise<Map<string, number>> {
+    const key = environment ?? '';
+    const cached = this.repoOrders.get(key);
+    if (cached && this.now() - cached.at < REPO_LIST_MS) return cached.index;
+    let index = cached?.index ?? new Map<string, number>();
+    try {
+      const envArgs = environment ? ['--environment', environment] : [];
+      const r = await this.call(repoListResponse, ['repo', 'list', ...envArgs]);
+      index = new Map(r.result.repos.map((x, i) => [x.id, i]));
+    } catch {
+      // keep the last order; try again in a minute
+    }
+    this.repoOrders.set(key, { at: this.now(), index });
+    return index;
   }
 
   async listHosts(): Promise<HostInfo[]> {

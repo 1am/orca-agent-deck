@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { OrcaAdapter, PaneInfo, Snapshot } from './adapter.ts';
 import { DeckController } from './deck.ts';
 import type { AssignResult } from './deck-types.ts';
@@ -1167,4 +1167,213 @@ it('a refresh that hangs gives up at its deadline: keys keep their last view, th
   await new Promise((r) => setTimeout(r, 0));
   expect((d as unknown as { snapshot: Snapshot }).snapshot.panes).toHaveLength(1);
   expect(store.get('s1')?.pane?.paneKey).toBe('a:1');
+});
+
+describe('Attention key tiers', () => {
+  function world() {
+    const snap: Snapshot = {
+      panes: [pane('a:1'), pane('b:1'), pane('t:1', { agentType: null, lastOutputAt: 50 })],
+      statuses: [
+        { paneKey: 'a:1', state: 'working', stateStartedAt: 10 },
+        { paneKey: 'b:1', state: 'working', stateStartedAt: 20 },
+      ],
+      omittedHostIds: [],
+    };
+    const focused: string[] = [];
+    const a: OrcaAdapter = {
+      health: async () => ({ orcaRunning: true, version: '1.4.0' }),
+      snapshot: async () => snap,
+      focus: async (p) => (focused.push(p.paneKey), { ok: true }),
+    };
+    return { snap, a, focused };
+  }
+  const set = (snap: Snapshot, paneKey: string, s: Partial<Snapshot['statuses'][number]>) => {
+    snap.statuses = snap.statuses.map((x) => (x.paneKey === paneKey ? { ...x, ...s } : x));
+  };
+
+  it('completions found when the deck first sees Orca count as read', async () => {
+    const { a, snap } = world();
+    set(snap, 'a:1', { state: 'done', outcome: 'success', stateStartedAt: 5 });
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 3, finished: 0 });
+  });
+
+  it('walks tier 2 earliest first, reads each pane it shows, then falls back to recent panes', async () => {
+    const { a, snap, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    set(snap, 'b:1', { state: 'done', outcome: 'success', stateStartedAt: 30 });
+    await d.refresh([], { force: true });
+    await new Promise((r) => setTimeout(r, 5)); // a:1 is seen finishing later
+    set(snap, 'a:1', { state: 'done', outcome: 'success', stateStartedAt: 40 });
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 2, finished: 2, finishedOffDeck: 2 });
+    await d.pressAttention();
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 2, finished: 1 });
+    await d.pressAttention();
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ attentionTier: 3, finished: 0 });
+    expect(focused).toEqual(['b:1', 'a:1']);
+  });
+
+  it('tier 3 walks every live pane by activity, plain terminals included', async () => {
+    const { a, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    for (let i = 0; i < 4; i++) await d.pressAttention();
+    expect(focused).toEqual(['t:1', 'b:1', 'a:1', 't:1']);
+  });
+
+  it('tier 3 keeps its order while a pane keeps printing: two panes alternate', async () => {
+    const { a, snap, focused } = world();
+    snap.panes = [pane('a:1', { lastOutputAt: 100 }), pane('b:1', { lastOutputAt: 50 })];
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    for (let i = 1; i <= 3; i++) {
+      await d.pressAttention();
+      // a:1 prints between presses and stays the most recent pane.
+      snap.panes = [
+        pane('a:1', { lastOutputAt: 100 + i * 100 }),
+        pane('b:1', { lastOutputAt: 50 }),
+      ];
+      await d.refresh([], { force: true });
+    }
+    expect(focused).toEqual(['a:1', 'b:1', 'a:1']);
+  });
+
+  it('tier 3 walks the order of its first press although another pane becomes the most recent', async () => {
+    const { a, snap, focused } = world();
+    const at = (c: number) => [
+      pane('a:1', { lastOutputAt: 300 }),
+      pane('b:1', { lastOutputAt: 200 }),
+      pane('c:1', { lastOutputAt: c }),
+    ];
+    snap.panes = at(100);
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    await d.pressAttention();
+    snap.panes = at(400); // c:1 starts printing
+    await d.refresh([], { force: true });
+    await d.pressAttention();
+    snap.panes = at(500);
+    await d.refresh([], { force: true });
+    await d.pressAttention();
+    expect(focused).toEqual(['a:1', 'b:1', 'c:1']);
+  });
+
+  it('tier 3 skips a pane that has gone, and starts a new walk after 10 s without a press', async () => {
+    const { a, snap, focused } = world();
+    snap.panes = [
+      pane('a:1', { lastOutputAt: 300 }),
+      pane('b:1', { lastOutputAt: 200 }),
+      pane('c:1', { lastOutputAt: 100 }),
+    ];
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const d = new DeckController(a, new MappingStore());
+      await d.refresh([], { force: true });
+      await d.pressAttention(); // a:1
+      snap.panes = snap.panes.filter((p) => p.paneKey !== 'b:1');
+      await d.refresh([], { force: true });
+      await d.pressAttention(); // b:1 is gone: c:1
+      now += 11_000;
+      snap.panes = [pane('c:1', { lastOutputAt: 900 }), pane('a:1', { lastOutputAt: 300 })];
+      await d.refresh([], { force: true });
+      await d.pressAttention(); // a new walk from the most recent: c:1
+      await d.pressAttention();
+      expect(focused).toEqual(['a:1', 'c:1', 'c:1', 'a:1']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('tier 2 is ordered by when the deck saw each pane finish', async () => {
+    const { a, snap, focused } = world();
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const d = new DeckController(a, new MappingStore());
+      await d.refresh([], { force: true });
+      // a:1 finishes first, but reports a later stateStartedAt (another host's clock).
+      set(snap, 'a:1', { state: 'done', outcome: 'success', stateStartedAt: 9_000_000 });
+      await d.refresh([], { force: true });
+      now += 1000;
+      set(snap, 'b:1', { state: 'done', outcome: 'success', stateStartedAt: 5 });
+      await d.refresh([], { force: true });
+      await d.pressAttention();
+      expect(focused).toEqual(['a:1']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a new event at the top of a tier starts the walk again', async () => {
+    const { a, snap, focused } = world();
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    set(snap, 'a:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 100 });
+    set(snap, 'b:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 200 });
+    await d.refresh([], { force: true });
+    await d.pressAttention(); // a:1, waiting longest
+    set(snap, 'b:1', { state: 'error' as never, stateStartedAt: 300 });
+    snap.panes = snap.panes.map((p) => (p.paneKey === 'b:1' ? { ...p, exitCause: 'crash' } : p));
+    snap.statuses = snap.statuses.filter((s) => s.paneKey !== 'b:1');
+    await d.refresh([], { force: true });
+    await d.pressAttention(); // the crash comes first and the walk restarts on it
+    await d.pressAttention();
+    expect(focused).toEqual(['a:1', 'b:1', 'a:1']);
+  });
+
+  it('an error comes before a permission prompt on the Attention key only', async () => {
+    const { a, snap, focused } = world();
+    set(snap, 'a:1', { state: 'waiting', toolName: 'Bash', stateStartedAt: 1 });
+    snap.panes = snap.panes.map((p) => (p.paneKey === 'b:1' ? { ...p, exitCause: 'crash' } : p));
+    snap.statuses = snap.statuses.filter((s) => s.paneKey !== 'b:1');
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([], { force: true });
+    expect(d.overview()).toMatchObject({ urgent: 2, topState: 'needs_input', attentionTier: 1 });
+    await d.pressAttention();
+    expect(focused).toEqual(['b:1']);
+  });
+});
+
+describe('pane list in Orca sidebar order', () => {
+  it('listPanes follows the sidebar rank; a pane without one comes last in Orca order', async () => {
+    const panes = [
+      pane('c:1', { repo: 'b', sidebarRank: [0, 1, 1, -5, 0, 0] }),
+      pane('x:1', { repo: 'z' }),
+      pane('a:1', { repo: 'a', sidebarRank: [0, 0, 1, 0, 1, 0] }),
+      pane('d:1', { repo: 'b', sidebarRank: [0, 1, 0, 0, 2, 0] }),
+      pane('b:2', { repo: 'b', sidebarRank: [0, 1, 1, -5, 0, 1] }),
+      pane('r:1', {
+        repo: 'a',
+        hostId: 'ssh:box',
+        hostName: 'box',
+        sidebarRank: [1, 0, 1, 0, 3, 0],
+      }),
+    ];
+    const d = new DeckController(
+      fake({ panes, statuses: [], omittedHostIds: [] }).a,
+      new MappingStore(),
+    );
+    await d.refresh([]);
+    expect(d.listPanes().map((p) => p.paneKey)).toEqual(['a:1', 'd:1', 'c:1', 'b:2', 'r:1', 'x:1']);
+  });
+
+  it('the panel puts the focused pane on top and the rest of its group right after it', async () => {
+    const panes = [
+      pane('a:1', { repo: 'a', branch: 'main', sidebarRank: [0, 0, 1, 0, 0, 0] }),
+      pane('b:1', { repo: 'b', branch: 'main', sidebarRank: [0, 1, 1, 0, 1, 0] }),
+      pane('b:2', { repo: 'b', branch: 'main', sidebarRank: [0, 1, 1, 0, 1, 1] }),
+    ];
+    const { a } = fake({ panes, statuses: [], omittedHostIds: [] });
+    a.health = async () => ({ orcaRunning: true, version: '1.4.0', fast: true });
+    a.focusedPaneKey = async () => 'b:2';
+    const d = new DeckController(a, new MappingStore());
+    await d.refresh([]);
+    expect(d.panelPanes(() => null).map((p) => p.paneKey)).toEqual(['b:2', 'a:1', 'b:1']);
+  });
 });

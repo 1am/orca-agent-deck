@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   hostListResponse,
+  layoutPositions,
+  repoListResponse,
   takeSchemaIssues,
   terminalListResponse,
   worktreePsResponse,
@@ -115,4 +117,41 @@ it('skips a malformed agent entry without dropping its worktree or the other age
     'agents[1] (b:1): stateStartedAt invalid_type',
     'worktrees[1]: worktreeId invalid_type',
   ]);
+});
+
+describe('sidebar order inputs', () => {
+  it('parses repo list in order, ids only', () => {
+    const r = repoListResponse.parse(fx('repo-list.json'));
+    expect(r.result.repos.map((x) => x.id)).toEqual([
+      '01c08ce0-a871-4445-bfbf-21f58f29dc96',
+      '15af3d07-eb94-4efc-ab86-44149986d5d0',
+    ]);
+  });
+
+  it('keeps the workspace order fields of worktree ps', () => {
+    const w = worktreePsResponse.parse(fx('worktree-ps.json')).result.worktrees[0];
+    expect(w).toHaveProperty('repoId');
+    expect(typeof w?.sortOrder).toBe('number');
+    expect(typeof w?.isPinned).toBe('boolean');
+  });
+
+  it("orders a workspace's panes by tab, then by split, as Orca draws them (not as terminal list lists them)", () => {
+    const r = terminalListResponse.parse(fx('terminal-list-layouts.json'));
+    const at = layoutPositions(r.result.visualLayouts);
+    const wt = r.result.visualLayouts?.[0]?.worktreeId as string;
+    const order = [...(at.get(wt) ?? new Map<string, number>()).entries()]
+      .sort((a, b) => a[1] - b[1])
+      .map(([k]) => k.split(':')[0]?.slice(0, 8) + '/' + k.split(':')[1]?.slice(0, 8));
+    expect(order).toEqual([
+      '9960c2b6/e175a318',
+      '9960c2b6/f9f4ff43',
+      '9960c2b6/6807aae1',
+      '4bbb8554/a34e122c',
+      '4bbb8554/4a825040',
+      '4b3202da/8dd2fcaa',
+    ]);
+    // terminal list itself lists the third tab before the second one
+    const listed = [...new Set(r.result.terminals.map((t) => t.tabId.slice(0, 8)))];
+    expect(listed.indexOf('4b3202da')).toBeLessThan(listed.indexOf('4bbb8554'));
+  });
 });

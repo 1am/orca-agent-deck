@@ -1,5 +1,5 @@
 // The key look the user picked (Property Inspector, Appearance) and the global settings it is stored in.
-import { KEY_THEMES, type KeyTheme, type RenderOptions } from '@orca-agent-deck/core';
+import { KEY_THEMES, KeyTheme, type RenderOptions } from '@orca-agent-deck/core';
 
 export interface Appearance {
   keyTheme: KeyTheme;
@@ -7,10 +7,11 @@ export interface Appearance {
 }
 
 /**
- * Jewel for new installs and for upgrades that never stored a theme; a stored choice (Classic included) is kept.
+ * Graphite for new installs and for upgrades that never stored a theme; a stored choice (Classic and Jewel included) is
+ * kept.
  * Core's `renderKey` still defaults to classic: the plugin always passes the theme.
  */
-export const DEFAULT_APPEARANCE: Appearance = { keyTheme: 'jewel', highContrast: false };
+export const DEFAULT_APPEARANCE: Appearance = { keyTheme: KeyTheme.Graphite, highContrast: false };
 
 /** The appearance in global settings (or a PI message); a missing or unknown value falls back to the default. */
 export function parseAppearance(raw: unknown): Appearance {

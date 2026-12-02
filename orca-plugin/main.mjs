@@ -386,10 +386,12 @@ function toAgentStatus(ev, now = Date.now()) {
 /**
  * Forwards status events and replays the last known state of every pane after a
  * (re)connect. Orca delivers the same transition 2-3 times, so duplicates
- * (same pane, state and stateStartedAt) are dropped.
+ * (same pane, state and stateStartedAt) are dropped. Each forwarded status gets
+ * `receivedAt`, A's delivery time; a replay re-sends it unchanged.
  */
-function createForwarder(bridge, { maxPanes = 500 } = {}) {
+function createForwarder(bridge, { maxPanes = 500, now = Date.now } = {}) {
   const lastByPane = new Map();
+  let lastAt = 0;
   const forward = (msg) => bridge.send(msg);
   return {
     onStatus(ev) {
@@ -399,6 +401,10 @@ function createForwarder(bridge, { maxPanes = 500 } = {}) {
       if (prev && prev.state === msg.state && prev.stateStartedAt === msg.stateStartedAt) {
         return false;
       }
+      // A's delivery time orders a pane's statuses in B (stateStartedAt can go back within a turn).
+      // Strictly increasing, so two events in the same millisecond still keep their order.
+      lastAt = Math.max(now(), lastAt + 1);
+      msg.receivedAt = lastAt;
       // Re-insert so the Map keeps the most recently updated panes last.
       lastByPane.delete(msg.paneKey);
       lastByPane.set(msg.paneKey, msg);
@@ -689,6 +695,10 @@ function itemFor({ state, deck, versionNote = null, deckConnected = null, urgent
   return { text: 'Agent Deck', tone: 'neutral', tooltip: OPEN_TIP };
 }
 
+/** The key look: today's flat keys (classic) or one of the framed themes. */
+const KeyTheme = { Classic: 'classic', Graphite: 'graphite', Jewel: 'jewel' };
+const KEY_THEMES$1 = [KeyTheme.Classic, KeyTheme.Graphite, KeyTheme.Jewel];
+
 // The Agent Deck panel's calls into the worker (deck.get, deck.assign, ...) and the push that tells it the link is gone.
 
 /** How long the panel waits for the deck's state, and for the result of a click. */
@@ -702,7 +712,7 @@ const OPEN_WAIT_MS = 3000;
  */
 const PANEL_VIEW_GAP_MS = 5000;
 /** The key themes the panel's Theme select may set (B's `KeyTheme`). */
-const KEY_THEMES = new Set(['classic', 'graphite', 'jewel']);
+const KEY_THEMES = new Set(KEY_THEMES$1);
 /** What the panel may ask A to log about its own lifecycle (never content). */
 const PANEL_LOG_EVENTS = new Set(['setup', 'abort']);
 

@@ -13,16 +13,16 @@ https://github.com/user-attachments/assets/e582b431-699e-401b-8338-61762e6e8f5a
 ## What you get
 
 - **Pane keys** show each pane's state (working, needs input, awaiting reply, done, error, offline). Press one to focus that pane in Orca.
-- **Attention key** counts the panes that need you.
+- **Attention key** counts the panes that need you and takes you to the next one, errors first. With none, it brings up finished agents you have not read yet, and with nothing new it cycles through your panes, most recent first.
 - **Status key** shows setup checks.
 - **Agent Deck panel** in Orca's right sidebar is where you map panes to keys. Open it by holding a key, clicking "Agent Deck" in Orca's status bar, or pressing Cmd+Alt+K (Ctrl+Alt+K on Windows and Linux).
-- **Key themes**: Jewel (the default), Graphite or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.
+- **Key themes**: Graphite (the default), Jewel or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.
 - Works locally and over SSH, and with tmux (see [Working with tmux](docs/working-with-tmux.md)).
 
-![Every Orca agent, one glance: pane keys in the Jewel theme](docs/marketplace/gallery-2-overview-1920x960.png)
+![Every Orca agent, one glance: pane keys in the Graphite theme](docs/marketplace/gallery-2-overview-1920x960.png)
 ![A full Stream Deck with the Status, Attention and pane keys](docs/marketplace/gallery-3-deck-1920x960.png)
 ![Press a key to focus a pane, hold a key to assign the current pane, local or SSH](docs/marketplace/gallery-4-actions-1920x960.png)
-![Agent Deck on a real Stream Deck, in the Classic theme](docs/marketplace/gallery-1-desk-1920x960.png)
+![Agent Deck on a real Stream Deck, in the Jewel theme](docs/marketplace/gallery-1-desk-1920x960.png)
 
 ## Requirements
 

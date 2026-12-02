@@ -92,6 +92,7 @@ export function makeRuntimeExec(opts: RuntimeExecOptions): Exec {
     }
     if (a === 'terminal' && b === 'list') return envelope(await c.call('terminal.list'));
     if (a === 'worktree' && b === 'ps') return envelope(await c.call('worktree.ps'));
+    if (a === 'repo' && b === 'list') return envelope(await c.call('repo.list'));
     if (a === 'terminal' && b === 'switch') {
       const terminal = flag(w, '--terminal');
       return envelope(await c.call('terminal.focus', terminal ? { terminal } : {}));

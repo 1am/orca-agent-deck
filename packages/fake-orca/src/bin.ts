@@ -35,6 +35,7 @@ try {
     out({ id: 'fake', ok: true, result: { focus: { navigated: true } } });
   } else if (a === 'worktree' && b === 'ps') out(r.worktreePs(load()));
   else if (a === 'host' && b === 'list') out(r.hostList(load()));
+  else if (a === 'repo' && b === 'list') out(r.repoList());
   else if (a === 'plugin' && b === 'list') {
     const plugins = load().plugins;
     if (!plugins) throw new Error('plugin list is not answered by this simulation');

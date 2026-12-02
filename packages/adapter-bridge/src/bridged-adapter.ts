@@ -14,16 +14,34 @@ const RAW_STATES = new Set<AgentRawState>(['working', 'waiting', 'blocked', 'don
 /** A pushed status plus when B received it (B's clock; `stateStartedAt` may be a remote host's). */
 export type PushedStatus = PaneStatusEvent & { arrivedAt: number };
 
+/** Where a pushed status sits in its pane's order: A's delivery time, then `stateStartedAt`. */
+type Order = { receivedAt?: number | undefined; stateStartedAt: number };
+
+/**
+ * Orders two statuses of one pane: A's delivery time (`receivedAt`, one clock for every pane)
+ * decides, `stateStartedAt` only between equal ones or when a side has none (an older Orca plugin).
+ * `stateStartedAt` alone is not enough: an agent that goes from waiting back to working in the
+ * same turn reports the turn's start again, which is older than the waiting.
+ */
+function compareOrder(a: Order, b: Order): number {
+  if (a.receivedAt !== undefined && b.receivedAt !== undefined && a.receivedAt !== b.receivedAt)
+    return a.receivedAt - b.receivedAt;
+  return a.stateStartedAt - b.stateStartedAt;
+}
+
 /**
  * Latest agent status per pane as pushed by plugin A. Status events are idempotent: a message
- * older than what is stored (by `stateStartedAt`) never replaces it, so the replay A sends
- * after every reconnect cannot move a pane backwards. A repeat of the stored status keeps its
- * first arrival time, and an expired status is never taken back from a replay.
+ * that comes before the stored one in delivery order (`compareOrder`) never replaces it, so the
+ * replay A sends after every reconnect, which carries the original delivery time, cannot move a
+ * pane backwards. A repeat of the stored status keeps its first arrival time, and an expired
+ * status is never taken back from a replay.
  */
 export class BridgeStatusFeed {
   private readonly byPane = new Map<string, PushedStatus>();
-  /** paneKey -> stateStartedAt of a status the poll showed was dropped by Orca. */
-  private readonly expired = new Map<string, number>();
+  /** paneKey -> order of each stored status. */
+  private readonly orderOf = new Map<string, Order>();
+  /** paneKey -> order of a status the poll showed was dropped by Orca. */
+  private readonly expired = new Map<string, Order>();
   private seenA = false;
   private readonly listeners = new Set<() => void>();
   private readonly bridge: BridgeServer;
@@ -40,11 +58,15 @@ export class BridgeStatusFeed {
     bridge.on('message', (m) => {
       if (m.type !== 'agentStatus') return;
       if (!RAW_STATES.has(m.state as AgentRawState)) return;
+      const order: Order = { receivedAt: m.receivedAt, stateStartedAt: m.stateStartedAt };
       const dead = this.expired.get(m.paneKey);
-      if (dead !== undefined && m.stateStartedAt <= dead) return;
+      if (dead && compareOrder(order, dead) <= 0) return;
       const prev = this.byPane.get(m.paneKey);
-      if (prev && prev.stateStartedAt > m.stateStartedAt) return;
-      if (prev && prev.stateStartedAt === m.stateStartedAt && prev.state === m.state) return;
+      const prevOrder = this.orderOf.get(m.paneKey);
+      if (prev && prevOrder) {
+        const c = compareOrder(order, prevOrder);
+        if (c < 0 || (c === 0 && prev.state === m.state)) return;
+      }
       this.byPane.set(m.paneKey, {
         paneKey: m.paneKey,
         state: m.state as AgentRawState,
@@ -53,6 +75,7 @@ export class BridgeStatusFeed {
         agentType: m.agentType ?? null,
         arrivedAt: this.now(),
       });
+      this.orderOf.set(m.paneKey, order);
       this.notify();
     });
   }
@@ -72,10 +95,11 @@ export class BridgeStatusFeed {
   }
   /** Forgets a pane's status for good: Orca sends no event when an agent row goes away. */
   expire(paneKey: string): void {
-    const s = this.byPane.get(paneKey);
-    if (!s) return;
+    const order = this.orderOf.get(paneKey);
+    if (!this.byPane.has(paneKey) || !order) return;
     this.byPane.delete(paneKey);
-    this.expired.set(paneKey, s.stateStartedAt);
+    this.orderOf.delete(paneKey);
+    this.expired.set(paneKey, order);
   }
   /** Fires on every change; use it to refresh keys without waiting for the next poll. */
   onChange(fn: () => void): () => void {

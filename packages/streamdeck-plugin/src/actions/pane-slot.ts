@@ -13,6 +13,8 @@ import {
   deckLayout,
   keyNumber,
   spinnerAdvances,
+  driftClock,
+  driftSeed,
   renderKey,
   type DeckController,
   type LayoutCell,
@@ -91,9 +93,10 @@ export class PaneSlot extends SingletonAction {
     }, 250);
   }
 
-  /** Is anything on the deck changing with time: a spinner, a hint about to expire? */
+  /** Is anything on the deck changing with time: a spinner, a hint about to expire, Jewel's drift? */
   private animating(): boolean {
     if (this.hints.size > 0) return true;
+    if (appearance.current.keyTheme === 'jewel') return true;
     for (const id of this.canvas.keys.keys())
       if (this.views.get(id)?.state === 'working') return true;
     return false;
@@ -355,6 +358,8 @@ export class PaneSlot extends SingletonAction {
     for (const id of this.canvas.keys.keys())
       if (this.views.get(id)?.state === 'working') working++;
     if (spinnerAdvances(this.tick, working)) this.spin++;
+    // Jewel drifts on a clock stepped for the number of keys, so the deck stays near Elgato's image rate.
+    const t = driftClock(now, this.canvas.keys.size);
     await Promise.all(
       [...this.canvas.keys].map(async ([id, k]) => {
         const base = this.views.get(id);
@@ -366,7 +371,12 @@ export class PaneSlot extends SingletonAction {
         const n = this.indexes.get(id);
         const svg = renderKey(
           { ...shown, keyNumber: n === undefined ? undefined : String(n) },
-          { size: 144, spin: this.spin, ...appearance.options() },
+          {
+            size: 144,
+            spin: this.spin,
+            drift: { t, seed: driftSeed(id) },
+            ...appearance.options(),
+          },
         );
         await this.canvas.draw(id, k, svg);
       }),

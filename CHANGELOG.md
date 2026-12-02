@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.1.0] - unreleased
+
+The Attention key becomes one "what next" key: the panes that need you first, then the agents that finished while you were away, then your recent panes. The pane list in the Agent Deck panel follows Orca's sidebar, a key no longer sticks on "needs you" after you answer an agent, and Orca's plugin directory now leads with a photo of a real Stream Deck. Update the Stream Deck plugin and the Orca plugin together to get the "needs you" fix; plugins from 0.4.0 on still work with each other.
+
+### Changed
+
+- **The Attention key is now one "what next" key.** A press goes to the panes that need you, errors first. With none, the key shows the finished agents you have not read yet ("2 finished", in the done colour) and a press takes you to them, the first to finish first. With nothing new, the key stays calm and a press cycles through your panes, agents and plain terminals alike, most recently active first. Orca's status bar still counts only the panes that need you.
+- **The pane list in the Agent Deck panel follows the order of Orca's sidebar.** Hosts (this machine first), projects, workspaces (pinned first) and tabs come in the order Orca shows them, in the panel and in a key's settings alike.
+- **Graphite is the new default theme and has Jewel's 1.0.0 look; Jewel is brighter and more playful.** A theme you picked yourself stays. Jewel keys are bright two-colour gems (blue while working, green when done, violet when stopped) with a soft gloss, white text and the state word in a chip; the keys that need you flood with sunny yellow, orange or pink. The big bubble in the corner drifts to the right and comes back in from the left, a lap every 3 to 6 minutes at a pace of its own on each key. Graphite takes over the dark keys with a deep tint per state that Jewel had in 1.0.0, so a deck that never picked a theme looks as it did. High contrast works with both and keeps every text at 4.5:1 or more.
+- **A photo of a real Stream Deck is now the main picture in Orca's plugin directory**, with three lines on what the plugin does next to it. The deck grid follows as screenshots, in the Graphite and Jewel themes.
+
+### Fixed
+
+- **A key no longer stays on "needs you" after you answer an agent that goes back to work in the same turn.** The Stream Deck plugin now orders an agent's updates by when the Orca plugin delivered them; update both plugins for the fix.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release. It brings together 0.4.0 and 0.4.1, released earlier the same day, and a Windows fix, so these notes list everything since 0.3.2. The two plugins now talk over a private socket instead of a network port, Orca's status bar counts the panes that need you, keys can take a new look (Graphite, Jewel, high contrast), and the Cmd+Option+K shortcut works again after a late Stream Deck connect.

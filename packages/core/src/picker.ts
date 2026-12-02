@@ -59,7 +59,23 @@ export function paneSuffix(
   return `pane ${siblings.findIndex((p) => p.paneKey === pane.paneKey) + 1}`;
 }
 
-/** The rows of `panes` (orphaned ones left out), named apart inside their tab. */
+/** Orders two sidebar ranks item by item; a pane without one comes after every pane with one. */
+export function compareSidebarRank(
+  a: readonly number[] | undefined,
+  b: readonly number[] | undefined,
+): number {
+  if (!a || !b) return Number(!a) - Number(!b);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/**
+ * The rows of `panes` (orphaned ones left out), named apart inside their tab, in the order of Orca's sidebar
+ * (`PaneInfo.sidebarRank`; panes without one keep Orca's order after the rest).
+ */
 export function paneRows(
   panes: readonly PaneInfo[],
   o: {
@@ -69,7 +85,8 @@ export function paneRows(
   },
 ): PaneRow[] {
   const all = panes.filter((p) => !p.orphaned);
-  return all.map((p) => {
+  const sorted = [...all].sort((a, b) => compareSidebarRank(a.sidebarRank, b.sidebarRank));
+  return sorted.map((p) => {
     const onKey = o.onKey?.(p);
     return {
       paneKey: p.paneKey,

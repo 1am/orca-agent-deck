@@ -1,6 +1,7 @@
 // What a key's state and harness look like: colours, state icons and the pictograms of harnesses without an Orca icon.
 import type { DeckState } from './status.ts';
 import type { IconMode } from './agent-icon-art.ts';
+import { KeyTheme } from './key-theme.ts';
 
 /** Colour-blind-safe default palette (blue / amber / green / red differ in lightness and icon shape). */
 export const PALETTE: Record<DeckState, { bg: string; fg: string }> = {
@@ -93,16 +94,18 @@ export function harnessLabel(kind: string): string {
   return clash && kind.length > 1 ? first + kind.slice(1, 2).toLowerCase() : first;
 }
 
-/** The key look: today's flat keys (classic) or one of the framed themes. */
-export type KeyTheme = 'classic' | 'graphite' | 'jewel';
-export const KEY_THEMES: readonly KeyTheme[] = ['classic', 'graphite', 'jewel'];
-
 /** Colours of a framed theme (everything but classic). */
 export interface FramePalette {
   /** Calm key background: top colour of the gradient. */
   key: string;
-  /** Per-state background of calm keys (Jewel); a state not listed uses `key`. */
+  /** Per-state top colour of calm keys; a state not listed uses `key`. */
   tint: Partial<Record<DeckState, string>>;
+  /** Per-state end colour of calm keys (Jewel); a state not listed ends `calmLift` lighter than it starts. */
+  tintEnd: Partial<Record<DeckState, string>>;
+  /** Per-state end colour of flooded keys (Jewel); a state not listed ends lighter than its accent. */
+  floodEnd: Partial<Record<DeckState, string>>;
+  /** Jewel: diagonal two-colour gradients, a gloss, bubbles, and the caption in a chip in the text colour. */
+  playful: boolean;
   text: string;
   muted: string;
   faint: string;
@@ -117,7 +120,7 @@ export interface FramePalette {
   calmLift: number;
 }
 
-/** The states that flood the whole key with their accent; every other key stays dark. */
+/** The states that flood the whole key with their accent; every other key stays calm. */
 export const FLOOD_STATES: ReadonlySet<DeckState> = new Set([
   'needs_input',
   'awaiting_reply',
@@ -137,9 +140,20 @@ const ACCENT: Record<DeckState, string> = {
   cancelled: '#a597e6',
 };
 
+/** Graphite: dark keys with a deep tint per calm state; urgent keys flood with their accent. */
 const GRAPHITE: FramePalette = {
   key: '#1d1f23',
-  tint: {},
+  tint: {
+    idle: '#262a31',
+    working: '#16305c',
+    completed: '#11402b',
+    cancelled: '#2c2650',
+    offline: '#222326',
+    unreachable: '#222326',
+  },
+  tintEnd: {},
+  floodEnd: {},
+  playful: false,
   text: '#f3f4f6',
   muted: '#8a909a',
   faint: '#4a4f57',
@@ -150,14 +164,75 @@ const GRAPHITE: FramePalette = {
   calmLift: 0.06,
 };
 
-/** Jewel: Graphite with a deep tint per calm state. */
-const JEWEL_TINT: Partial<Record<DeckState, string>> = {
-  idle: '#262a31',
-  working: '#16305c',
-  completed: '#11402b',
-  cancelled: '#2c2650',
-  offline: '#222326',
-  unreachable: '#222326',
+/**
+ * Jewel: every key a bright two-colour gem, white text on calm keys, sunny floods with dark ink on urgent ones. The
+ * accents of calm states are light: they draw the bar.
+ */
+const JEWEL: FramePalette = {
+  key: '#262238',
+  tint: {
+    unmapped: '#262238',
+    offline: '#3b3f52',
+    unreachable: '#3b3f52',
+    idle: '#47507a',
+    working: '#2357e8',
+    completed: '#0a9a5c',
+    cancelled: '#7048e8',
+  },
+  tintEnd: {
+    unmapped: '#2e2a44',
+    offline: '#4a4560',
+    unreachable: '#4a4560',
+    idle: '#5e5a8f',
+    working: '#3f8cf0',
+    completed: '#18b88a',
+    cancelled: '#a855f7',
+  },
+  floodEnd: { needs_input: '#ffa94d', awaiting_reply: '#ff6b6b', error: '#f03e9e' },
+  playful: true,
+  text: '#ffffff',
+  muted: '#e3e6f7',
+  faint: '#6b7390',
+  mark: '#ffffff',
+  accent: {
+    unmapped: '#3a3d55',
+    offline: '#9aa0b0',
+    unreachable: '#9aa0b0',
+    idle: '#b3b9e6',
+    working: '#9cccff',
+    needs_input: '#ffd43b',
+    awaiting_reply: '#ff922b',
+    completed: '#7af0c0',
+    error: '#ff5c7a',
+    cancelled: '#dcc2ff',
+  },
+  ink: '#1a1208',
+  bar: 5,
+  calmLift: 0.06,
+};
+
+/** Jewel in high contrast: deeper gems, so white text keeps 4.5:1 on both ends. */
+const JEWEL_HC: Partial<FramePalette> = {
+  key: '#1c1a2b',
+  tint: {
+    unmapped: '#1c1a2b',
+    offline: '#23263a',
+    unreachable: '#23263a',
+    idle: '#343a5e',
+    working: '#12308a',
+    completed: '#034d30',
+    cancelled: '#3f2390',
+  },
+  tintEnd: {
+    unmapped: '#24213a',
+    offline: '#2c2a40',
+    unreachable: '#2c2a40',
+    idle: '#423c74',
+    working: '#163a96',
+    completed: '#034a38',
+    cancelled: '#4f2a9c',
+  },
+  floodEnd: { needs_input: '#ffb000', awaiting_reply: '#ff6a00', error: '#ff2e6e' },
 };
 
 /** High contrast on top of a theme: white text, brighter accents, black ink, a thicker bar. */
@@ -180,11 +255,14 @@ const HC_OVERLAY = {
   calmLift: 0.05,
 } satisfies Partial<FramePalette>;
 
-/** The palette of a framed theme; High contrast keeps Jewel's tints and turns Graphite black. */
-export function framePalette(theme: Exclude<KeyTheme, 'classic'>, hc: boolean): FramePalette {
-  const base = theme === 'jewel' ? { ...GRAPHITE, tint: JEWEL_TINT } : GRAPHITE;
+/** The palette of a framed theme; High contrast keeps Graphite's tints and deepens Jewel's gems. */
+export function framePalette(
+  theme: Exclude<KeyTheme, typeof KeyTheme.Classic>,
+  hc: boolean,
+): FramePalette {
+  const base = theme === KeyTheme.Jewel ? JEWEL : GRAPHITE;
   if (!hc) return base;
-  return { ...base, ...HC_OVERLAY, key: theme === 'jewel' ? base.key : '#000000' };
+  return { ...base, ...HC_OVERLAY, ...(theme === KeyTheme.Jewel ? JEWEL_HC : {}) };
 }
 
 /**

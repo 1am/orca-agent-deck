@@ -1,6 +1,7 @@
 // The Agent Deck panel's calls into the worker (deck.get, deck.assign, ...) and the push that tells it the link is gone.
 import { randomBytes } from 'node:crypto';
 import { PROTOCOL_VERSION } from '../../packages/adapter-bridge/src/version.ts';
+import { KEY_THEMES as THEME_LIST } from '../../packages/core/src/key-theme.ts';
 
 /** How long the panel waits for the deck's state, and for the result of a click. */
 const DECK_WAIT_MS = 2000;
@@ -13,7 +14,7 @@ const OPEN_WAIT_MS = 3000;
  */
 const PANEL_VIEW_GAP_MS = 5000;
 /** The key themes the panel's Theme select may set (B's `KeyTheme`). */
-const KEY_THEMES = new Set(['classic', 'graphite', 'jewel']);
+const KEY_THEMES = new Set(THEME_LIST);
 /** What the panel may ask A to log about its own lifecycle (never content). */
 const PANEL_LOG_EVENTS = new Set(['setup', 'abort']);
 

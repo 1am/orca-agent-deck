@@ -1,3 +1,4 @@
+import { KEY_THEMES } from '@orca-agent-deck/core';
 import { z } from 'zod';
 
 import { PROTOCOL_VERSION } from './version.ts';
@@ -33,6 +34,11 @@ export const agentStatus = base('agentStatus').extend({
   state: z.string(),
   outcome: z.string().nullish(),
   stateStartedAt: z.number(),
+  /**
+   * When A took the event from Orca (A's clock, ms epoch, strictly increasing within one A). B orders a pane's
+   * statuses by it; a replay carries the original value. Missing from an Orca plugin up to 1.0.0.
+   */
+  receivedAt: z.number().optional(),
   /** Harness id (claude, codex, pi) when Orca's event has it. */
   agentType: z.string().nullish(),
 });
@@ -58,7 +64,7 @@ export const openPanel = base('openPanel').extend({ requestId: z.string(), panel
 /** The Orca panel is in view (`on`, a key chosen or not), or no longer; while on, B sends `keyPicked` on a tap. */
 export const panelSelect = base('panelSelect').extend({ on: z.boolean() });
 /** The key looks B draws (its `KeyTheme`). */
-export const keyTheme = z.enum(['classic', 'graphite', 'jewel']);
+export const keyTheme = z.enum(KEY_THEMES);
 /** The Theme select of the Orca panel: B stores the key theme (as the key settings do) and pushes `deckState`. */
 export const setAppearance = base('setAppearance').extend({ keyTheme });
 

@@ -39,6 +39,11 @@ const push = (paneKey: string, state: string, stateStartedAt: number, agentType?
   stateStartedAt,
   ...(agentType ? { agentType } : {}),
 });
+/** A push as the Orca plugin sends it now: with A's delivery time. */
+const delivered = (paneKey: string, state: string, stateStartedAt: number, receivedAt: number) => ({
+  ...push(paneKey, state, stateStartedAt),
+  receivedAt,
+});
 
 function setup() {
   let now = 1000;
@@ -132,7 +137,66 @@ describe('BridgedAdapter: pushed statuses expire with Orca rows', () => {
   });
 });
 
+describe('BridgeStatusFeed: pushed statuses ordered by delivery time', () => {
+  it('lets working replace waiting although the turn start it reports is older', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'working', 900, 5000));
+    t.emit(delivered('p:1', 'waiting', 1200, 5100));
+    t.emit(delivered('p:1', 'working', 900, 5200)); // answered: back to work in the same turn
+    expect((await t.adapter.snapshot()).statuses[0]).toMatchObject({
+      state: 'working',
+      stateStartedAt: 900,
+    });
+  });
+
+  it('ignores a replay of an older delivery after a newer one', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'waiting', 1200, 5100));
+    t.emit(delivered('p:1', 'working', 900, 5200));
+    t.emit(delivered('p:1', 'waiting', 1200, 5100)); // replayed late
+    expect((await t.adapter.snapshot()).statuses[0]?.state).toBe('working');
+  });
+
+  it('orders equal deliveries by stateStartedAt', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'done', 1300, 5100));
+    t.emit(delivered('p:1', 'working', 900, 5100));
+    expect((await t.adapter.snapshot()).statuses[0]?.state).toBe('done');
+  });
+
+  it('falls back to stateStartedAt for a push without a delivery time (older Orca plugin)', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'waiting', 1200, 5100));
+    t.emit(push('p:1', 'working', 900));
+    expect((await t.adapter.snapshot()).statuses[0]?.state).toBe('waiting');
+  });
+
+  it('keeps an expired status expired: its replay stays out, a new delivery comes back', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'done', 900, 5000));
+    await t.adapter.snapshot();
+    t.tick(2000);
+    await t.adapter.snapshot();
+    t.tick(2000);
+    expect((await t.adapter.snapshot()).statuses).toEqual([]);
+    t.emit(delivered('p:1', 'done', 900, 5000)); // replay
+    expect((await t.adapter.snapshot()).statuses).toEqual([]);
+    t.emit(delivered('p:1', 'working', 800, 9000)); // new turn, older stateStartedAt
+    expect((await t.adapter.snapshot()).statuses[0]?.state).toBe('working');
+  });
+
+  it('keeps the delivery time out of the snapshot statuses', async () => {
+    const t = setup();
+    t.emit(delivered('p:1', 'working', 900, 5000));
+    expect((await t.adapter.snapshot()).statuses[0]).not.toHaveProperty('receivedAt');
+  });
+});
+
 describe('agentStatus protocol', () => {
+  it('parses with and without receivedAt', () => {
+    expect(agentStatus.parse(push('p:1', 'done', 1)).receivedAt).toBeUndefined();
+    expect(agentStatus.parse(delivered('p:1', 'done', 1, 7)).receivedAt).toBe(7);
+  });
   it('parses with and without agentType', () => {
     expect(agentStatus.parse(push('p:1', 'done', 1)).agentType).toBeUndefined();
     expect(agentStatus.parse(push('p:1', 'done', 1, 'codex')).agentType).toBe('codex');

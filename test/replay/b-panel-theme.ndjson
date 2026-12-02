@@ -1,7 +1,7 @@
-{"v":2,"name":"b-panel-theme","description":"The Orca panel's Theme select: deckState carries the appearance (Jewel when none is stored), setAppearance from A changes the key theme, merges it into the global settings (the slots cache stays) and B pushes deckState with the new value once; the inspector's Appearance group follows. Revert check: drop the setAppearance branch in plugin.ts (the theme stays jewel), or appearance from pushDeck (no appearance in deckState).","sides":["b"],"keys":{"1":"a"}}
+{"v":2,"name":"b-panel-theme","description":"The Orca panel's Theme select: deckState carries the appearance (Graphite when none is stored), setAppearance from A changes the key theme, merges it into the global settings (the slots cache stays) and B pushes deckState with the new value once; the inspector's Appearance group follows. Revert check: drop the setAppearance branch in plugin.ts (the theme stays jewel), or appearance from pushDeck (no appearance in deckState).","sides":["b"],"keys":{"1":"a"}}
 {"at":0,"do":"orca.pane.add","pane":"a"}
 {"at":0,"do":"deck.appear","key":1}
 {"at":100,"do":"bridge.frame","from":"a","frame":{"type":"panelSelect","on":false}}
-{"at":100,"do":"bridge.frame","from":"b","frame":{"type":"deckState","appearance":{"keyTheme":"jewel","highContrast":false}}}
+{"at":100,"do":"bridge.frame","from":"b","frame":{"type":"deckState","appearance":{"keyTheme":"graphite","highContrast":false}}}
 {"at":200,"do":"bridge.frame","from":"a","frame":{"type":"setAppearance","keyTheme":"classic"}}
 {"at":200,"do":"bridge.frame","from":"b","frame":{"type":"deckState","appearance":{"keyTheme":"classic","highContrast":false}}}

@@ -70,6 +70,8 @@ function cases(): Record<string, string> {
     calm: attentionInfo(0, null),
     need: attentionInfo(3, 'needs_input', 1),
     errors: attentionInfo(2, 'error'),
+    finished: attentionInfo(0, null, 0, { tier: 2, finished: 3, finishedOffDeck: 1 }),
+    recent: attentionInfo(0, null, 0, { tier: 3 }),
     long: { tone: 'idle' as const, value: '1234', caption: 'a caption that wraps over lines' },
   };
   for (const [name, model] of Object.entries(infos))

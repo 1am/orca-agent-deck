@@ -1466,13 +1466,13 @@ describe('toAgentStatus', () => {
     const m = plugin.toAgentStatus(ev({ mainAgent: null, state: 'waiting' }));
     expect(m).toMatchObject({ state: 'waiting', stateStartedAt: 1000, outcome: null });
   });
-  it('carries the outcome, and neither the workspace nor the receive time B does not read', () => {
+  it("carries the outcome, and neither the workspace nor Orca's receive time", () => {
     const m = plugin.toAgentStatus(
       ev({ mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: 7 } }),
     );
     expect(m).toMatchObject({ outcome: 'failure' });
     expect(m).not.toHaveProperty('workspaceId');
-    expect(m).not.toHaveProperty('receivedAt');
+    expect(m).not.toHaveProperty('receivedAt'); // the forwarder stamps A's own delivery time
   });
   it('forwards the agent type when Orca sends one, and leaves it out otherwise', async () => {
     const { parseFromA } = await import('./protocol.ts');
@@ -1530,6 +1530,31 @@ describe('forwarder', () => {
       't1:l1:waiting',
       't2:l2:done',
     ]);
+  });
+
+  it('stamps a strictly increasing delivery time, even within one millisecond', () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const f = (
+      plugin.createForwarder as (b: object, o: object) => ReturnType<typeof plugin.createForwarder>
+    )({ send: (m: Record<string, unknown>) => (sent.push(m), true) }, { now: () => 5000 });
+    f.onStatus(ev());
+    f.onStatus(ev({ mainAgent: { state: 'waiting', stateStartedAt: 950 } }));
+    f.onStatus(ev()); // back to work in the same turn: the older turn start again
+    expect(sent.map((m) => m['receivedAt'])).toEqual([5000, 5001, 5002]);
+  });
+
+  it("replays a pane's status with its original delivery time", () => {
+    let now = 5000;
+    const sent: Array<Record<string, unknown>> = [];
+    const f = (
+      plugin.createForwarder as (b: object, o: object) => ReturnType<typeof plugin.createForwarder>
+    )({ send: (m: Record<string, unknown>) => (sent.push(m), true) }, { now: () => now });
+    f.onStatus(ev());
+    now = 9000;
+    f.onStatus(ev()); // a duplicate keeps the first delivery time
+    sent.length = 0;
+    f.replay();
+    expect(sent).toEqual([expect.objectContaining({ paneKey: 't1:l1', receivedAt: 5000 })]);
   });
 
   it('keeps at most maxPanes panes, dropping the least recently updated', () => {
