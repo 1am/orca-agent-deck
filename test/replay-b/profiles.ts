@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 /**
  * Stream Deck host profiles: exactly the inputs plugin B's `detectHost` reads (registration info) plus how the host
- * behaves toward property inspectors, from the OpenDeck source review (docs/compatibility.md). B reads the real
+ * behaves toward property inspectors, from the OpenDeck notes in docs/compatibility.md. B reads the real
  * `process.platform`, so a profile only runs on the OS it names (CI covers the others).
  */
 export interface Profile {
