@@ -201,9 +201,9 @@
       "categories": [],
       "releases": [
         {
-          "version": "1.0.0",
-          "commit": "790cdf408b17306bd69b640e983ca9e2f24e4fdc",
-          "contentHash": "5d1b438280a04b6d9431b6bc36a30376aa961b194ca6ecce01f3dd10400b6222",
+          "version": "1.1.0",
+          "commit": "367fc64d2d2e84c9863b25a558d01e1b7561db4f",
+          "contentHash": "76a4eb64958323982bfd54edbc360dfe42f9c017f6152ed7ae57724a282c2dc2",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Agent Deck for Orca",
@@ -252,29 +252,73 @@
               "height": 512
             },
             "cover": {
-              "path": "orca-plugin/images/cover.png",
-              "alt": "A Stream Deck showing Orca agent panes as colored keys: working, done, idle and empty",
-              "sha256": "2454f3c90a3f7079268cc08b1ce20569c423674d888653ff8b6e7186694470f7",
-              "width": 1600,
-              "height": 1000
+              "path": "orca-plugin/images/listing.jpg",
+              "alt": "Your agents, one glance away: see which one needs you, then press its key to jump straight to its pane",
+              "sha256": "f95ea5ff8451ad4ed37dfc886ffdd42f0252236340ce76de79ff77ddb69acdbb",
+              "width": 1920,
+              "height": 960
             },
             "screenshots": [
               {
                 "path": "orca-plugin/images/deck.png",
-                "alt": "A 5x3 Stream Deck grid of Orca pane keys with status icons",
+                "alt": "A 5x3 Stream Deck of Orca pane keys in the Graphite theme: working, needs you, done, asks you, error, idle and stopped",
                 "sha256": "e5a8480f97bcbf1d27ec08fe27e50a76c680cf9006ab4bf28c3841eb7dc7b947",
                 "width": 1920,
                 "height": 1200
               },
               {
-                "path": "orca-plugin/images/desk.jpg",
-                "alt": "A Stream Deck in front of a laptop, its keys lit with agent status colors and one key counting 1 agent that needs you",
-                "sha256": "fee60629c40d439f2fb315ac3201c50a5b3ae3f19f4c8de4eabb9ad1dffb7494",
+                "path": "orca-plugin/images/deck-jewel.png",
+                "alt": "The same Stream Deck in the Jewel theme, with bright gradient keys",
+                "sha256": "21ec93710f250651ba90faa2e841bb71727da2304a55114b38111fcdb4a92ac6",
                 "width": 1920,
-                "height": 1656
+                "height": 1200
               }
             ]
           }
+        },
+        {
+          "version": "1.0.0",
+          "commit": "790cdf408b17306bd69b640e983ca9e2f24e4fdc",
+          "contentHash": "5d1b438280a04b6d9431b6bc36a30376aa961b194ca6ecce01f3dd10400b6222",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Agent Deck for Orca",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Agent Deck"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Open panel"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Show status"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Record events"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Uninstall"
+            },
+            {
+              "kind": "events",
+              "name": "agent.status.changed"
+            },
+            {
+              "kind": "keybindings",
+              "name": "Mod+Alt+K",
+              "detail": "deck.map"
+            },
+            {
+              "kind": "statusBarItems",
+              "name": "Agent Deck"
+            }
+          ],
+          "capabilities": ["agent:read", "workspace:write"]
         },
         {
           "version": "0.4.1",
