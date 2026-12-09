@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [0.3.18] - unreleased
+
+### Fixed
+
+- **Every Claude account in Orca's list is kept.** A list of five or more was cut to the first four and marked truncated, so the account in fifth place had no numbers and its key was not pointed again. The list is no longer cut. A read that is truncated for some other reason is still not used to point a key again. Legacy keys that store only a number still use positions 1..4. Only the Stream Deck plugin (B) changes.
+
 ## [0.3.17] - unreleased
 
 - Claude アカウントキーごとに、通常版 Chrome のプロファイルを選べます。既定はオフです。オンにすると Orca の切り替えを確認した後に開きます。対象が使用中なら 1 回の押下で開きます。

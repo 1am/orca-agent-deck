@@ -2,8 +2,8 @@
  * AI usage quota for the "AI の残り" keys, read from `orca account list --json`.
  *
  * Only numbers and times leave this module: no e-mail address, token, key or account id is kept,
- * logged or drawn. A Claude account is known by its position (1..4) in Orca's account list;
- * Codex and Grok are provider-wide reads.
+ * logged or drawn. A Claude account is known by its id when a key has one, otherwise by its
+ * position in Orca's list. Every account in that list is kept. Codex and Grok are provider-wide reads.
  */
 import { createHash } from 'node:crypto';
 import type { ClaudeExpression } from './claude-character.ts';
@@ -288,9 +288,8 @@ export function repointQuotaAccount(
   reason: 'missing' | 'mismatch';
   how: 'exact' | 'prefix' | 'duplicate';
 } | null {
-  // A list longer than four is cut to the first four (the deck shows four): an id among the others
-  // only looks missing here, and a name may be the beginning of one of the first four. Nothing is
-  // pointed again on such a list (0.3.16, verify-0316 L4).
+  // A read that did not include the whole list is not used to point a key again: an id that was
+  // left out only looks missing, and a short name may match one of the rows that did arrive.
   if (read?.truncated) return null;
   const m = o.accountId === null ? null : matchAccountForName(read, o.name);
   if (!m || m.account.id === null) return null;
@@ -459,7 +458,9 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
   const accounts: QuotaAccount[] = [];
   // Keep Orca's current list order here: it is the 0.3.4 meaning of legacy number-only keys.
   // The fixed order shown in the PI is derived from createdAt when the choices are built.
-  list.slice(0, 4).forEach((a, i) => {
+  // Every account is kept. Cutting the list at four dropped whichever account Orca listed fifth,
+  // so a key for that account could not show its numbers (0.3.18).
+  list.forEach((a, i) => {
     const id = (a as { id?: unknown } | null)?.id;
     const isActive = typeof id === 'string' && id === activeId;
     const rec = isActive ? limits['claude'] : typeof id === 'string' ? byId.get(id) : undefined;
@@ -483,7 +484,6 @@ export function parseAccountList(json: string, now = Date.now()): QuotaRead | nu
     accounts,
     providers: { codex: provider(limits['codex']), grok: provider(limits['grok']) },
     at: now,
-    ...(list.length > 4 ? { truncated: true } : {}),
   };
 }
 

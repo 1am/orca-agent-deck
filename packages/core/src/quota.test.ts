@@ -1222,7 +1222,7 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
     expect(view(later, '6b36b5', 'flux').nameMismatch).toBe(false); // 209fec is dev now: 6b36b5 is the one flux
   });
 
-  it('L4: a list of five or more accounts is cut to four and marked truncated: nothing is pointed again on it (the keys show as before)', async () => {
+  it('L4: a list of five accounts is kept whole, so the fifth key shows that account and is not pointed again', async () => {
     const { repointQuotaAccount } = await import('./quota.ts');
     const five = parseAccountList(
       JSON.stringify({
@@ -1241,18 +1241,27 @@ describe('verify-0316: M1 (a key whose id is one of two rows with the same local
       }),
       T,
     )!;
-    expect(five.accounts).toHaveLength(4);
-    expect(five.truncated).toBe(true);
+    expect(five.accounts).toHaveLength(5);
+    expect(five.accounts[4]).toMatchObject({ index: 5, id: 'id-5', defaultName: 'renota' });
+    expect(five.truncated).toBeUndefined();
     expect(repointQuotaAccount(five, { accountId: 'id-5', name: 'renota' })).toBeNull();
-    expect(repointQuotaAccount(five, { accountId: 'gone', name: 'dev' })).toBeNull();
-    // Display as before (the list is cut to four): the fifth key's id is not in it, and the one
-    // account whose local part begins with its name is shown, marked as read by name.
-    expect(
-      quotaView(1, { last: null, fresh: five, now: T, accountId: 'id-5', name: 'renota' }),
-    ).toMatchObject({
-      accountMissing: true,
-      matchedByName: true,
+    // A saved id that is not in the complete list still moves to the one account its name names.
+    expect(repointQuotaAccount(five, { accountId: 'gone', name: 'dev' })).toEqual({
+      accountId: 'id-4',
+      account: 4,
+      reason: 'missing',
+      how: 'exact',
     });
+    const shown = quotaView(1, {
+      last: null,
+      fresh: five,
+      now: T,
+      accountId: 'id-5',
+      name: 'renota',
+    });
+    expect(shown.name).toBe('renota');
+    expect(shown.accountMissing).toBeUndefined();
+    expect(shown.matchedByName).toBeUndefined();
     expect(parse(REAL).truncated).toBeUndefined();
   });
 });
