@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- **A note for remote tmux panes that send no state.** When a pane on an SSH host or paired server reads `tmux` and sends no agent state while another pane on that host does, the Setup list shows `tmux on <host>` with the likely causes (missing `update-environment` on the host, or a session attached from outside Orca). It is a note, not a warning: the Status key does not count it.
+
 ### Changed
 
 - **The Stream Deck plugin runs on Node 24 in the Elgato app** (it ran on Node 20) and needs Stream Deck 7.6 or newer (was 7.1). OpenDeck still uses the Node installed on your machine.

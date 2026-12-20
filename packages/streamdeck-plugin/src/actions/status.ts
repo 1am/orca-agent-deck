@@ -74,6 +74,7 @@ function doctorFacts(c: DeckController): DoctorFacts {
     orcaPlugin: orcaPluginState(),
     orcaPluginVersion: orcaPluginVersion(),
     tmuxMissing: tmux.missing,
+    silentTmuxHosts: o.mode === 'down' ? null : c.silentTmuxHosts(),
     host: currentHost(),
     nodeVersion: process.version,
   };

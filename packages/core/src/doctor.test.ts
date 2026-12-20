@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeckHostInfo } from './host.ts';
+import { TmuxHint } from './tmux-hint.ts';
 import {
   ORCA_PLUGIN_INSTALL_URL,
   doctorInfo,
@@ -291,5 +292,33 @@ describe('doctor v2 checks', () => {
       caption: '2 hosts down',
     });
     expect(worstCheck(checks)?.reason).toContain('build-1, nas');
+  });
+});
+
+describe('remote tmux hint', () => {
+  const facts: DoctorFacts = {
+    ...good,
+    silentTmuxHosts: [{ hostId: 'ssh:r', name: 'build box', panes: 2 }],
+  };
+
+  it('adds one info row per host with the text of both causes', () => {
+    const row = runChecks(facts).find((c) => c.id === TmuxHint.CheckId);
+    expect(row).toMatchObject({ result: 'info', caption: TmuxHint.Caption });
+    expect(row?.reason).toContain('build box');
+    expect(row?.reason).toContain('2 tmux panes');
+    expect(row?.hint).toContain('update-environment');
+    expect(row?.hint).toContain('outside Orca');
+  });
+
+  it('adds nothing without hosts', () => {
+    expect(runChecks({ ...good, silentTmuxHosts: [] }).some((c) => c.id === TmuxHint.CheckId)).toBe(
+      false,
+    );
+  });
+
+  it('is never the worst check, so the Status key stays OK', () => {
+    expect(worstCheck(runChecks(facts))).toBeNull();
+    const w = worstCheck(runChecks({ ...facts, hostsDown: ['peer'] }));
+    expect(w?.id).toBe('remote-hosts');
   });
 });

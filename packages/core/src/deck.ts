@@ -1,3 +1,4 @@
+import { silentTmuxHosts } from './tmux-hint.ts';
 import {
   isStaleHandle,
   unreadableResponse,
@@ -578,6 +579,28 @@ export class DeckController {
 
   mappedSlotCount(): number {
     return this.store.mappedCount();
+  }
+
+  /**
+   * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables (#243). The activity
+   * indicator's own statuses (`synthetic`) are not agent state.
+   */
+  silentTmuxHosts(): { hostId: string; name: string; panes: number }[] {
+    if (!this.orcaRunning) return [];
+    const statusKeys = new Set(
+      [...this.statusByKey].filter(([, st]) => !st.synthetic).map(([k]) => k),
+    );
+    return silentTmuxHosts({
+      panes: this.snapshot.panes,
+      statusKeys,
+      mapped: this.store.mappedPaneKeys(),
+      down: new Set(this.snapshot.omittedHostIds),
+      now: Date.now(),
+    }).map((h) => ({
+      hostId: h.hostId,
+      name: this.downHostName(h.hostId),
+      panes: h.paneKeys.length,
+    }));
   }
 
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */

@@ -75,6 +75,11 @@ The headings below are the Classic captions. On the Graphite and Jewel themes th
 - **Cause.** tmux does not pass Orca's hook variables to sessions, so agents inside tmux report no status.
 - **Fix.** Add to `~/.tmux.conf` the `update-environment` lines from `docs/assets/tmux-example.conf`, then run `tmux kill-server` and start tmux again. Details: [working-with-tmux.md](working-with-tmux.md). The check needs a running tmux server and `tmux` in `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`; otherwise it is skipped.
 
+### "tmux env?" on a remote host
+
+- **Cause.** The Setup list shows `tmux on <host>` (a note, not a warning) when a pane on a key reads `tmux` and sends no agent state, while another pane on the same SSH host or paired server does. The deck cannot run the `update-environment` check on a remote host without opening a terminal there, so it only sees this symptom. Two causes look the same: the remote `~/.tmux.conf` lacks the `update-environment` lines, or the tmux session was last attached from a terminal outside Orca (a plain ssh login), which removes the Orca variables for agents started afterwards. It also shows when no agent runs in that tmux at all.
+- **Fix.** On the remote host copy the `update-environment` lines from `docs/assets/tmux-example.conf` into `~/.tmux.conf` and run `tmux kill-server`. If the config is already there, detach the session, attach it from the Orca pane and restart the agent. The note does not show while the host is down, and it does not change the Status key. Details: [working-with-tmux.md](working-with-tmux.md).
+
 ### "no panes mapped"
 
 - **Cause.** No Pane key holds a pane yet.
