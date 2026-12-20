@@ -230,6 +230,7 @@ export class PaneSlot extends SingletonAction {
       type: 'state',
       panes: c.listPanes((slot) => this.keyOfSlot(slot)),
       config: c.slotConfig(id),
+      tmuxHint: c.tmuxHintFor(id),
     };
     const sig = JSON.stringify(payload);
     if (!force && sig === this.piSent) return;

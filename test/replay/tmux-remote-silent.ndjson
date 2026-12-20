@@ -7,3 +7,5 @@
 {"at":0,"do":"expect.key","key":14,"state":"idle","label":"slow updates 1.4.245","line2":"OK"}
 {"at":100,"do":"deck.pi.open","key":14}
 {"at":100,"do":"expect.pi","key":14,"messages":[{"type":"checks","checks":[{"id":"tmux-env-remote","result":"info","caption":"tmux env?"}]}]}
+{"at":200,"do":"deck.pi.open","key":2}
+{"at":200,"do":"expect.pi","key":2,"messages":[{"type":"state","tmuxHint":null}]}

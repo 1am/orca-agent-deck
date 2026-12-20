@@ -1,4 +1,4 @@
-import { silentTmuxHosts } from './tmux-hint.ts';
+import { silentTmuxHosts, TmuxHint, type SilentTmuxHost } from './tmux-hint.ts';
 import {
   isStaleHandle,
   unreadableResponse,
@@ -197,7 +197,8 @@ export class DeckController {
   /** Devices whose keys appeared in this run (see `MappingStore.locate`). */
   private readonly seenDevices = new Set<string>();
 
-  private downHostName(hostId: string): string {
+  /** Name of any remote host (alias, the name Orca gave it, else a readable id), up or down. */
+  private hostLabel(hostId: string): string {
     return (
       this.hostAliases[hostId]?.trim() ||
       this.reconciler.seenHostName(hostId) ||
@@ -586,6 +587,21 @@ export class DeckController {
    * indicator's own statuses (`synthetic`) are not agent state.
    */
   silentTmuxHosts(): { hostId: string; name: string; panes: number }[] {
+    return this.silentTmux().map((h) => ({
+      hostId: h.hostId,
+      name: this.hostLabel(h.hostId),
+      panes: h.paneKeys.length,
+    }));
+  }
+
+  /** The tmux hint for the pane on this slot, only when that pane is one of the silent ones (#243); else null. */
+  tmuxHintFor(slot: string): string | null {
+    const key = this.store.get(slot)?.pane?.paneKey;
+    const host = key ? this.silentTmux().find((h) => h.paneKeys.includes(key)) : undefined;
+    return host ? `${TmuxHint.Reason(this.hostLabel(host.hostId), 1)}. ${TmuxHint.Hint}` : null;
+  }
+
+  private silentTmux(): SilentTmuxHost[] {
     if (!this.orcaRunning) return [];
     const statusKeys = new Set(
       [...this.statusByKey].filter(([, st]) => !st.synthetic).map(([k]) => k),
@@ -596,11 +612,7 @@ export class DeckController {
       mapped: this.store.mappedPaneKeys(),
       down: new Set(this.snapshot.omittedHostIds),
       now: Date.now(),
-    }).map((h) => ({
-      hostId: h.hostId,
-      name: this.downHostName(h.hostId),
-      panes: h.paneKeys.length,
-    }));
+    });
   }
 
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
@@ -615,7 +627,7 @@ export class DeckController {
       unsupported: this.health.unsupported,
       badResponse: this.orcaRunning && this.readFailure !== null,
       hostsDown: down.length,
-      hostsDownNames: down.map((id) => this.downHostName(id)),
+      hostsDownNames: down.map((id) => this.hostLabel(id)),
       urgent: urgent.length,
       topState: urgent[0]?.state ?? null,
       offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,

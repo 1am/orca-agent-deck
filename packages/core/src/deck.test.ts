@@ -1377,3 +1377,43 @@ describe('pane list in Orca sidebar order', () => {
     expect(d.panelPanes(() => null).map((p) => p.paneKey)).toEqual(['b:2', 'a:1', 'b:1']);
   });
 });
+
+describe('remote tmux hint on a key (#243)', () => {
+  const R = 'ssh:r';
+  const out = Date.now() - 500;
+  const snap = (): Snapshot => ({
+    panes: [
+      pane('r:1', { hostId: R, title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('r:2', { hostId: R, title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('r:3', { hostId: R }),
+      pane('l:1', { title: 'tmux', agentType: null, lastOutputAt: out }),
+    ],
+    statuses: [],
+    omittedHostIds: [],
+  });
+
+  it('is given for a silent tmux pane on a key, and for no other key', async () => {
+    const d = new DeckController(fake(snap()).a, new MappingStore(new MemoryStorage()));
+    await d.refresh(['s1', 's2', 's3', 's4']);
+    d.configure('s1', { paneKey: 'r:1', hostId: R });
+    d.configure('s3', { paneKey: 'r:3', hostId: R });
+    d.configure('s4', { paneKey: 'l:1', hostId: 'local' });
+    await d.refresh(['s1', 's2', 's3', 's4'], { force: true });
+    const hint = d.tmuxHintFor('s1');
+    expect(hint).toContain('update-environment');
+    expect(hint).toContain('outside Orca');
+    expect(d.tmuxHintFor('s2')).toBeNull(); // empty key
+    expect(d.tmuxHintFor('s3')).toBeNull(); // the sibling with state
+    expect(d.tmuxHintFor('s4')).toBeNull(); // this machine
+  });
+
+  it('is not given for a pane of a down host or while Orca is down', async () => {
+    const s = snap();
+    s.omittedHostIds = [R];
+    const d = new DeckController(fake(s).a, new MappingStore(new MemoryStorage()));
+    await d.refresh(['s1']);
+    d.configure('s1', { paneKey: 'r:1', hostId: R });
+    await d.refresh(['s1'], { force: true });
+    expect(d.tmuxHintFor('s1')).toBeNull();
+  });
+});

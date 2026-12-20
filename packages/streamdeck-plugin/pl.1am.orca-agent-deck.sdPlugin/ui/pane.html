@@ -46,7 +46,8 @@
       .row > * {
         flex: 1;
       }
-      #hint {
+      #hint,
+      #tmuxhint {
         margin-top: 8px;
         color: #9a9a9a;
       }
@@ -59,6 +60,7 @@
     <select id="pane" size="10"></select>
     <button id="clear">Unassign</button>
     <div id="hint"></div>
+    <div id="tmuxhint" hidden></div>
     <div id="appearance"></div>
     <script src="pi.js"></script>
     <script>
@@ -133,6 +135,8 @@
         (m) => {
           panes = m.panes;
           config = m.config;
+          $('tmuxhint').textContent = m.tmuxHint || '';
+          $('tmuxhint').hidden = !m.tmuxHint;
           render();
         },
         (m) => m.panes.length > 0,
