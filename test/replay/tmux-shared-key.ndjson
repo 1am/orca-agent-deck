@@ -1,0 +1,9 @@
+{"v":2,"name":"tmux-shared-key","description":"Two tmux sessions inherited one pane key (no update-environment config): both agents report to pane a, the last hook wins and pane b stays idle. Pins today's behaviour; change it only with a decision.","sides":["b"],"keys":{"1":"a","2":"b"}}
+{"at":0,"do":"orca.pane.add","pane":"a","agent":null,"title":"tmux"}
+{"at":0,"do":"orca.pane.add","pane":"b","agent":null,"title":"tmux"}
+{"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"working","agentType":"claude","stateStartedAt":1800000000100}}
+{"at":100,"do":"expect.key","key":1,"state":"working"}
+{"at":100,"do":"expect.key","key":2,"state":"idle"}
+{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"done","outcome":"success","agentType":"claude","stateStartedAt":1800000000200}}
+{"at":200,"do":"expect.key","key":1,"state":"completed"}
+{"at":200,"do":"expect.key","key":2,"state":"idle"}
