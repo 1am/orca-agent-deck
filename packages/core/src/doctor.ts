@@ -304,7 +304,7 @@ export function runChecks(f: DoctorFacts): Check[] {
         ? `Host not recognised (app ${f.host.version || '?'}, ${f.host.os}); set ORCA_DECK_HOST to elgato or opendeck`
         : `${f.host.host === 'elgato' ? 'Elgato Stream Deck' : 'OpenDeck'} ${f.host.version}, ${f.host.os} (by ${f.host.basis})`;
     const node = f.nodeVersion ? `, Node ${f.nodeVersion.replace(/^v/, '')}` : '';
-    // OpenDeck runs plugins on the Node installed on the machine; the Elgato app brings Node 20.
+    // OpenDeck runs plugins on the Node installed on the machine; the Elgato app brings Node 24.
     const old =
       f.nodeVersion !== undefined && Number(/^v?(\d+)/.exec(f.nodeVersion)?.[1]) < MIN_NODE_MAJOR;
     checks.push(

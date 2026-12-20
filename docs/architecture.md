@@ -7,7 +7,7 @@ As built for 0.4.0, November 2026 (Orca 1.4.248, Elgato Stream Deck app and Open
 Two plugins, one per host app, plus Orca's own runtime:
 
 - **Plugin A** (`orca-plugin/main.mjs`, a committed bundle built by `pnpm orca:build` from `orca-plugin/src/` and the shared `adapter-bridge` modules) runs inside Orca as a lazy `trusted-worker`. Orca starts it on the first event and stops it after about 10 minutes without events. It only forwards agent status events to plugin B.
-- **Plugin B** (`packages/streamdeck-plugin`) is hosted by the Elgato Stream Deck or OpenDeck app: the app spawns it as a child process on its own bundled Node 20 (`~/Library/Application Support/com.elgato.StreamDeck/NodeJS/20.x/node`), keeps it running while the app runs and restarts it on crash or `streamdeck restart`. B talks to the app over the SDK WebSocket. It owns the keys, the bridge server, the mapping store and all reads and focus calls into Orca.
+- **Plugin B** (`packages/streamdeck-plugin`) is hosted by the Elgato Stream Deck or OpenDeck app: the app spawns it as a child process on its own bundled Node 24 (`~/Library/Application Support/com.elgato.StreamDeck/NodeJS/24.x/node`), keeps it running while the app runs and restarts it on crash or `streamdeck restart`. B talks to the app over the SDK WebSocket. It owns the keys, the bridge server, the mapping store and all reads and focus calls into Orca.
 - **Orca runtime** (in the Orca app) answers B over a unix socket, or a named pipe on Windows. **Paired Orca servers** (environments) are reachable only through the `orca --environment` CLI.
 
 ```mermaid
@@ -22,7 +22,7 @@ flowchart LR
     CLI["orca CLI<br/>(spawned per call)"]
     subgraph SDApp["Elgato Stream Deck app"]
       SDK["Plugin SDK host"]
-      subgraph B["Plugin B: child process on the app's bundled Node 20"]
+      subgraph B["Plugin B: child process on the app's bundled Node 24"]
         BS["BridgeServer<br/>unix socket ~/.orca-deck/bridge.sock<br/>(named pipe on Windows)"]
         FEED["BridgeStatusFeed"]
         BA["BridgedAdapter"]
@@ -218,7 +218,7 @@ Measured with a stand-alone soak of the transport before it shipped (macOS 15.1.
 - Orca did not stop or restart the plugin worker during idle windows of 300 s and 720 s while the socket was open: the idle stop after about 10 minutes without events did not show up in those runs. B does not depend on either: it treats a stopped worker as asleep and A reconnects on its next start.
 - A unix socket or pipe listener survives machine sleep; A reconnects only when B was restarted.
 - On Windows a new B that takes over from an older one sees `EADDRINUSE` 4 or 5 times about 500 ms apart while the older B exits; A is connected again 0.5 to 1.2 s later. On macOS and Linux the newer B removes the stale socket file and listens at once.
-- B runs on the Node 20 bundled with the Elgato app and on the system Node in OpenDeck (v26 seen); the transport uses only `node:net`, so both behave the same.
+- B runs on the Node 24 bundled with the Elgato app and on the system Node in OpenDeck (v26 seen); the transport uses only `node:net`, so both behave the same.
 
 ## Module map
 

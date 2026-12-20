@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The Stream Deck plugin runs on Node 24 in the Elgato app** (it ran on Node 20) and needs Stream Deck 7.6 or newer (was 7.1). OpenDeck still uses the Node installed on your machine.
+
+### Fixed
+
+- **Keys follow the titles Orca gives each pane.** A key used to take its tab's title, which Orca changes to the focused pane's, so every pane of a tab showed the same name plus "pane N" and changed when you clicked another pane. A key now shows the pane's own Orca title; a title you set with Set pane title, or a tab you renamed that holds only that pane, still comes first.
+
 ## [1.1.0] - 2026-12-02
 
 The Attention key becomes one "what next" key: the panes that need you first, then the agents that finished while you were away, then your recent panes. The pane list in the Agent Deck panel follows Orca's sidebar, a key no longer sticks on "needs you" after you answer an agent, and Orca's plugin directory now leads with a photo of a real Stream Deck. Update the Stream Deck plugin and the Orca plugin together to get the "needs you" fix; plugins from 0.4.0 on still work with each other.

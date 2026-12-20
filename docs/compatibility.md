@@ -20,7 +20,7 @@
 | Other Stream Deck hardware | Untested |
 | OpenDeck | Tested on Ubuntu 22.04 with Stream Deck MK.2; the plugin behaves the same as in the Elgato app. Each release is meant to pass the dual-host smoke checklist in both hosts; results go in the table below. |
 | Other hosts | Untested |
-| Elgato Stream Deck app 7.1 or newer | Required. Tested with 7.4.2 (Windows 11) and 7.6.1 (macOS 15.1.1, Windows 10) |
+| Elgato Stream Deck app 7.6 or newer | Required (the plugin runs on the app's Node 24). Tested with 7.4.2 (Windows 11), 7.6.1 (macOS 15.1.1, Windows 10) and 8.0.0 (macOS) |
 
 ## Orca
 
@@ -75,13 +75,13 @@ Filled from the dual-host smoke runs, one row per run.
 
 From a read of OpenDeck v2.14.2 (nekename/OpenDeck, commit `3ddecc1`); no device run yet, the dual-host smoke checklist confirms.
 
-**Manifest decision.** The manifest lists `{"Platform": "windows", "MinimumVersion": "10"}` in `OS`. Do not add a `linux` entry: it is not in the Stream Deck manifest schema (`streamdeck validate` would fail, see ChrisRegado/streamdeck-googlemeet#62), and OpenDeck on Linux already starts a `.js` plugin when `windows` is listed. If a device run shows that is not enough, ship `manifest.linux.json` with `{"OS":[{"Platform":"linux"}]}` instead; `validate` never reads it. Keep `SDKVersion` 3, `Nodejs` 20 and `Software.MinimumVersion` 7.1: OpenDeck ignores them.
+**Manifest decision.** The manifest lists `{"Platform": "windows", "MinimumVersion": "10"}` in `OS`. Do not add a `linux` entry: it is not in the Stream Deck manifest schema (`streamdeck validate` would fail, see ChrisRegado/streamdeck-googlemeet#62), and OpenDeck on Linux already starts a `.js` plugin when `windows` is listed. If a device run shows that is not enough, ship `manifest.linux.json` with `{"OS":[{"Platform":"linux"}]}` instead; `validate` never reads it. Keep `SDKVersion` 3, `Nodejs` 24 (the Elgato CLI's `validate` accepts only 24 or 26 since December 2026) and `Software.MinimumVersion` 7.1: OpenDeck ignores them.
 
 **Host marker.** There is nothing better than the registration values: no env var, argv flag or info field names OpenDeck. The strongest signals, all from `plugins/info_param.rs`: `application.version === "7.1.0"` (hard-coded, 3 parts), `devicePixelRatio === 0` (the Elgato app sends the real ratio), and `platform === "windows"` while `process.platform !== "win32"` (Node plugins are told `windows` on every OS, so the current "platform other than mac/windows means OpenDeck" rule never fires). `platformVersion === "10.0.19045.4474"` is a fourth. The Elgato side (4-part build version, real pixel ratio) is device only.
 
 ## Marketplace DRM (SDKVersion 3)
 
-Checked 2026-11-08. The Marketplace DRM needs manifest `SDKVersion` 3, `Software.MinimumVersion` 6.9 or newer and `@elgato/streamdeck` 2 or newer. Since 2026-01-19 Maker Console rejects new plugins without it: the 0.3.0 upload (`SDKVersion` 2) failed on "SDK Compatibility: Version 2 or later" and "DRM protection enabled: No". We ship `SDKVersion` 3 with `MinimumVersion` 7.1 and `@elgato/streamdeck` 3.0.4. DRM is applied by Maker Console after upload, not by `streamdeck pack`, so the GitHub release build is not encrypted.
+Checked 2026-11-08. The Marketplace DRM needs manifest `SDKVersion` 3, `Software.MinimumVersion` 6.9 or newer and `@elgato/streamdeck` 2 or newer. Since 2026-01-19 Maker Console rejects new plugins without it: the 0.3.0 upload (`SDKVersion` 2) failed on "SDK Compatibility: Version 2 or later" and "DRM protection enabled: No". We ship `SDKVersion` 3 with `MinimumVersion` 7.6 (raised from 7.1 with Node 24 in 1.2.0; 7.6 is the newest the Elgato schema and `@elgato/cli` 1.10.7 accept, 8.0 is rejected) and `@elgato/streamdeck` 3.0.4. DRM is applied by Maker Console after upload, not by `streamdeck pack`, so the GitHub release build is not encrypted.
 
 - The plugin does not write into its `.sdPlugin` folder: the mapping file is `~/.orca-deck/mappings.json` (`src/mapping-file.ts`), and the plugin does not read its own manifest at runtime.
 - OpenDeck's manifest struct (`src-tauri/src/plugins/manifest.rs`) has no `SDKVersion` field and does not reject unknown fields, so the value should not matter to it.

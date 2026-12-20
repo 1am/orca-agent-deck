@@ -7,3 +7,5 @@ test/fixtures
 out
 agent-deck.code-workspace
 orca-plugin/main.mjs
+# Orca's generated plugin types (git-ignored)
+**/.orca

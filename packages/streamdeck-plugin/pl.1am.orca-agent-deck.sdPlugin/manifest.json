@@ -11,11 +11,11 @@
   "CodePath": "bin/plugin.js",
   "SDKVersion": 3,
   "Nodejs": {
-    "Version": "20",
+    "Version": "24",
     "Debug": "enabled"
   },
   "Software": {
-    "MinimumVersion": "7.1"
+    "MinimumVersion": "7.6"
   },
   "OS": [
     {
