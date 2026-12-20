@@ -3,7 +3,7 @@ import { isLocalHost } from './host-id.ts';
 
 /**
  * Remote tmux env hint. The real `update-environment` check only runs on this machine: nothing in Orca's
- * CLI, runtime or plugin API runs a command on a remote host without opening a terminal there
+ * CLI, runtime or plugin API runs a command on a remote host without opening a terminal there.
  * On a remote host the deck can only see the symptom: a pane that reads tmux and
  * sends no agent state while another pane of the same host does.
  */
