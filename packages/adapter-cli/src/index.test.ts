@@ -746,4 +746,13 @@ it("names panes by Orca's own pane title, not the tab title that follows focus; 
     e: true,
     f: false,
   });
+  // A tab's pane count, so a pane titled like a multi-pane tab keeps the tab prefix.
+  expect(Object.fromEntries(s.panes.map((p) => [p.leafId, p.tabPanes]))).toEqual({
+    a: 4,
+    b: 4,
+    c: 4,
+    d: 4,
+    e: 1,
+    f: 1,
+  });
 });

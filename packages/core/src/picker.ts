@@ -33,20 +33,27 @@ export interface PaneRow {
 /** The panel lists at most this many panes: the frame stays far under the bridge's 256 KiB. */
 export const PANEL_PANES_MAX = 200;
 
-type NamedPane = Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle' | 'titleSet'>;
+type NamedPane = Pick<
+  PaneInfo,
+  'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle' | 'titleSet' | 'tabPanes'
+>;
 
 /** Joins the parts of a pane's name. */
 const NAME_JOINER = ' · ';
 
 /**
  * A pane's name before any position suffix. A title the user set is used as is. Otherwise Orca's own title for
- * the pane follows the tab's title ("lead-123 · dev"), and is not repeated when it equals the tab's (a single
- * pane). Without a tab title the pane's title stands alone, and the other way round.
+ * the pane follows the tab's title ("lead-123 · dev"). A tab of one pane that Orca titles after it shows the title
+ * once; in a tab of several panes the prefix stays even when a pane's title equals the tab's ("lead · lead").
+ * Without a tab title the pane's title stands alone, and the other way round.
  */
-export function composePaneName(pane: Pick<PaneInfo, 'title' | 'tabTitle' | 'titleSet'>): string {
+export function composePaneName(
+  pane: Pick<PaneInfo, 'title' | 'tabTitle' | 'titleSet' | 'tabPanes'>,
+): string {
   const title = pane.title || '';
   const tab = pane.tabTitle || '';
-  if (pane.titleSet || !tab || !title || title === tab) return title || tab;
+  const alone = (pane.tabPanes ?? 1) <= 1;
+  if (pane.titleSet || !tab || !title || (title === tab && alone)) return title || tab;
   return `${tab}${NAME_JOINER}${title}`;
 }
 

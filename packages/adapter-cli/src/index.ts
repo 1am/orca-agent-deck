@@ -265,6 +265,11 @@ export class CliAdapter implements OrcaAdapter {
         positions.get(t.worktreeId)?.get(`${t.tabId}:${t.leafId}`) ?? Number.MAX_SAFE_INTEGER,
       ];
     };
+    const tabSizes = new Map<string, number>();
+    for (const t of terms.result.terminals) {
+      const k = `${t.worktreeId}/${t.tabId}`;
+      tabSizes.set(k, (tabSizes.get(k) ?? 0) + 1);
+    }
     const panes: PaneInfo[] = terms.result.terminals.map((t) => ({
       paneKey: paneKey(t.tabId, t.leafId),
       tabId: t.tabId,
@@ -277,6 +282,7 @@ export class CliAdapter implements OrcaAdapter {
       // after its focused pane, so it would give every pane of the tab the focused one's name.
       title: t.paneTitle || ownTitles.get(t.tabId) || t.title || titles.get(t.tabId) || '',
       titleSet: !!(t.paneTitle || ownTitles.get(t.tabId)),
+      tabPanes: tabSizes.get(`${t.worktreeId}/${t.tabId}`) ?? 1,
       connected: t.connected,
       exitCause: t.exitCause ?? null,
       agentType: t.agentIdentity ?? null,

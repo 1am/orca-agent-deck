@@ -4,7 +4,14 @@ import { composePaneName, paneName } from './picker.ts';
 
 const pane = (
   key: string,
-  o: { tab?: string; title?: string; tabTitle?: string | null; set?: boolean; host?: string } = {},
+  o: {
+    tab?: string;
+    title?: string;
+    tabTitle?: string | null;
+    set?: boolean;
+    host?: string;
+    panes?: number;
+  } = {},
 ) => ({
   paneKey: key,
   hostId: o.host ?? 'local',
@@ -12,6 +19,7 @@ const pane = (
   title: o.title ?? '',
   tabTitle: o.tabTitle === undefined ? 'lead-123' : o.tabTitle,
   titleSet: o.set ?? false,
+  ...(o.panes === undefined ? {} : { tabPanes: o.panes }),
 });
 
 describe('composePaneName', () => {
@@ -36,6 +44,18 @@ describe('composePaneName', () => {
     expect(composePaneName(pane('a', { title: 'dev', tabTitle: null }))).toBe('dev');
     expect(composePaneName(pane('a', { title: '' }))).toBe('lead-123');
     expect(composePaneName(pane('a', { title: '', tabTitle: null }))).toBe('');
+  });
+});
+
+describe('a pane titled like its tab', () => {
+  it('keeps the tab prefix in a tab of several panes ("lead · lead")', () => {
+    const p = pane('a', { title: 'lead', tabTitle: 'lead', panes: 4 });
+    expect(composePaneName(p)).toBe('lead · lead');
+  });
+
+  it('shows the title once in a tab of one pane, or when the count is unknown', () => {
+    expect(composePaneName(pane('a', { title: 'lead', tabTitle: 'lead', panes: 1 }))).toBe('lead');
+    expect(composePaneName(pane('a', { title: 'lead', tabTitle: 'lead' }))).toBe('lead');
   });
 });
 
