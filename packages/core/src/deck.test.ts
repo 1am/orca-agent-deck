@@ -1378,7 +1378,7 @@ describe('pane list in Orca sidebar order', () => {
   });
 });
 
-describe('remote tmux hint on a key (#243)', () => {
+describe('remote tmux hint on a key', () => {
   const R = 'ssh:r';
   const out = Date.now() - 500;
   const snap = (): Snapshot => ({

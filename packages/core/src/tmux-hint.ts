@@ -2,9 +2,9 @@ import type { PaneInfo } from './adapter.ts';
 import { isLocalHost } from './host-id.ts';
 
 /**
- * Remote tmux env hint (#243). The real `update-environment` check only runs on this machine: nothing in Orca's
+ * Remote tmux env hint. The real `update-environment` check only runs on this machine: nothing in Orca's
  * CLI, runtime or plugin API runs a command on a remote host without opening a terminal there
- * (docs/wp3-remote-tmux-hint.md). On a remote host the deck can only see the symptom: a pane that reads tmux and
+ * On a remote host the deck can only see the symptom: a pane that reads tmux and
  * sends no agent state while another pane of the same host does.
  */
 

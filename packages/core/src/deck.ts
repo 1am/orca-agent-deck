@@ -584,7 +584,7 @@ export class DeckController {
   }
 
   /**
-   * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables (#243). The activity
+   * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables. The activity
    * indicator's own statuses (`synthetic`) are not agent state.
    */
   silentTmuxHosts(localEnvOk = false): { hostId: string; name: string; panes: number }[] {
@@ -595,7 +595,7 @@ export class DeckController {
     }));
   }
 
-  /** The tmux hint for the pane on this slot, only when that pane is one of the silent ones (#243); else null. */
+  /** The tmux hint for the pane on this slot, only when that pane is one of the silent ones; else null. */
   tmuxHintFor(slot: string, localEnvOk = false): string | null {
     const key = this.store.get(slot)?.pane?.paneKey;
     const host = key
