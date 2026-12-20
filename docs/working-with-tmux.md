@@ -8,7 +8,7 @@ Orca tracks agents per Orca pane. tmux hides the agents from Orca's process scan
 | ---- | ----- |
 | tmux in a local Orca pane, one agent per session | Works (Claude Code, Codex with `--no-daemon`, Pi) with the reference config. |
 | tmux on a paired server | Works with the same config on that host (checked live). A remote host's missing setup shows as a note in the Setup list and the key's settings. |
-| tmux in an Orca SSH workspace | Same hook path as a paired server and expected to work with the same config; not yet checked live. |
+| tmux in an Orca SSH workspace without an Orca server on the host | Not supported: Orca lists no terminals for such a workspace, so no key can show it (checked live). With an Orca server deployed on the host (Orca's "Remote" hosts), it works like a paired server. |
 | Plain ssh from a pane, also from tmux in a pane | Works with `scripts/orca-ssh.sh` (section "ssh from a pane"). |
 | Several agents in one session (windows) | Waits on Orca: the key follows the first Claude; keep one agent per session. |
 | A detached session | Waits on Orca: the pane keeps showing the agent's state; locally it may go idle for a while first. |

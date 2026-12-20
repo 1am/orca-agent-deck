@@ -53,9 +53,10 @@ The badge on a pane key shows the agent's icon from Orca (see `NOTICE.md` for th
 | | Status |
 |---|---|
 | Local panes | Tested |
-| SSH hosts (through Orca's own SSH) | Tested. Read over the same runtime socket as local panes. |
+| SSH hosts with an Orca server deployed on them (Orca's "Remote" hosts) | Tested. Their panes are read like any paired server's. |
+| Orca SSH workspaces without an Orca server on the host | Not visible. Orca's CLI and runtime list no terminals for them, so the deck has no pane to put on a key. Open the host through its Orca server, or use the `orca-ssh.sh` helper from a local pane. |
 | Paired Orca servers | Tested, with limits: slower updates, no hold-to-assign. See [known-issues.md](known-issues.md). |
-| tmux | Tested (Claude Code, Codex, Pi) locally and on a paired server, with one agent per tmux session; an Orca SSH workspace uses the same hook path but is not yet checked live. Several agents in one session share one key, and a detached or reattached session keeps lighting the pane it started in: both wait for Orca. See [working-with-tmux.md](working-with-tmux.md). |
+| tmux | Tested (Claude Code, Codex, Pi) locally and on a paired server, with one agent per tmux session; an Orca SSH workspace without an Orca server on the host is not visible to the deck (see Hosts). Several agents in one session share one key, and a detached or reattached session keeps lighting the pane it started in: both wait for Orca. See [working-with-tmux.md](working-with-tmux.md). |
 | Plain ssh from a pane, also nested in tmux | Works with the `orca-ssh.sh` helper (Claude, Codex, Pi tested). Needs Orca's hook scripts on the remote host. See [working-with-tmux.md](working-with-tmux.md). |
 
 ## Host x version x device

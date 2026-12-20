@@ -93,7 +93,7 @@ Checked: 2026-11-22 (Orca 1.4.265, macOS, `codex --no-daemon`, not reported upst
 
 ## tmux
 
-Checked: 2026-12-20 (Orca desktop 1.4.290 live, and Orca's source on main at 1.4.316; all items below still open upstream unless noted). Field checks: 2026-11-07, 2026-12-05 and 2026-12-20 (local tmux, a paired server, plain ssh and ssh from tmux; an Orca SSH workspace is not yet checked live; Claude Code, Codex 0.172 and Pi 1.5).
+Checked: 2026-12-20 (Orca desktop 1.4.290 live, and Orca's source on main at 1.4.316; all items below still open upstream unless noted). Field checks: 2026-11-07, 2026-12-05 and 2026-12-20 (local tmux, a paired server, plain ssh and ssh from tmux; an Orca SSH workspace without an Orca server on the host is not visible to the deck; Claude Code, Codex 0.172 and Pi 1.5).
 
 ### Agents inside tmux are not detected by Orca (stablyai/orca#7797)
 
@@ -133,7 +133,8 @@ Checked: 2026-12-20 (Orca desktop 1.4.290 live, and Orca's source on main at 1.4
 
 ### Hooks from remote hosts
 
-- **Orca SSH workspaces and paired servers.** Orca's server on the remote host runs its own hook server. Hook scripts there post to the remote's `127.0.0.1` with that server's port, token and endpoint file, and the server passes the state to the desktop. So the remote `~/.tmux.conf` needs the same `update-environment` lines as a local one.
+- **Orca SSH workspaces without an Orca server on the host.** Orca's CLI and runtime list no terminals or worktrees for them (only `executionHostId: local` and the hosts that run an Orca server), and the CLI takes no host selector. The deck reads those lists, so such a pane cannot be put on a key and shows no state. Checked live 2026-12-20: a visible tmux pane in such a workspace was missing from the panel's pane list. Workaround: open the host through its Orca server (it then shows as "Remote"), or use `scripts/orca-ssh.sh` from a local pane. Needs Orca to list SSH-target terminals.
+- **Orca SSH hosts with an Orca server, and paired servers.** Orca's server on the remote host runs its own hook server. Hook scripts there post to the remote's `127.0.0.1` with that server's port, token and endpoint file, and the server passes the state to the desktop. So the remote `~/.tmux.conf` needs the same `update-environment` lines as a local one.
 - **Plain `ssh host` typed in a pane.** Nothing forwards Orca's env or hook port, so agents there report nowhere. A reverse forward of the local hook port plus the pane's `ORCA_*` (port rewritten, endpoint left out) works for Claude, Codex and Pi, also from local tmux (field check 2026-12-20). The remote host needs Orca's hook scripts and hook config installed. Recipe and helper: [working-with-tmux.md](working-with-tmux.md), section "ssh from a pane". The helper needs no sshd change; the hook token travels to the remote host.
 
 ### Pi inside tmux
