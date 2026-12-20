@@ -93,14 +93,14 @@ Checked: 2026-11-22 (Orca 1.4.265, macOS, `codex --no-daemon`, not reported upst
 
 ## tmux
 
-Checked: 2026-11-28 (all open upstream; #24737 merged as noted below). The field checks are from 2026-11-07.
+Checked: 2026-12-09 (Orca 1.4.299, from Orca's source and bundle; all items below still open upstream unless noted). The field checks are from 2026-11-07 and 2026-12-05.
 
 ### Agents inside tmux are not detected by Orca (stablyai/orca#7797)
 
 - **What.** Orca finds a pane's agent by walking the process tree down from the pane's shell. tmux runs its server outside that tree, so `claude` / `codex` / `pi` belong to the tmux server, not to the pane. Orca only sees the tmux client: the pane gets no `agentIdentity` and its title reads `tmux`.
 - **Deck impact.** A tmux pane cannot be named from Orca's identity. A key can keep a stale `tmux` label after the agent inside is swapped. Agent state still arrives through hooks when the tmux env is set up, so the key can light up, but the harness comes only from hook state.
 - **Workaround.** One agent per tmux session. The deck shows a distinct "tmux, no agent" look instead of gray-stale.
-- **Upstream fix.** PRs stablyai/orca#7799, #10009, #10856 (open). Related feature request #18185. When one lands, tmux panes should get a real `agentIdentity`: show the harness instead of the generic tmux look.
+- **Upstream fix.** PRs stablyai/orca#7799, #10009, #10856 (open, no activity since 2026-11-15). Related feature request #18185. When one lands, tmux panes should get a real `agentIdentity`: show the harness instead of the generic tmux look.
 - **PR #10009 (reviewed 2026-11-05): not mergeable as is.** It is far behind main, conflicts with it, and its fallback can show an unrelated tmux session's agent when `tmux list-clients` fails. A fix needs a local-only rewrite on main's `shared/tmux-client-attachment.ts` that takes the socket from the client's argv and does not guess on failure.
 
 ### No status when tmux was started outside Orca (stablyai/orca#32293)
@@ -109,22 +109,39 @@ Checked: 2026-11-28 (all open upstream; #24737 merged as noted below). The field
 - **Deck impact.** The key stays gray and never turns green.
 - **Workaround.** The `update-environment` lines from `docs/assets/tmux-example.conf` in `~/.tmux.conf`, then a fresh tmux server. The Setup doctor checks this locally. Remote hosts: docs only, and they need the same `~/.tmux.conf`. A field check (2026-11-07) on an SSH host without it: every agent there inherited the key of the pane that started the tmux server, so only that pane's harness (Pi) showed and the Claude and Codex keys showed a plain shell.
 
-### All agents in one tmux server share one pane key (stablyai/orca#37799)
+### All agents in one tmux server share one pane key
 
 - **What.** Every agent in a tmux server inherits the `ORCA_PANE_KEY` of the Orca pane that started the server. Orca keeps the state of whichever agent sent the last hook, also from a hidden window.
 - **Deck impact.** Several agents in one session overwrite each other's state on one key.
 - **Workaround.** One agent per tmux session.
-- **Upstream progress.** Orca PR #24737 (merged) shows only the selected tmux pane's status, first for OpenCode. Since Orca 1.4.248 (#36825) the Claude hook also sends its tmux pane and socket (`TMUX_PANE` + `TMUX`) and the hook server reads it, so Claude may already get selected-pane status. Codex and Pi hooks do not send it. Not yet verified live; if it holds, several Claude agents per session could become supported.
+- **Upstream progress.** Orca PR #24737 (merged) shows only the selected tmux pane's status, but in 1.4.299 still for OpenCode only. Claude (since 1.4.248) and Codex (0.172) hooks send their tmux pane and socket (`X-Orca-Tmux-Pane`), but Orca reads it only when an agent process first claims a pane, to refuse a claim from a tmux pane another Orca pane shows. It does not give Claude or Codex per-window status. Several agents per session stay unsupported.
+- **Related, closed.** stablyai/orca#37799 (restore resumed another worktree's conversation through the inherited pane key) was closed on 2026-12-01: Orca no longer writes a resume record for an agent inside tmux. Which key lights is unchanged.
 
 ### Codex's shared daemon reports every Codex to one pane (not reported upstream)
 
-- **What.** Codex (seen in 0.167) runs its sessions in one shared background server, `codex app-server`, that stays alive across TUIs. Every `codex` TUI connects to it, and Codex runs its hooks inside the daemon, with the daemon's environment. Orca's hook command reads `ORCA_PANE_KEY` from that environment, so every Codex on the host reports under the pane key of whichever pane started the daemon, even after that pane or its tmux server is gone. Not tmux-specific, but tmux makes it likelier: the daemon outlives sessions. Field check (2026-11-07): the daemon dated from the day before and carried the key of a pane running plain zsh; the Codex pane got no `agentIdentity` and the zsh pane read "Codex ready". On an SSH host the daemon carried the key of a pane in another, closed worktree, so Codex state went nowhere.
+- **What.** Codex (seen in 0.167, unchanged in Orca 1.4.299: the Codex hook still reads `ORCA_PANE_KEY` from the hook process) runs its sessions in one shared background server, `codex app-server`, that stays alive across TUIs. Every `codex` TUI connects to it, and Codex runs its hooks inside the daemon, with the daemon's environment. Orca's hook command reads `ORCA_PANE_KEY` from that environment, so every Codex on the host reports under the pane key of whichever pane started the daemon, even after that pane or its tmux server is gone. Not tmux-specific, but tmux makes it likelier: the daemon outlives sessions. Field check (2026-11-07): the daemon dated from the day before and carried the key of a pane running plain zsh; the Codex pane got no `agentIdentity` and the zsh pane read "Codex ready". On an SSH host the daemon carried the key of a pane in another, closed worktree, so Codex state went nowhere.
 - **Deck impact.** A Codex key stays without state while another key (any harness, or a shell) shows Codex's state. Several Codex panes overwrite each other on that one key. The deck only shows what Orca has, so it cannot tell.
 - **Workaround.** Start Codex with `codex --no-daemon` ("Run without the shared background server"), so its hooks run with the pane's own environment. Stop a stale daemon with `codex app-server daemon` (see its `--help`). Not yet verified end to end.
-- **Upstream.** Needs a fix in Orca's Codex hook or in Codex: either Codex passes the TUI's environment to the hooks it runs, or Orca identifies the pane from the hook payload instead of the hook process's environment.
+- **Upstream.** Needs a fix in Orca's Codex hook or in Codex: either Codex passes the TUI's environment to the hooks it runs, or Orca identifies the pane from the hook payload instead of the hook process's environment. Claude Code's own background daemon has the same kind of problem (stablyai/orca#59285, open).
+
+### A detached or reattached session keeps lighting the old key
+
+- **What.** A running agent keeps the `ORCA_PANE_KEY` it started with. After a detach, or after the session is attached from another Orca pane, its hooks still name the first pane, and Orca files the state there (or refuses it when a claim check runs). Orca does not move the state to the pane that shows the session now, and it does not mark a detached session's pane idle for Claude or Codex. Attaching the session from a terminal outside Orca also removes every `ORCA_*` from the session env, so agents started after that report nowhere.
+- **Deck impact.** The old key stays lit after a detach; after a reattach elsewhere the new key stays dark.
+- **Workaround.** Keep a session in the Orca pane it was started from. Attach it only from Orca panes.
+- **Upstream.** Needs Orca to route Claude and Codex state by the tmux pane hint they already send: to the Orca pane whose tmux client shows that tmux pane now, with the env pane key only as a fallback, re-checked when attachments change.
+
+### Hooks from remote hosts
+
+- **Orca SSH workspaces and paired servers.** Orca's server on the remote host runs its own hook server. Hook scripts there post to the remote's `127.0.0.1` with that server's port, token and endpoint file, and the server passes the state to the desktop. So the remote `~/.tmux.conf` needs the same `update-environment` lines as a local one.
+- **Plain `ssh host` typed in a pane.** Nothing forwards Orca's env or hook port, so agents there report nowhere. A reverse forward of the local hook port plus the pane's `ORCA_*` (port rewritten, endpoint left out) works for Claude and Codex in remote tmux (field check 2026-12-20). The remote host needs Orca's hook scripts and hook config installed. A recipe is being prepared.
+
+### Pi inside tmux
+
+- **What.** Orca loads Pi's status extension through a per-pane copy of Pi's agent folder, set with `PI_CODING_AGENT_DIR` / `ORCA_PI_CODING_AGENT_DIR`. Those two are not in the example `update-environment` list, so Pi in a tmux window may load the folder of the pane that started the tmux server, or none. Not yet verified live.
 
 ### Other open tmux items
 
 - stablyai/orca#25344: attach an existing tmux session started outside Orca as a pane.
-- stablyai/orca#34305: work an agent detaches (nohup / tmux / ssh) shows as done.
+- stablyai/orca#34305: work an agent detaches (nohup / tmux / ssh) shows as done (fix PR #34306 open).
 - stablyai/orca#18607: cursor blink redraws in nested tmux + Claude Code (cosmetic, no deck impact).
