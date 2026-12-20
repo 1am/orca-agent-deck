@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/e582b431-699e-401b-8338-61762e6e8f5a
 - **Status key** shows setup checks.
 - **Agent Deck panel** in Orca's right sidebar is where you map panes to keys. Open it by holding a key, clicking "Agent Deck" in Orca's status bar, or pressing Cmd+Alt+K (Ctrl+Alt+K on Windows and Linux).
 - **Key themes**: Graphite (the default), Jewel or Classic, each with an optional High contrast. Pick the theme in the Agent Deck panel in Orca or in a key's settings.
-- Works locally and over SSH, and with tmux (see [Working with tmux](docs/working-with-tmux.md)).
+- Works locally and over SSH, and with tmux, also ssh from a pane (see [Working with tmux](docs/working-with-tmux.md), which also says what still waits on Orca).
 
 ![Every Orca agent, one glance: pane keys in the Graphite theme](docs/marketplace/gallery-2-overview-1920x960.png)
 ![A full Stream Deck with the Status, Attention and pane keys](docs/marketplace/gallery-3-deck-1920x960.png)

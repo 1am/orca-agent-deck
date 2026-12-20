@@ -93,7 +93,7 @@ Checked: 2026-11-22 (Orca 1.4.265, macOS, `codex --no-daemon`, not reported upst
 
 ## tmux
 
-Checked: 2026-12-09 (Orca 1.4.299, from Orca's source and bundle; all items below still open upstream unless noted). The field checks are from 2026-11-07 and 2026-12-05.
+Checked: 2026-12-20 (Orca desktop 1.4.290 live, and Orca's source on main at 1.4.316; all items below still open upstream unless noted). Field checks: 2026-11-07, 2026-12-05 and 2026-12-20 (local tmux, a paired server, plain ssh and ssh from tmux; an Orca SSH workspace is not yet checked live; Claude Code, Codex 0.172 and Pi 1.5).
 
 ### Agents inside tmux are not detected by Orca (stablyai/orca#7797)
 
@@ -112,7 +112,7 @@ Checked: 2026-12-09 (Orca 1.4.299, from Orca's source and bundle; all items belo
 ### All agents in one tmux server share one pane key
 
 - **What.** Every agent in a tmux server inherits the `ORCA_PANE_KEY` of the Orca pane that started the server. Orca keeps the state of whichever agent sent the last hook, also from a hidden window.
-- **Deck impact.** Several agents in one session overwrite each other's state on one key.
+- **Deck impact.** Several agents in one session share one key. Live check (2026-12-20, two Claude in two windows): the key follows the first Claude that started; the second one's prompts never move it, and switching windows does not either. Codex has no process in its hooks, so there the last hook wins.
 - **Workaround.** One agent per tmux session.
 - **Upstream progress.** Orca PR #24737 (merged) shows only the selected tmux pane's status, but in 1.4.299 still for OpenCode only. Claude (since 1.4.248) and Codex (0.172) hooks send their tmux pane and socket (`X-Orca-Tmux-Pane`), but Orca reads it only when an agent process first claims a pane, to refuse a claim from a tmux pane another Orca pane shows. It does not give Claude or Codex per-window status. Several agents per session stay unsupported.
 - **Related, closed.** stablyai/orca#37799 (restore resumed another worktree's conversation through the inherited pane key) was closed on 2026-12-01: Orca no longer writes a resume record for an agent inside tmux. Which key lights is unchanged.
@@ -127,9 +127,9 @@ Checked: 2026-12-09 (Orca 1.4.299, from Orca's source and bundle; all items belo
 ### A detached or reattached session keeps lighting the old key
 
 - **What.** A running agent keeps the `ORCA_PANE_KEY` it started with. After a detach, or after the session is attached from another Orca pane, its hooks still name the first pane, and Orca files the state there (or refuses it when a claim check runs). Orca does not move the state to the pane that shows the session now, and it does not mark a detached session's pane idle for Claude or Codex. Attaching the session from a terminal outside Orca also removes every `ORCA_*` from the session env, so agents started after that report nowhere.
-- **Deck impact.** The old key stays lit after a detach; after a reattach elsewhere the new key stays dark.
+- **Deck impact.** The old key stays lit after a detach; after a reattach elsewhere the new key stays dark. Live check (2026-12-20, Claude, Codex, Pi): on a paired server the detached agent keeps working and finishing on the old key; locally Orca drops the agent row for 12-20 s after the detach and `done` then returns on the old key, so a detached working key may show idle for a while before it turns done. After a reattach from another Orca pane only the old key changes, never the new one.
 - **Workaround.** Keep a session in the Orca pane it was started from. Attach it only from Orca panes.
-- **Upstream.** Needs Orca to route Claude and Codex state by the tmux pane hint they already send: to the Orca pane whose tmux client shows that tmux pane now, with the env pane key only as a fallback, re-checked when attachments change.
+- **Upstream.** Needs Orca to route Claude and Codex state by the tmux pane hint they already send: to the Orca pane whose tmux client shows that tmux pane now, with the env pane key only as a fallback, re-checked when attachments change. Orca's tmux status owner exists on main (v1.4.316) but takes OpenCode hooks only. The deck follows Orca's pane rows, so it has nothing to build for this: it waits for Orca. The same change would also give several agents per session (the selected window's agent).
 
 ### Hooks from remote hosts
 

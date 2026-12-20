@@ -10,6 +10,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 - **ssh from a pane keeps the remote agent's state on the pane's key.** `scripts/orca-ssh.sh` forwards Orca's hook port and the pane's hook variables to the remote host (no sshd change), also from tmux in the pane. Recipe, security note and limits in `docs/working-with-tmux.md`. The Setup note "tmux env?" also appears for this machine when a tmux pane sends no state while local tmux is set up right.
 - **The remote tmux note also shows in the key's settings** for the pane it concerns.
+- **tmux documentation from a live run on local, SSH, paired-server and ssh topologies:** what works and what waits on Orca (several agents per session, detach, reattach) is now stated in `docs/working-with-tmux.md`, `docs/known-issues.md` and `docs/compatibility.md`.
 
 ### Changed
 

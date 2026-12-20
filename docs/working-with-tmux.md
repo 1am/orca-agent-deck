@@ -2,6 +2,18 @@
 
 Orca tracks agents per Orca pane. tmux hides the agents from Orca's process scan and, by default, gives every agent in a tmux server the pane key of the Orca pane that started the server. Follow this setup so each Orca pane gets its own key on the Stream Deck. Background and upstream status: `docs/known-issues.md` (tmux section).
 
+## What works in 1.2.0, and what waits on Orca
+
+| Case | State |
+| ---- | ----- |
+| tmux in a local Orca pane, one agent per session | Works (Claude Code, Codex with `--no-daemon`, Pi) with the reference config. |
+| tmux on a paired server | Works with the same config on that host (checked live). A remote host's missing setup shows as a note in the Setup list and the key's settings. |
+| tmux in an Orca SSH workspace | Same hook path as a paired server and expected to work with the same config; not yet checked live. |
+| Plain ssh from a pane, also from tmux in a pane | Works with `scripts/orca-ssh.sh` (section "ssh from a pane"). |
+| Several agents in one session (windows) | Waits on Orca: the key follows the first Claude; keep one agent per session. |
+| A detached session | Waits on Orca: the pane keeps showing the agent's state; locally it may go idle for a while first. |
+| A session attached from another Orca pane | Waits on Orca: the old pane keeps the state, the new one stays dark. Restart the agent in the new pane, or keep the session in the pane it started in. |
+
 ## Setup
 
 1. **Use the reference config.** `docs/assets/tmux-example.conf` has the whole recommended setup; copy it into `~/.tmux.conf`. It does two things:
