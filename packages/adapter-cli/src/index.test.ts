@@ -667,3 +667,74 @@ it('reads repo list at most once a minute per Orca, and keeps the order when a r
   expect(calls.filter((c) => c.startsWith('repo list'))).toHaveLength(2);
   expect(bySidebar(s.panes)[0]).toBe('w-r2/x:1');
 });
+
+it("names panes by Orca's own pane title, not the tab title that follows focus; user-set titles win", async () => {
+  const term = (tabId: string, leafId: string, title: string, paneTitle?: string) => ({
+    handle: `h-${leafId}`,
+    worktreeId: 'w',
+    tabId,
+    leafId,
+    title,
+    ...(paneTitle ? { paneTitle } : {}),
+    connected: true,
+  });
+  const leaf = (tabId: string, leafId: string, title: string) => ({
+    type: 'terminal',
+    tabId,
+    leafId,
+    title,
+  });
+  const terminals = [
+    term('t1', 'a', 'dev'),
+    term('t1', 'b', 'Orca "Needs you" indicator'),
+    term('t1', 'c', 'lead', 'Image setup creator'),
+    term('t1', 'd', 'add-new-pane-deck-key'),
+    term('t2', 'e', '..ub/agent-deck'),
+    term('t3', 'f', 'zsh'),
+  ];
+  const visualLayouts = [
+    {
+      worktreeId: 'w',
+      root: {
+        type: 'group',
+        tabs: [
+          {
+            // Orca titles the tab after its focused pane.
+            tabId: 't1',
+            title: 'dev',
+            panes: {
+              type: 'pane-split',
+              first: {
+                type: 'pane-split',
+                first: leaf('t1', 'a', 'dev'),
+                second: leaf('t1', 'b', 'x'),
+              },
+              second: {
+                type: 'pane-split',
+                first: leaf('t1', 'c', 'lead'),
+                second: leaf('t1', 'd', 'y'),
+              },
+            },
+          },
+          // Renamed by the user, one pane: the name is the pane's.
+          { tabId: 't2', title: 'Discord release', panes: leaf('t2', 'e', '..ub/agent-deck') },
+          // Titled after its only pane.
+          { tabId: 't3', title: 'zsh', panes: leaf('t3', 'f', 'zsh') },
+        ],
+      },
+    },
+  ];
+  const exec: Exec = async (args) =>
+    args[0] === 'terminal'
+      ? JSON.stringify({ ok: true, result: { terminals, visualLayouts } })
+      : JSON.stringify({ ok: true, result: { worktrees: [] } });
+  const s = await new CliAdapter(exec).snapshot();
+  expect(Object.fromEntries(s.panes.map((p) => [p.leafId, p.title]))).toEqual({
+    a: 'dev',
+    b: 'Orca "Needs you" indicator',
+    c: 'Image setup creator',
+    d: 'add-new-pane-deck-key',
+    e: 'Discord release',
+    f: 'zsh',
+  });
+});
