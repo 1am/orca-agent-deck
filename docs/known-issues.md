@@ -134,7 +134,7 @@ Checked: 2026-12-09 (Orca 1.4.299, from Orca's source and bundle; all items belo
 ### Hooks from remote hosts
 
 - **Orca SSH workspaces and paired servers.** Orca's server on the remote host runs its own hook server. Hook scripts there post to the remote's `127.0.0.1` with that server's port, token and endpoint file, and the server passes the state to the desktop. So the remote `~/.tmux.conf` needs the same `update-environment` lines as a local one.
-- **Plain `ssh host` typed in a pane.** Nothing forwards Orca's env or hook port, so agents there report nowhere. A reverse forward of the local hook port plus the pane's `ORCA_*` (port rewritten, endpoint left out) works for Claude and Codex in remote tmux (field check 2026-12-20). The remote host needs Orca's hook scripts and hook config installed. A recipe is being prepared.
+- **Plain `ssh host` typed in a pane.** Nothing forwards Orca's env or hook port, so agents there report nowhere. A reverse forward of the local hook port plus the pane's `ORCA_*` (port rewritten, endpoint left out) works for Claude, Codex and Pi, also from local tmux (field check 2026-12-20). The remote host needs Orca's hook scripts and hook config installed. Recipe and helper: [working-with-tmux.md](working-with-tmux.md), section "ssh from a pane". The helper needs no sshd change; the hook token travels to the remote host.
 
 ### Pi inside tmux
 

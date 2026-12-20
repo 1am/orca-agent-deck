@@ -198,7 +198,8 @@ export class DeckController {
   private readonly seenDevices = new Set<string>();
 
   /** Name of any remote host (alias, the name Orca gave it, else a readable id), up or down. */
-  private hostLabel(hostId: string): string {
+  private hostDisplayName(hostId: string): string {
+    if (isLocalHost(hostId)) return TmuxHint.ThisMachine;
     return (
       this.hostAliases[hostId]?.trim() ||
       this.reconciler.seenHostName(hostId) ||
@@ -586,22 +587,26 @@ export class DeckController {
    * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables (#243). The activity
    * indicator's own statuses (`synthetic`) are not agent state.
    */
-  silentTmuxHosts(): { hostId: string; name: string; panes: number }[] {
-    return this.silentTmux().map((h) => ({
+  silentTmuxHosts(localEnvOk = false): { hostId: string; name: string; panes: number }[] {
+    return this.silentTmux(localEnvOk).map((h) => ({
       hostId: h.hostId,
-      name: this.hostLabel(h.hostId),
+      name: this.hostDisplayName(h.hostId),
       panes: h.paneKeys.length,
     }));
   }
 
   /** The tmux hint for the pane on this slot, only when that pane is one of the silent ones (#243); else null. */
-  tmuxHintFor(slot: string): string | null {
+  tmuxHintFor(slot: string, localEnvOk = false): string | null {
     const key = this.store.get(slot)?.pane?.paneKey;
-    const host = key ? this.silentTmux().find((h) => h.paneKeys.includes(key)) : undefined;
-    return host ? `${TmuxHint.Reason(this.hostLabel(host.hostId), 1)}. ${TmuxHint.Hint}` : null;
+    const host = key
+      ? this.silentTmux(localEnvOk).find((h) => h.paneKeys.includes(key))
+      : undefined;
+    if (!host) return null;
+    const local = isLocalHost(host.hostId);
+    return `${TmuxHint.Reason(this.hostDisplayName(host.hostId), 1, local)}. ${local ? TmuxHint.LocalHint : TmuxHint.Hint}`;
   }
 
-  private silentTmux(): SilentTmuxHost[] {
+  private silentTmux(localEnvOk = false): SilentTmuxHost[] {
     if (!this.orcaRunning) return [];
     const statusKeys = new Set(
       [...this.statusByKey].filter(([, st]) => !st.synthetic).map(([k]) => k),
@@ -612,6 +617,7 @@ export class DeckController {
       mapped: this.store.mappedPaneKeys(),
       down: new Set(this.snapshot.omittedHostIds),
       now: Date.now(),
+      localEnvOk,
     });
   }
 
@@ -627,7 +633,7 @@ export class DeckController {
       unsupported: this.health.unsupported,
       badResponse: this.orcaRunning && this.readFailure !== null,
       hostsDown: down.length,
-      hostsDownNames: down.map((id) => this.hostLabel(id)),
+      hostsDownNames: down.map((id) => this.hostDisplayName(id)),
       urgent: urgent.length,
       topState: urgent[0]?.state ?? null,
       offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,

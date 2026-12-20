@@ -16,7 +16,7 @@ const pane = (
 });
 const run = (
   panes: ReturnType<typeof pane>[],
-  o: { status?: string[]; mapped?: string[]; down?: string[] } = {},
+  o: { status?: string[]; mapped?: string[]; down?: string[]; localEnvOk?: boolean } = {},
 ) =>
   silentTmuxHosts({
     panes,
@@ -24,6 +24,7 @@ const run = (
     mapped: new Set(o.mapped ?? panes.map((p) => p.paneKey)),
     down: new Set(o.down ?? []),
     now: NOW,
+    localEnvOk: o.localEnvOk,
   });
 
 const R = 'ssh:r';
@@ -44,6 +45,12 @@ describe('silentTmuxHosts', () => {
 
   it('says nothing for this machine, where the real check runs', () => {
     expect(run([pane('a', 'local'), pane('b', 'local', { agentType: 'claude' })])).toEqual([]);
+  });
+
+  it('hints this machine only when its own tmux was checked and passes the variables on', () => {
+    const panes = [pane('a', 'local'), pane('b', 'local', { agentType: 'claude' })];
+    expect(run(panes, { localEnvOk: true })).toEqual([{ hostId: 'local', paneKeys: ['a'] }]);
+    expect(run(panes, { localEnvOk: false })).toEqual([]);
   });
 
   it('says nothing while the host is down', () => {

@@ -31,6 +31,28 @@ Each session must print a different value. `orca worktree ps --json` should then
 
 Not yet verified end to end: that `update-environment` gives a session started from a second Orca pane its own key (the check above is the test). Please report the result in an issue.
 
+## ssh from a pane
+
+Plain `ssh host` typed in an Orca pane, or ssh from tmux in a pane, does not carry Orca's hook variables or a way back to Orca's hook port, so an agent started on the remote host reports nowhere. Preferred: open the host as an Orca SSH target or a paired server (no setup, see above). When you want plain ssh, use the helper:
+
+```
+orca-agent-deck/scripts/orca-ssh.sh [--no-tmux] [--session NAME] <host>
+```
+
+Run it in the Orca pane whose key should show the remote agent (it works the same inside local tmux in that pane, as long as your local `~/.tmux.conf` has the `update-environment` lines above). It:
+
+1. opens one ssh connection with a reverse forward of Orca's hook port (`-R 127.0.0.1:<random remote port>:127.0.0.1:<hook port>`), bound to the remote's loopback;
+2. sends this pane's `ORCA_*` variables over ssh stdin into a private temporary file that the remote shell sources and deletes, with the forwarded port in place of the local one and `ORCA_AGENT_HOOK_ENDPOINT` left out (the remote Orca's own endpoint file would override port and token);
+3. starts a tmux session (or, with `--no-tmux`, a login shell) there. Start Claude Code, or `codex --no-daemon`, in it, in a folder you trust.
+
+State then lands on the key of the pane you ran the script in. `--check` only runs the pre-checks and probes the forward. No sshd change (`AcceptEnv`/`SendEnv`) and no sudo.
+
+Needs on the remote host: tmux, `curl`, and Orca's hook scripts with the Claude / Codex hook config installed (present when Orca, or its server, runs there; a host without Orca has none and the agents report nowhere).
+
+Security: the hook token travels to the remote host, never appears in a command line or log, and is not left in a file. The forward is open to the remote's other users, but every hook needs the token. Use it only on hosts you trust. The remote tmux session keeps the variables after the script ends; kill it with `ssh <host> tmux kill-session -t <name>`.
+
+The Setup list shows a note (`tmux on this machine`, caption `tmux env?`) when a pane on this machine reads tmux and sends no state while another pane does, and your local tmux passes the variables on: the usual cause is an ssh hop without this helper.
+
 ## Symptom: one key shows every harness
 
 You have several tmux sessions, harnesses in each, and typing in any of them updates the same key. Cause: all sessions inherited one `ORCA_PANE_KEY` from the tmux server, so Orca holds a single agent entry and the last hook wins. Apply the setup above.

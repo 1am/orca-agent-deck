@@ -22,6 +22,7 @@ import {
 } from '@orca-agent-deck/core';
 import { appearance } from '../appearance.ts';
 import { isCurrentPi, replyAppearance, replyToPi } from './pi.ts';
+import { tmuxLocalEnvOk } from '../tmux-env.ts';
 import { KeyCanvas } from './key-canvas.ts';
 
 const HINT_MS = 3000;
@@ -230,7 +231,7 @@ export class PaneSlot extends SingletonAction {
       type: 'state',
       panes: c.listPanes((slot) => this.keyOfSlot(slot)),
       config: c.slotConfig(id),
-      tmuxHint: c.tmuxHintFor(id),
+      tmuxHint: c.tmuxHintFor(id, tmuxLocalEnvOk()),
     };
     const sig = JSON.stringify(payload);
     if (!force && sig === this.piSent) return;

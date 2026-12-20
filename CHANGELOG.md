@@ -8,6 +8,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 - **A note for remote tmux panes that send no state.** When a pane on an SSH host or paired server reads `tmux` and sends no agent state while another pane on that host does, the Setup list shows `tmux on <host>` with the likely causes (missing `update-environment` on the host, or a session attached from outside Orca). It is a note, not a warning: the Status key does not count it.
 
+- **ssh from a pane keeps the remote agent's state on the pane's key.** `scripts/orca-ssh.sh` forwards Orca's hook port and the pane's hook variables to the remote host (no sshd change), also from tmux in the pane. Recipe, security note and limits in `docs/working-with-tmux.md`. The Setup note "tmux env?" also appears for this machine when a tmux pane sends no state while local tmux is set up right.
+- **The remote tmux note also shows in the key's settings** for the pane it concerns.
+
 ### Changed
 
 - **The Stream Deck plugin runs on Node 24 in the Elgato app** (it ran on Node 20) and needs Stream Deck 7.6 or newer (was 7.1). OpenDeck still uses the Node installed on your machine.

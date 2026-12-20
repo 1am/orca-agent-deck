@@ -1387,6 +1387,7 @@ describe('remote tmux hint on a key (#243)', () => {
       pane('r:2', { hostId: R, title: 'tmux', agentType: null, lastOutputAt: out }),
       pane('r:3', { hostId: R }),
       pane('l:1', { title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('l:2'),
     ],
     statuses: [],
     omittedHostIds: [],
@@ -1404,7 +1405,10 @@ describe('remote tmux hint on a key (#243)', () => {
     expect(hint).toContain('outside Orca');
     expect(d.tmuxHintFor('s2')).toBeNull(); // empty key
     expect(d.tmuxHintFor('s3')).toBeNull(); // the sibling with state
-    expect(d.tmuxHintFor('s4')).toBeNull(); // this machine
+    expect(d.tmuxHintFor('s4')).toBeNull(); // this machine, local tmux not checked
+    // Local tmux checked and fine: a silent local tmux pane (an ssh hop) is hinted, with the ssh text.
+    expect(d.tmuxHintFor('s4', true)).toContain('over ssh');
+    expect(d.silentTmuxHosts(true).map((h) => h.name)).toContain('this machine');
   });
 
   it('is not given for a pane of a down host or while Orca is down', async () => {

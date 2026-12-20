@@ -2,6 +2,7 @@ import type { DeckState } from './status.ts';
 import type { InfoModel } from './render.ts';
 import type { DeckHostInfo } from './host.ts';
 import { TmuxHint } from './tmux-hint.ts';
+import { isLocalHost } from './host-id.ts';
 
 /** `info` is a hint that may be a false alarm: shown in the Setup list, never counted by the Status key. */
 export type CheckResult = 'ok' | 'warn' | 'fail' | 'info';
@@ -285,9 +286,9 @@ export function runChecks(f: DoctorFacts): Check[] {
       id: TmuxHint.CheckId,
       label: `${TmuxHint.Label} ${h.name}`,
       result: 'info',
-      reason: TmuxHint.Reason(h.name, h.panes),
+      reason: TmuxHint.Reason(h.name, h.panes, isLocalHost(h.hostId)),
       caption: TmuxHint.Caption,
-      hint: TmuxHint.Hint,
+      hint: isLocalHost(h.hostId) ? TmuxHint.LocalHint : TmuxHint.Hint,
     });
   }
 

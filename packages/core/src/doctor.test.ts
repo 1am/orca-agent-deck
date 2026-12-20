@@ -310,6 +310,15 @@ describe('remote tmux hint', () => {
     expect(row?.hint).toContain('outside Orca');
   });
 
+  it('words the row for this machine for the ssh hop', () => {
+    const row = runChecks({
+      ...good,
+      silentTmuxHosts: [{ hostId: 'local', name: 'this machine', panes: 1 }],
+    }).find((c) => c.id === TmuxHint.CheckId);
+    expect(row?.reason).toContain('over ssh');
+    expect(row?.hint).toContain('ssh helper');
+  });
+
   it('adds nothing without hosts', () => {
     expect(runChecks({ ...good, silentTmuxHosts: [] }).some((c) => c.id === TmuxHint.CheckId)).toBe(
       false,

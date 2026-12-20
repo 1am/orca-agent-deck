@@ -19,8 +19,17 @@ export const TmuxHint = {
   CheckId: 'tmux-env-remote',
   Label: 'tmux on',
   Caption: 'tmux env?',
-  Reason: (hostName: string, panes: number) =>
-    `${panes === 1 ? 'A tmux pane' : `${panes} tmux panes`} on ${hostName} read${panes === 1 ? 's' : ''} tmux and send no agent state, while other panes on that host do. If an agent runs there, tmux on that host may not pass Orca's variables to it`,
+  /** The name of this machine in the texts below. */
+  ThisMachine: 'this machine',
+  Reason: (hostName: string, panes: number, local = false) =>
+    `${panes === 1 ? 'A tmux pane' : `${panes} tmux panes`} on ${hostName} read${panes === 1 ? 's' : ''} tmux and send no agent state, while other panes ${local ? 'do' : 'on that host do'}. ${
+      local
+        ? "tmux here passes Orca's variables on, so if an agent runs there over ssh (plain ssh, or ssh inside tmux) it has none of them"
+        : "If an agent runs there, tmux on that host may not pass Orca's variables to it"
+    }`,
+  /** The fix for a pane on this machine: the checked local tmux is fine, so the ssh hop or an outside attach is the cause. */
+  LocalHint:
+    'For an agent started over ssh from a pane, use the ssh helper from docs/working-with-tmux.md (section "ssh from a pane"), or an Orca SSH target or a paired server instead. A session last attached from a terminal outside Orca also loses the variables: detach it, attach it from this Orca pane and restart the agent.',
   Hint: 'On that host, add to ~/.tmux.conf: set -ga update-environment "ORCA_AGENT_HOOK_PORT ORCA_AGENT_HOOK_TOKEN ORCA_AGENT_HOOK_ENDPOINT ORCA_PANE_KEY", then start a new tmux server (tmux kill-server). A session last attached from a terminal outside Orca also loses the variables: detach it, attach it from this Orca pane and restart the agent. Full setup: docs/working-with-tmux.md',
 } as const;
 
@@ -42,10 +51,12 @@ export interface SilentTmuxInput {
   /** Hosts Orca does not answer for. */
   down: ReadonlySet<string>;
   now: number;
+  /** This machine's tmux was checked and passes the hook variables on: its silent tmux panes are then hinted too. */
+  localEnvOk?: boolean;
 }
 
 /**
- * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables: the host is up, another pane
+ * Hosts whose mapped tmux panes look like they miss the Orca hook variables: the host is up, another pane
  * on it has agent state (so its hook path works), and a mapped pane that reads tmux has none and printed recently.
  * A silent tmux pane may also just have no agent in it; the hint says "if an agent runs there".
  */
@@ -55,10 +66,11 @@ export function silentTmuxHosts({
   mapped,
   down,
   now,
+  localEnvOk = false,
 }: SilentTmuxInput): SilentTmuxHost[] {
   const byHost = new Map<string, typeof panes>();
   for (const p of panes) {
-    if (p.orphaned || isLocalHost(p.hostId) || down.has(p.hostId)) continue;
+    if (p.orphaned || (isLocalHost(p.hostId) && !localEnvOk) || down.has(p.hostId)) continue;
     byHost.set(p.hostId, [...(byHost.get(p.hostId) ?? []), p]);
   }
   const hasState = (p: (typeof panes)[number]) => !!p.agentType || statusKeys.has(p.paneKey);
