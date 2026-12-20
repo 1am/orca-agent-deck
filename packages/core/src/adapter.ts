@@ -17,6 +17,8 @@ export interface PaneInfo extends PaneRef {
   handle: string;
   worktreeId: string;
   title: string;
+  /** `title` was set by the user (Set pane title, or a renamed single-pane tab): shown as is, without the tab prefix. */
+  titleSet?: boolean;
   connected: boolean;
   exitCause?: 'crash' | 'nonzero' | 'clean' | null;
   agentType: string | null;

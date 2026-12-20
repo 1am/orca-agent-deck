@@ -276,6 +276,7 @@ export class CliAdapter implements OrcaAdapter {
       // this pane. Then Orca's own title for the pane. The tab title comes last: Orca titles a tab
       // after its focused pane, so it would give every pane of the tab the focused one's name.
       title: t.paneTitle || ownTitles.get(t.tabId) || t.title || titles.get(t.tabId) || '',
+      titleSet: !!(t.paneTitle || ownTitles.get(t.tabId)),
       connected: t.connected,
       exitCause: t.exitCause ?? null,
       agentType: t.agentIdentity ?? null,

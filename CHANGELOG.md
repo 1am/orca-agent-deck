@@ -14,6 +14,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Changed
 
+- **Pane names put Orca's own pane title after the tab title** (`lead-123 · dev`), on keys, in the key settings and in the Orca panel. A title you set (Set pane title, or a renamed single-pane tab) is shown as is. A pane whose title equals its tab's shows it once, and panes of one tab that still share a name keep the `pane N` suffix. A pane without a title of its own now shows its tab's title on its key, where it showed the branch before.
 - **The Stream Deck plugin runs on Node 24 in the Elgato app** (it ran on Node 20) and needs Stream Deck 7.6 or newer (was 7.1). OpenDeck still uses the Node installed on your machine.
 
 ### Fixed

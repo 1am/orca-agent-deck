@@ -737,4 +737,13 @@ it("names panes by Orca's own pane title, not the tab title that follows focus; 
     e: 'Discord release',
     f: 'zsh',
   });
+  // Only a title the user set (Set pane title, a renamed single-pane tab) is shown without the tab prefix.
+  expect(Object.fromEntries(s.panes.map((p) => [p.leafId, p.titleSet]))).toEqual({
+    a: false,
+    b: false,
+    c: true,
+    d: false,
+    e: true,
+    f: false,
+  });
 });

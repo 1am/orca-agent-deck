@@ -12,7 +12,7 @@ import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts'
 import { PaneRegistry } from './registry.ts';
 import type { AssignResult, PressResult, Raise, SlotConfig, SlotView } from './deck-types.ts';
 import { Reconciler, bindingOf } from './reconciler.ts';
-import { PANEL_PANES_MAX, paneRows, paneSuffix, type PaneRow } from './picker.ts';
+import { PANEL_PANES_MAX, paneName, paneRows, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
 import {
@@ -37,9 +37,9 @@ function hostLabel(hostId: string | undefined, name?: string | null): string | n
   return !hostId || isLocalHost(hostId) ? null : name || 'Remote';
 }
 
-function labelOf(b: PaneBinding, suffix = ''): string {
+function labelOf(b: PaneBinding): string {
   const k = b.lastKnown;
-  return (k.paneTitle || k.branch || k.repo || b.paneKey) + suffix;
+  return k.paneTitle || k.branch || k.repo || b.paneKey;
 }
 
 /** Orca titles a pane running a tmux client `tmux`. */
@@ -764,11 +764,6 @@ export class DeckController {
     if (!b || !this.orcaRunning)
       return { state: 'unmapped', stale: false, label: '', line2: lineTwo('unmapped') };
     const pane = this.registry.get(b.paneKey, b.executionHostId);
-    // A split tab with unnamed panes: the key says which one it is.
-    const suffix = (p: PaneInfo) => {
-      const s = paneSuffix(p, this.snapshot.panes);
-      return s ? ` · ${s}` : '';
-    };
     const status = this.statusByKey.get(b.paneKey);
     const hostDown = this.snapshot.omittedHostIds.includes(b.executionHostId ?? LOCAL_HOST);
     // Trust the live agentType while the pane exists (agent exited -> plain shell); lastKnown only when offline.
@@ -789,7 +784,8 @@ export class DeckController {
     return {
       state: shown,
       stale: d.stale,
-      label: labelOf(b, pane && suffix(pane)),
+      // The name the picker shows: tab, Orca's pane title, and the position when panes of a tab share a name.
+      label: pane ? paneName(pane, this.snapshot.panes) || labelOf(b) : labelOf(b),
       agent: kind,
       host: this.hostName(b.executionHostId, b.lastKnown.host),
       focused:
