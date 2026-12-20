@@ -29,7 +29,10 @@ function glyphWidth(c: string): number {
 export const textWidth = (s: string, size: number): number =>
   [...s].reduce((w, c) => w + glyphWidth(c), 0) * size;
 
-const TOKEN = /[^\s/_.-]+[/_.-]?|\s+/g;
+/** The joiner of a composed name ("tab · pane") that follows a word; it wraps with that word and never starts a line. */
+const JOINER = '·';
+
+const TOKEN = new RegExp(`[^\\s/_.-]+[/_.-]?(?:\\s+${JOINER}(?=\\s|$))?|\\s+`, 'g');
 
 /** Greedy wrap at separators (space, / - _ .) into lines no wider than `width`; long words are hard-broken. */
 function wrap(text: string, size: number, width: number): string[] {

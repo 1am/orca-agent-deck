@@ -85,4 +85,18 @@ describe('a composed name on a key', () => {
       expect(lines.join(' ')).toContain('4:');
     }
   });
+
+  it('never starts a wrapped line with the joiner: it stays at the end of the line before', () => {
+    for (const n of [
+      '3: lead-123 · dev',
+      '3: lead-123 · ..ub/agent-deck',
+      '3: Discord release · build · pane 2',
+      '12: a-very-long-tab-title · a-very-long-pane-title · pane 12',
+    ]) {
+      const { lines } = layoutLabel(n);
+      expect(lines.length).toBeGreaterThan(1);
+      for (const l of lines) expect(l.startsWith('·')).toBe(false);
+      expect(lines.join(' ').replaceAll('.', '')).toContain('·');
+    }
+  });
 });
