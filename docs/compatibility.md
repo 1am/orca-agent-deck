@@ -30,7 +30,8 @@
 | 1.4.245 to 1.4.251 | Tested |
 | 1.4.252 to 1.4.279 | 1.4.257 and 1.4.265 used on macOS for the checks in [known-issues.md](known-issues.md); the versions in between are untested |
 | 1.4.280 | Tested on macOS (2026-11-28): the contract tests against the running Orca and the Orca plugin's scenarios on Orca's own test kit pass |
-| Newer than 1.4.280 | Untested. Newer Orca versions are expected to work, and the Status key shows the version it sees. |
+| 1.4.315 | The 1.2.0 tmux checks ran live on macOS (2026-12-20, Claude Code, Codex, Pi; local panes, a paired server, an Orca restart). The contract tests were not run against it. |
+| Other versions newer than 1.4.280 | Untested. Newer Orca versions are expected to work, and the Status key shows the version it sees. |
 
 ## Harnesses
 

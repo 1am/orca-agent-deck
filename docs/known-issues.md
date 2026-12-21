@@ -93,7 +93,7 @@ Checked: 2026-11-22 (Orca 1.4.265, macOS, `codex --no-daemon`, not reported upst
 
 ## tmux
 
-Checked: 2026-12-20 (Orca desktop 1.4.290 live, and Orca's source on main at 1.4.316; all items below still open upstream unless noted). Field checks: 2026-11-07, 2026-12-05 and 2026-12-20 (local tmux, a paired server, plain ssh and ssh from tmux; an Orca SSH workspace without an Orca server on the host is not visible to the deck; Claude Code, Codex 0.172 and Pi 1.5).
+Checked: 2026-12-20 (Orca desktop 1.4.315 live, and Orca's source on main at 1.4.316; all items below still open upstream unless noted). Field checks: 2026-11-07, 2026-12-05 and 2026-12-20 (local tmux, a paired server, plain ssh and ssh from tmux; an Orca SSH workspace without an Orca server on the host is not visible to the deck; Claude Code, Codex 0.172 and Pi 1.5).
 
 ### Agents inside tmux are not detected by Orca (stablyai/orca#7797)
 
