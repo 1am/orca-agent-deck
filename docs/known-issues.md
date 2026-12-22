@@ -137,6 +137,12 @@ Checked: 2026-12-20 (Orca desktop 1.4.315 live, and Orca's source on main at 1.4
 - **Workaround.** Keep a session in the Orca pane it was started from. Attach it only from Orca panes.
 - **Upstream.** Needs Orca to route Claude and Codex state by the tmux pane hint they already send: to the Orca pane whose tmux client shows that tmux pane now, with the env pane key only as a fallback, re-checked when attachments change. Orca's tmux status owner exists on main (v1.4.316) but takes OpenCode hooks only. The deck follows Orca's pane rows, so it has nothing to build for this: it waits for Orca. The same change would also give several agents per session (the selected window's agent).
 
+### A local tmux pane comes back outside tmux after an Orca restart
+
+- **What.** Orca reopens a local pane as a plain shell and does not run the `tmux new -A` or `tmux attach` that was in it. The tmux session itself keeps running, detached. A pane on a paired server keeps its tmux client, because that server did not restart.
+- **Deck impact.** The key stays on the same pane (field check 2026-12-22, Orca 1.4.318). A `completed` agent stays `completed` until you press the key. A local pane that was inside tmux shows a plain shell with no agent until you attach again.
+- **Workaround.** In that pane, `tmux attach -t <name>`. The agent keeps the `ORCA_PANE_KEY` it started with, so its state returns on the same key.
+
 ### Hooks from remote hosts
 
 - **Orca SSH workspaces without an Orca server on the host.** Orca's CLI and runtime list no terminals or worktrees for them (only `executionHostId: local` and the hosts that run an Orca server), and the CLI takes no host selector. The deck reads those lists, so such a pane cannot be put on a key and shows no state. Checked live 2026-12-20: a visible tmux pane in such a workspace was missing from the panel's pane list. Workaround: open the host through its Orca server (it then shows as "Remote"), or use `scripts/orca-ssh.sh` from a local pane. Needs Orca to list SSH-target terminals.
