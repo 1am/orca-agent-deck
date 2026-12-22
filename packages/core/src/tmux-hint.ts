@@ -22,7 +22,7 @@ export const TmuxHint = {
   /** The name of this machine in the texts below. */
   ThisMachine: 'this machine',
   Reason: (hostName: string, panes: number, local = false) =>
-    `${panes === 1 ? 'A tmux pane' : `${panes} tmux panes`} on ${hostName} read${panes === 1 ? 's' : ''} tmux and send no agent state, while other panes ${local ? 'do' : 'on that host do'}. ${
+    `${panes === 1 ? 'A tmux pane' : `${panes} tmux panes`} on ${hostName} ${panes === 1 ? 'reads tmux and sends' : 'read tmux and send'} no agent state, while other panes ${local ? 'do' : 'on that host do'}. ${
       local
         ? "tmux here passes Orca's variables on, so if an agent runs there over ssh (plain ssh, or ssh inside tmux) it has none of them"
         : "If an agent runs there, tmux on that host may not pass Orca's variables to it"

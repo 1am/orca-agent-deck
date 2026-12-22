@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { silentTmuxHosts, TMUX_LIVE_MS } from './tmux-hint.ts';
+import { silentTmuxHosts, TMUX_LIVE_MS, TmuxHint } from './tmux-hint.ts';
 
 const NOW = 1_800_000_000_000;
 const pane = (
@@ -94,5 +94,18 @@ describe('silentTmuxHosts', () => {
       pane('e', 'ssh:q'),
     ]);
     expect(r.map((h) => h.hostId).sort()).toEqual(['env:p', R]);
+  });
+});
+
+describe('TmuxHint.Reason', () => {
+  it('uses the singular verbs for one pane', () => {
+    expect(TmuxHint.Reason('RemoteLaptop', 1)).toContain(
+      'A tmux pane on RemoteLaptop reads tmux and sends no agent state',
+    );
+  });
+  it('uses the plural verbs for several panes', () => {
+    expect(TmuxHint.Reason('RemoteLaptop', 2)).toContain(
+      '2 tmux panes on RemoteLaptop read tmux and send no agent state',
+    );
   });
 });
