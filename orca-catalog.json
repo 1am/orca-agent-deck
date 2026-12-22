@@ -202,8 +202,8 @@
       "releases": [
         {
           "version": "1.2.0",
-          "commit": "ebe30dc4cd4ef5d6f5a3d0f66be3292f4d355928",
-          "contentHash": "d836b79f82ff819461c7eb84c317764c7875e5f8b51049aebdfb4157b3ebfca4",
+          "commit": "e35a84c9c917c29efdabdbd8d1356db4991c97c0",
+          "contentHash": "47a876863272fc8d87df02d57753e14ba8a7d88900080da5428709da285f0da5",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Agent Deck for Orca",
