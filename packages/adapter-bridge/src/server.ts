@@ -24,6 +24,8 @@ export interface BridgeServerOptions {
   deck?: () => DeckInfo;
   /** Metadata only. Never pass terminal content or tokens to the log. */
   log?: (msg: string) => void;
+  /** How long A may be away before the log says it left. Default: `DISCONNECT_LOG_GRACE_MS`. */
+  disconnectLogGraceMs?: number;
 }
 
 /** What A said in `hello`. */
@@ -36,6 +38,17 @@ type Listener = {
 };
 
 const isWindows = process.platform === 'win32';
+
+/** How long A may be away before B logs that it left: a worker that restarts or wakes up again within it is not news. */
+export const DISCONNECT_LOG_GRACE_MS = 5000;
+
+/** The log lines about A coming and going; they are logged when the state changes, not on every reconnect. */
+export const BridgeLog = {
+  ConnectedPrefix: 'A connected: ',
+  Connected: (orcaVersion: string, pluginVersion: string) =>
+    `${BridgeLog.ConnectedPrefix}Orca ${orcaVersion}, plugin ${pluginVersion}`,
+  Disconnected: 'A disconnected (idle or restarted), keeping last known state',
+} as const;
 
 /**
  * Plugin B side of the bridge. Long-lived server on a private unix socket (a named pipe on Windows), one JSON
@@ -50,6 +63,9 @@ export class BridgeServer {
   private readonly conns = new Set<Socket>();
   private socket: Socket | null = null;
   private info: ConnectionInfo | null = null;
+  /** The A the log last called connected (null once the log said it left), so a quick reconnect logs nothing. */
+  private loggedAs: string | null = null;
+  private disconnectLog: NodeJS.Timeout | null = null;
   private readonly listeners: { [K in keyof Listener]: Listener[K][] } = {
     hello: [],
     message: [],
@@ -141,6 +157,8 @@ export class BridgeServer {
   async stop(): Promise<void> {
     const server = this.server;
     this.server = null;
+    if (this.disconnectLog) clearTimeout(this.disconnectLog);
+    this.disconnectLog = null;
     // A newer B may have taken the file over: remove it only while it still names this process.
     const file = await readDiscovery(this.discoveryPath);
     if (file?.pid === process.pid && file.token === this.token)
@@ -269,7 +287,11 @@ export class BridgeServer {
           orcaVersion: msg.orcaVersion,
           pluginVersion: msg.pluginVersion,
         };
-        this.opts.log?.(`A connected: Orca ${msg.orcaVersion}, plugin ${msg.pluginVersion}`);
+        if (this.disconnectLog) clearTimeout(this.disconnectLog);
+        this.disconnectLog = null;
+        const line = BridgeLog.Connected(msg.orcaVersion, msg.pluginVersion);
+        if (this.loggedAs !== line) this.opts.log?.(line);
+        this.loggedAs = line;
         this.send({
           v: PROTOCOL_VERSION,
           type: 'helloAck',
@@ -291,10 +313,24 @@ export class BridgeServer {
       settle();
       if (this.socket !== ws) return;
       this.socket = null;
-      this.opts.log?.('A disconnected (idle or restarted), keeping last known state');
+      // Listeners hear it at once; the log waits, so a worker that comes straight back leaves no line.
+      if (this.disconnectLog) clearTimeout(this.disconnectLog);
+      this.disconnectLog = null;
+      // A stopped server logs nothing more: its connections close after stop() cleared the timer.
+      if (this.server) this.armDisconnectLog();
       for (const fn of this.listeners.disconnect) fn();
     });
     ws.on('error', () => ws.destroy());
+  }
+
+  /** Logs that A left unless it is back (or this server stopped) within the grace period. */
+  private armDisconnectLog(): void {
+    this.disconnectLog = setTimeout(() => {
+      this.disconnectLog = null;
+      this.loggedAs = null;
+      this.opts.log?.(BridgeLog.Disconnected);
+    }, this.opts.disconnectLogGraceMs ?? DISCONNECT_LOG_GRACE_MS);
+    this.disconnectLog.unref();
   }
 }
 
