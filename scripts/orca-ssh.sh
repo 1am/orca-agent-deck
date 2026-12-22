@@ -13,6 +13,8 @@
 #   -h, --help       this text
 #
 # Run it inside the Orca pane whose key should show the remote agent (also inside local tmux in that pane).
+# Two panes to the same host need their own --session NAME each. With the default name the second pane attaches to
+# the first pane's session, and its key stays empty (the agent reports to the first pane's key).
 # The remote host needs Orca's hook scripts and the Claude / Codex hook config (present when Orca runs there), tmux,
 # and curl. Start Codex there with `codex --no-daemon`.
 #

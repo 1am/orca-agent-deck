@@ -117,6 +117,12 @@ Checked: 2026-12-20 (Orca desktop 1.4.315 live, and Orca's source on main at 1.4
 - **Upstream progress.** Orca PR #24737 (merged) shows only the selected tmux pane's status, but in 1.4.299 still for OpenCode only. Claude (since 1.4.248) and Codex (0.172) hooks send their tmux pane and socket (`X-Orca-Tmux-Pane`), but Orca reads it only when an agent process first claims a pane, to refuse a claim from a tmux pane another Orca pane shows. It does not give Claude or Codex per-window status. Several agents per session stay unsupported.
 - **Related, closed.** stablyai/orca#37799 (restore resumed another worktree's conversation through the inherited pane key) was closed on 2026-12-01: Orca no longer writes a resume record for an agent inside tmux. Which key lights is unchanged.
 
+### Two panes to one host with the helper share a session unless named (field check 2026-12-22)
+
+- **What.** `scripts/orca-ssh.sh` names the remote tmux session `orca` by default. A second pane run against the same host attaches to that session instead of starting its own, so the agent keeps reporting to the first pane's key.
+- **Deck impact.** The second pane's key mirrors the screen with no agent: its working and completed come from the shell-activity fallback, about 8 s late.
+- **Workaround.** `--session NAME`, a different name for each pane.
+
 ### Codex's shared daemon reports every Codex to one pane (not reported upstream)
 
 - **What.** Codex (seen in 0.167, unchanged in Orca 1.4.299: the Codex hook still reads `ORCA_PANE_KEY` from the hook process) runs its sessions in one shared background server, `codex app-server`, that stays alive across TUIs. Every `codex` TUI connects to it, and Codex runs its hooks inside the daemon, with the daemon's environment. Orca's hook command reads `ORCA_PANE_KEY` from that environment, so every Codex on the host reports under the pane key of whichever pane started the daemon, even after that pane or its tmux server is gone. Not tmux-specific, but tmux makes it likelier: the daemon outlives sessions. Field check (2026-11-07): the daemon dated from the day before and carried the key of a pane running plain zsh; the Codex pane got no `agentIdentity` and the zsh pane read "Codex ready". On an SSH host the daemon carried the key of a pane in another, closed worktree, so Codex state went nowhere.

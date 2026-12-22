@@ -41,7 +41,7 @@ tmux show-environment ORCA_PANE_KEY
 
 Each session must print a different value. `orca worktree ps --json` should then list one agent per pane. If two sessions print the same key, they will still share a key on the deck.
 
-Not yet verified end to end: that `update-environment` gives a session started from a second Orca pane its own key (the check above is the test). Please report the result in an issue.
+Checked (C8, 2026-12-22): with the `update-environment` lines, two local tmux sessions started from two Orca panes each hold their own `ORCA_PANE_KEY`. Not yet seen on the deck with an agent in each.
 
 ## ssh from a pane
 
@@ -56,6 +56,8 @@ Run it in the Orca pane whose key should show the remote agent (it works the sam
 1. opens one ssh connection with a reverse forward of Orca's hook port (`-R 127.0.0.1:<random remote port>:127.0.0.1:<hook port>`), bound to the remote's loopback;
 2. sends this pane's `ORCA_*` variables over ssh stdin into a private temporary file that the remote shell sources and deletes, with the forwarded port in place of the local one and `ORCA_AGENT_HOOK_ENDPOINT` left out (the remote Orca's own endpoint file would override port and token);
 3. starts a tmux session (or, with `--no-tmux`, a login shell) there. Start Claude Code, or `codex --no-daemon`, in it, in a folder you trust.
+
+**One `--session NAME` per pane.** When two Orca panes go to the same host, give each its own name (`--session t4`, `--session t5`). With the default name (`orca`) the second run attaches to the first pane's session: the agent there keeps reporting to the first pane's key, and the second key only mirrors the screen and stays without an agent.
 
 State then lands on the key of the pane you ran the script in. `--check` only runs the pre-checks and probes the forward. No sshd change (`AcceptEnv`/`SendEnv`) and no sudo.
 
