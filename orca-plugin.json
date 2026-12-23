@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "agent-deck",
   "name": "Agent Deck for Orca",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "See at a glance which Orca agent needs you. Each pane gets a Stream Deck key that shows its state and focuses the pane when pressed.",
   "icon": "orca-plugin/images/icon.png",
   "cover": {

@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import {
   action,
   type PropertyInspectorDidAppearEvent,
@@ -8,7 +6,6 @@ import {
 import {
   doctorInfo,
   runChecks,
-  tmuxMissingVars,
   type DeckController,
   type DoctorFacts,
 } from '@orca-agent-deck/core';
@@ -17,28 +14,11 @@ import { InfoKey } from './info-key.ts';
 import { currentHost } from '../host.ts';
 import { appearance } from '../appearance.ts';
 import { isCurrentPi, replyAppearance, replyToPi } from './pi.ts';
+import { readTmux, tmuxLocalEnvOk, tmuxMissing } from '../tmux-env.ts';
 import { orcaPluginState, orcaPluginVersion, refreshInstalled } from '../bridge.ts';
 
 let bin: ResolvedBin | undefined;
 void resolveOrcaBinCached().then((b) => (bin = b));
-
-// Stream Deck starts plugins with a minimal PATH, so look where tmux is usually installed.
-const TMUX = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((p) =>
-  existsSync(p),
-);
-const TMUX_TTL_MS = 60_000;
-let tmux: { missing: string[] | null; at: number } = { missing: null, at: 0 };
-
-/** Re-reads tmux's update-environment; no tmux or no server running = not checked (null). */
-function readTmux(): Promise<void> {
-  if (!TMUX) return Promise.resolve();
-  return new Promise((done) =>
-    execFile(TMUX, ['show-options', '-g', 'update-environment'], { timeout: 2000 }, (err, out) => {
-      tmux = { missing: err ? null : tmuxMissingVars(out), at: Date.now() };
-      done();
-    }),
-  );
-}
 
 /** Longest the Setup list waits for one probe; the inspector gives up after 5 s (10 s while Orca is read through the CLI). */
 const PROBE_MS = 4000;
@@ -55,10 +35,6 @@ function within(p: Promise<unknown>, ms: number): Promise<unknown> {
 
 /** Setup doctor facts. */
 function doctorFacts(c: DeckController): DoctorFacts {
-  if (Date.now() - tmux.at > TMUX_TTL_MS) {
-    tmux.at = Date.now();
-    void readTmux();
-  }
   const o = c.overview();
   return {
     orcaRunning: o.mode !== 'down',
@@ -73,7 +49,8 @@ function doctorFacts(c: DeckController): DoctorFacts {
     mappedSlots: c.mappedSlotCount(),
     orcaPlugin: orcaPluginState(),
     orcaPluginVersion: orcaPluginVersion(),
-    tmuxMissing: tmux.missing,
+    tmuxMissing: tmuxMissing(),
+    silentTmuxHosts: o.mode === 'down' ? null : c.silentTmuxHosts(tmuxLocalEnvOk()),
     host: currentHost(),
     nodeVersion: process.version,
   };

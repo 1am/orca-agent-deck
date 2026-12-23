@@ -31,6 +31,7 @@ import {
   hostListResponse,
   layoutPositions,
   repoListResponse,
+  ownTabTitles,
   tabTitles,
   activePaneKey,
   statusResponse,
@@ -248,6 +249,7 @@ export class CliAdapter implements OrcaAdapter {
     ]);
     if (!environment) this.localRead = { ps, terms, at: this.now() };
     const titles = tabTitles(terms.result.visualLayouts);
+    const ownTitles = ownTabTitles(terms.result.visualLayouts);
     const wts = new Map(ps.result.worktrees.map((w) => [w.worktreeId, w]));
     const positions = layoutPositions(terms.result.visualLayouts);
     const repos = await this.repoOrder(environment);
@@ -263,6 +265,11 @@ export class CliAdapter implements OrcaAdapter {
         positions.get(t.worktreeId)?.get(`${t.tabId}:${t.leafId}`) ?? Number.MAX_SAFE_INTEGER,
       ];
     };
+    const tabSizes = new Map<string, number>();
+    for (const t of terms.result.terminals) {
+      const k = `${t.worktreeId}/${t.tabId}`;
+      tabSizes.set(k, (tabSizes.get(k) ?? 0) + 1);
+    }
     const panes: PaneInfo[] = terms.result.terminals.map((t) => ({
       paneKey: paneKey(t.tabId, t.leafId),
       tabId: t.tabId,
@@ -270,9 +277,12 @@ export class CliAdapter implements OrcaAdapter {
       hostId: environment ? envHostId(environment) : t.executionHostId,
       handle: t.handle,
       worktreeId: t.worktreeId,
-      // A title set in Orca (set-pane-title) wins, then the Orca tab title; the terminal's own
-      // title (tmux rewrites it with the active window) is the last resort.
-      title: t.paneTitle || titles.get(t.tabId) || t.title,
+      // A title the user set wins: the pane's own (Set pane title), else a renamed tab holding only
+      // this pane. Then Orca's own title for the pane. The tab title comes last: Orca titles a tab
+      // after its focused pane, so it would give every pane of the tab the focused one's name.
+      title: t.paneTitle || ownTitles.get(t.tabId) || t.title || titles.get(t.tabId) || '',
+      titleSet: !!(t.paneTitle || ownTitles.get(t.tabId)),
+      tabPanes: tabSizes.get(`${t.worktreeId}/${t.tabId}`) ?? 1,
       connected: t.connected,
       exitCause: t.exitCause ?? null,
       agentType: t.agentIdentity ?? null,

@@ -33,29 +33,46 @@ export interface PaneRow {
 /** The panel lists at most this many panes: the frame stays far under the bridge's 256 KiB. */
 export const PANEL_PANES_MAX = 200;
 
+type NamedPane = Pick<
+  PaneInfo,
+  'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle' | 'titleSet' | 'tabPanes'
+>;
+
+/** Joins the parts of a pane's name. */
+const NAME_JOINER = ' · ';
+
 /**
- * A pane's name: its title, else its tab's title. Panes of one tab that end up with the same name get their
- * position in the tab (counted in the order Orca lists the leaves) so no two share one: "Terminal · pane 2".
- * A pane alone in its tab, or with a name of its own, gets no suffix. `panes` is every pane Orca lists.
+ * A pane's name before any position suffix. A title the user set is used as is. Otherwise Orca's own title for
+ * the pane follows the tab's title ("lead-123 · dev"). A tab of one pane that Orca titles after it shows the title
+ * once; in a tab of several panes the prefix stays even when a pane's title equals the tab's ("lead · lead").
+ * Without a tab title the pane's title stands alone, and the other way round.
  */
-export function paneName(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>[],
+export function composePaneName(
+  pane: Pick<PaneInfo, 'title' | 'tabTitle' | 'titleSet' | 'tabPanes'>,
 ): string {
-  const base = pane.title || pane.tabTitle || '';
+  const title = pane.title || '';
+  const tab = pane.tabTitle || '';
+  const alone = (pane.tabPanes ?? 1) <= 1;
+  if (pane.titleSet || !tab || !title || (title === tab && alone)) return title || tab;
+  return `${tab}${NAME_JOINER}${title}`;
+}
+
+/**
+ * A pane's name: see `composePaneName`. Panes of one tab that end up with the same name get their position in
+ * the tab (counted in the order Orca lists the leaves) so no two share one: "Terminal · pane 2". A pane alone in
+ * its tab, or with a name of its own, gets no suffix. `panes` is every pane Orca lists.
+ */
+export function paneName(pane: NamedPane, panes: readonly NamedPane[]): string {
+  const base = composePaneName(pane);
   const suffix = paneSuffix(pane, panes);
-  return suffix ? (base ? `${base} · ${suffix}` : suffix) : base;
+  return suffix ? (base ? `${base}${NAME_JOINER}${suffix}` : suffix) : base;
 }
 
 /** "pane N" when another pane of the same tab has the same name, else ''. */
-export function paneSuffix(
-  pane: Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>,
-  panes: readonly Pick<PaneInfo, 'paneKey' | 'hostId' | 'tabId' | 'title' | 'tabTitle'>[],
-): string {
+export function paneSuffix(pane: NamedPane, panes: readonly NamedPane[]): string {
   const tab = pane.tabId;
-  const nameOf = (p: Pick<PaneInfo, 'title' | 'tabTitle'>) => p.title || p.tabTitle || '';
   const siblings = panes.filter((p) => p.hostId === pane.hostId && p.tabId === tab);
-  if (siblings.filter((p) => nameOf(p) === nameOf(pane)).length < 2) return '';
+  if (siblings.filter((p) => composePaneName(p) === composePaneName(pane)).length < 2) return '';
   return `pane ${siblings.findIndex((p) => p.paneKey === pane.paneKey) + 1}`;
 }
 

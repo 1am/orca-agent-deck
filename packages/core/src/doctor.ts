@@ -1,8 +1,11 @@
 import type { DeckState } from './status.ts';
 import type { InfoModel } from './render.ts';
 import type { DeckHostInfo } from './host.ts';
+import { TmuxHint } from './tmux-hint.ts';
+import { isLocalHost } from './host-id.ts';
 
-export type CheckResult = 'ok' | 'warn' | 'fail';
+/** `info` is a hint that may be a false alarm: shown in the Setup list, never counted by the Status key. */
+export type CheckResult = 'ok' | 'warn' | 'fail' | 'info';
 export type CheckId =
   | 'orca-running'
   | 'orca-version'
@@ -15,7 +18,8 @@ export type CheckId =
   | 'hooks'
   | 'deck-host'
   | 'device'
-  | 'remote-hosts';
+  | 'remote-hosts'
+  | typeof TmuxHint.CheckId;
 
 /**
  * Orca's install link for plugin A (`orca://plugins/<publisher.id>?catalog=<official|community|git URL>`, parsed by
@@ -87,6 +91,8 @@ export interface DoctorFacts {
   hostsDown?: string[] | null;
   /** Hook variables missing from tmux's `update-environment` (see `tmuxMissingVars`). */
   tmuxMissing?: string[] | null;
+  /** Remote hosts whose mapped tmux panes look like they miss the hook variables (see `silentTmuxHosts`). */
+  silentTmuxHosts?: { hostId: string; name: string; panes: number }[] | null;
 }
 
 /** Variables Orca's agent hooks need inside tmux; without them an agent in tmux reports nothing. */
@@ -275,6 +281,17 @@ export function runChecks(f: DoctorFacts): Check[] {
     });
   }
 
+  for (const h of f.silentTmuxHosts ?? []) {
+    checks.push({
+      id: TmuxHint.CheckId,
+      label: `${TmuxHint.Label} ${h.name}`,
+      result: 'info',
+      reason: TmuxHint.Reason(h.name, h.panes, isLocalHost(h.hostId)),
+      caption: TmuxHint.Caption,
+      hint: isLocalHost(h.hostId) ? TmuxHint.LocalHint : TmuxHint.Hint,
+    });
+  }
+
   if (f.hooks) {
     for (const [harness, st] of Object.entries(f.hooks)) {
       if (st !== 'not_installed' || harness === 'codex') continue;
@@ -304,7 +321,7 @@ export function runChecks(f: DoctorFacts): Check[] {
         ? `Host not recognised (app ${f.host.version || '?'}, ${f.host.os}); set ORCA_DECK_HOST to elgato or opendeck`
         : `${f.host.host === 'elgato' ? 'Elgato Stream Deck' : 'OpenDeck'} ${f.host.version}, ${f.host.os} (by ${f.host.basis})`;
     const node = f.nodeVersion ? `, Node ${f.nodeVersion.replace(/^v/, '')}` : '';
-    // OpenDeck runs plugins on the Node installed on the machine; the Elgato app brings Node 20.
+    // OpenDeck runs plugins on the Node installed on the machine; the Elgato app brings Node 24.
     const old =
       f.nodeVersion !== undefined && Number(/^v?(\d+)/.exec(f.nodeVersion)?.[1]) < MIN_NODE_MAJOR;
     checks.push(
@@ -387,13 +404,14 @@ export function runChecks(f: DoctorFacts): Check[] {
   return checks;
 }
 
-const RANK: Record<CheckResult, number> = { ok: 0, warn: 1, fail: 2 };
+const RANK: Record<CheckResult, number> = { ok: 0, info: 0, warn: 1, fail: 2 };
 
 /** The worst check (first one wins a tie), or null when everything is fine. */
 export function worstCheck(checks: Check[]): Check | null {
   let worst: Check | null = null;
   for (const c of checks)
-    if (c.result !== 'ok' && (!worst || RANK[c.result] > RANK[worst.result])) worst = c;
+    if (c.result !== 'ok' && c.result !== 'info' && (!worst || RANK[c.result] > RANK[worst.result]))
+      worst = c;
   return worst;
 }
 

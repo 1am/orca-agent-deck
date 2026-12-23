@@ -1027,7 +1027,7 @@ describe('focus on a remote host', () => {
       repo: 'r',
       branch: 'main',
       tab: 'Tab 1',
-      name: 'build',
+      name: 'Tab 1 · build',
       host: 'box',
       remote: true,
     });
@@ -1099,7 +1099,10 @@ describe('pane names', () => {
     const { list, panel, views } = await names([split('t:1'), split('t:2')], ['s1', 's2']);
     expect(list.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
     expect(panel.map((p) => p.name)).toEqual(['Terminal · pane 1', 'Terminal · pane 2']);
-    expect([...views.values()].map((v) => v.label)).toEqual(['main · pane 1', 'main · pane 2']);
+    expect([...views.values()].map((v) => v.label)).toEqual([
+      'Terminal · pane 1',
+      'Terminal · pane 2',
+    ]);
     expect(panel[0]).toMatchObject({ repo: 'repo', branch: 'main', tab: 'Terminal' });
   });
 
@@ -1109,7 +1112,11 @@ describe('pane names', () => {
       split('t:2', { title: 'vim' }),
       split('t:3', { title: 'logs' }),
     ]);
-    expect(list.map((p) => p.name)).toEqual(['vim · pane 1', 'vim · pane 2', 'logs']);
+    expect(list.map((p) => p.name)).toEqual([
+      'Terminal · vim · pane 1',
+      'Terminal · vim · pane 2',
+      'Terminal · logs',
+    ]);
   });
 
   it('a pane alone in its tab gets no suffix and an untitled one reads as its tab', async () => {
@@ -1118,7 +1125,7 @@ describe('pane names', () => {
       ['s1'],
     );
     expect(list.map((p) => p.name)).toEqual(['Terminal', 'Other']);
-    expect(views.get('s1')?.label).toBe('main');
+    expect(views.get('s1')?.label).toBe('Terminal');
   });
 
   it('the same tab id on another host is another tab', async () => {
@@ -1375,5 +1382,49 @@ describe('pane list in Orca sidebar order', () => {
     const d = new DeckController(a, new MappingStore());
     await d.refresh([]);
     expect(d.panelPanes(() => null).map((p) => p.paneKey)).toEqual(['b:2', 'a:1', 'b:1']);
+  });
+});
+
+describe('remote tmux hint on a key', () => {
+  const R = 'ssh:r';
+  const out = Date.now() - 500;
+  const snap = (): Snapshot => ({
+    panes: [
+      pane('r:1', { hostId: R, title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('r:2', { hostId: R, title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('r:3', { hostId: R }),
+      pane('l:1', { title: 'tmux', agentType: null, lastOutputAt: out }),
+      pane('l:2'),
+    ],
+    statuses: [],
+    omittedHostIds: [],
+  });
+
+  it('is given for a silent tmux pane on a key, and for no other key', async () => {
+    const d = new DeckController(fake(snap()).a, new MappingStore(new MemoryStorage()));
+    await d.refresh(['s1', 's2', 's3', 's4']);
+    d.configure('s1', { paneKey: 'r:1', hostId: R });
+    d.configure('s3', { paneKey: 'r:3', hostId: R });
+    d.configure('s4', { paneKey: 'l:1', hostId: 'local' });
+    await d.refresh(['s1', 's2', 's3', 's4'], { force: true });
+    const hint = d.tmuxHintFor('s1');
+    expect(hint).toContain('update-environment');
+    expect(hint).toContain('outside Orca');
+    expect(d.tmuxHintFor('s2')).toBeNull(); // empty key
+    expect(d.tmuxHintFor('s3')).toBeNull(); // the sibling with state
+    expect(d.tmuxHintFor('s4')).toBeNull(); // this machine, local tmux not checked
+    // Local tmux checked and fine: a silent local tmux pane (an ssh hop) is hinted, with the ssh text.
+    expect(d.tmuxHintFor('s4', true)).toContain('over ssh');
+    expect(d.silentTmuxHosts(true).map((h) => h.name)).toContain('this machine');
+  });
+
+  it('is not given for a pane of a down host or while Orca is down', async () => {
+    const s = snap();
+    s.omittedHostIds = [R];
+    const d = new DeckController(fake(s).a, new MappingStore(new MemoryStorage()));
+    await d.refresh(['s1']);
+    d.configure('s1', { paneKey: 'r:1', hostId: R });
+    await d.refresh(['s1'], { force: true });
+    expect(d.tmuxHintFor('s1')).toBeNull();
   });
 });

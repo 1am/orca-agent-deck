@@ -1,0 +1,8 @@
+{"v":2,"name":"tmux-paired-server","description":"An agent in tmux on a pane of a paired `orca serve` server: the same push path as a local pane. Synthetic fixture; WP1 T3 decides if the real path differs.","sides":["b"],"keys":{"1":"p"}}
+{"at":0,"do":"orca.host.add","id":"runtime:peer","kind":"runtime","name":"peer"}
+{"at":0,"do":"orca.pane.add","pane":"p","agent":null,"title":"tmux","host":"runtime:peer"}
+{"at":0,"do":"expect.key","key":1,"state":"idle"}
+{"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-p","state":"working","agentType":"codex","stateStartedAt":1800000000100}}
+{"at":100,"do":"expect.key","key":1,"state":"working"}
+{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-p","state":"done","outcome":"success","agentType":"codex","stateStartedAt":1800000000200}}
+{"at":200,"do":"expect.key","key":1,"state":"completed"}

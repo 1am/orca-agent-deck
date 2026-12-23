@@ -1,5 +1,6 @@
 import type { PaneInfo, Snapshot } from './adapter.ts';
 import { LOCAL_HOST, isLocalHost } from './host-id.ts';
+import { composePaneName } from './picker.ts';
 import type { MappingStore, PaneBinding } from './mapping.ts';
 import type { PaneRegistry } from './registry.ts';
 
@@ -9,7 +10,8 @@ export function bindingOf(p: PaneInfo): PaneBinding {
   if (p.repo) lastKnown.repo = p.repo;
   if (p.branch) lastKnown.branch = p.branch;
   if (p.worktreePath) lastKnown.worktreePath = p.worktreePath;
-  if (p.title) lastKnown.paneTitle = p.title;
+  const name = composePaneName(p);
+  if (name) lastKnown.paneTitle = name;
   if (p.agentType) lastKnown.agent = p.agentType;
   if (p.hostName) lastKnown.host = p.hostName;
   return {

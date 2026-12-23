@@ -20,7 +20,13 @@ import { readDiscovery, writeDiscovery } from './discovery.ts';
 import { authMac, proofMac } from './handshake.ts';
 import { isPrivateFile } from './paths.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
-import { BridgeServer, MAX_PAYLOAD, MAX_PENDING } from './server.ts';
+import {
+  BridgeLog,
+  BridgeServer,
+  DISCONNECT_LOG_GRACE_MS,
+  MAX_PAYLOAD,
+  MAX_PENDING,
+} from './server.ts';
 import { lineSplitter } from './wire.ts';
 import { isWindows, testSocketPath } from './test-socket.ts';
 
@@ -1808,5 +1814,79 @@ describe('hiding the right sidebar', () => {
     };
     expect(await plugin.hideRightSidebar(orca, (m) => logged.push(m))).toBe(false);
     expect(logged[0]).toContain('capability_denied');
+  });
+});
+
+describe('log lines about A coming and going', () => {
+  const GRACE_MS = 150;
+  const connectedLine = BridgeLog.Connected('1.4.245', '0.1.0');
+  const aLines = () =>
+    serverLog.filter(
+      (l) => l.startsWith(BridgeLog.ConnectedPrefix) || l === BridgeLog.Disconnected,
+    );
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const quickServer = () => {
+    server = new BridgeServer({
+      discoveryPath,
+      socketPath,
+      log: (m) => serverLog.push(m),
+      disconnectLogGraceMs: GRACE_MS,
+    });
+    return server.start();
+  };
+  const connectA = async (socket: string, token: string) => {
+    const c = rawClient(socket);
+    await c.open();
+    await login(c, token);
+    await until(() => server.connection !== null);
+    return c;
+  };
+
+  it('has a grace period of a few seconds by default', () => {
+    expect(DISCONNECT_LOG_GRACE_MS).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('logs nothing more when A comes straight back', async () => {
+    const { socket, token } = await quickServer();
+    const first = await connectA(socket, token);
+    expect(aLines()).toEqual([connectedLine]);
+    first.ws.close();
+    await until(() => server.connection === null);
+    const second = await connectA(socket, token);
+    await wait(GRACE_MS * 2);
+    expect(aLines()).toEqual([connectedLine]);
+    second.ws.close();
+  });
+
+  it('logs that A left once it stays away, and that it came back after that', async () => {
+    const { socket, token } = await quickServer();
+    const first = await connectA(socket, token);
+    first.ws.close();
+    await until(() => aLines().includes(BridgeLog.Disconnected));
+    await connectA(socket, token);
+    expect(aLines()).toEqual([connectedLine, BridgeLog.Disconnected, connectedLine]);
+  });
+
+  it('logs a changed A even when it comes straight back', async () => {
+    const { socket, token } = await quickServer();
+    const first = await connectA(socket, token);
+    first.ws.close();
+    await until(() => server.connection === null);
+    const c = rawClient(socket);
+    await c.open();
+    await login(c, token, { pluginVersion: '0.2.0' });
+    await until(() => server.connection !== null);
+    await wait(GRACE_MS * 2);
+    expect(aLines()).toEqual([connectedLine, BridgeLog.Connected('1.4.245', '0.2.0')]);
+  });
+
+  it('still tells its listeners about a disconnect at once', async () => {
+    const { socket, token } = await quickServer();
+    let left = 0;
+    server.on('disconnect', () => (left += 1));
+    const c = await connectA(socket, token);
+    c.ws.close();
+    await until(() => left === 1);
+    expect(aLines()).toEqual([connectedLine]);
   });
 });

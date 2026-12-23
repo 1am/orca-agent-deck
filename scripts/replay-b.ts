@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { loadScenario } from '../packages/fake-orca/src/index.ts';
 import { changedRealState, snapshotRealState } from './replay-guard.ts';
 import { PROFILES } from '../test/replay-b/profiles.ts';
+import { starved } from '../test/replay-budget.ts';
 import { canRun, missingHost, runB } from '../test/replay-b/run-b.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -61,7 +62,14 @@ const workers = Array.from({ length: Math.min(pool, todo.length) }, async () => 
   for (let j = todo.shift(); j; j = todo.shift()) {
     const t = Date.now();
     try {
-      const { orcaCalls } = await j.run();
+      // Failed on a starved machine: one more run (see `starved`); a second failure is the failure.
+      const { orcaCalls } = await j.run().catch(async (e) => {
+        if (!starved()) throw e;
+        console.error(
+          `retrying ${j.name} on ${j.profile} once (machine load): ${(e as Error).message.split('\n')[0]}`,
+        );
+        return j.run();
+      });
       results.set(
         `${j.name}/${j.profile}`,
         `ok ${((Date.now() - t) / 1000).toFixed(1)}s${orcaCalls ? ` (${orcaCalls} orca)` : ''}`,

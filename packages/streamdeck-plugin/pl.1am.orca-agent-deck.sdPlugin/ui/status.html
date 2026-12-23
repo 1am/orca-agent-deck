@@ -56,6 +56,9 @@
       .fail .mark {
         color: #e05a50;
       }
+      .info .mark {
+        color: #7fb0ff;
+      }
       .reason,
       .hint {
         margin: 2px 0 0 18px;
@@ -98,6 +101,7 @@
         ok: { label: 'OK', path: 'M2.5 6.5l3 3 5-6' },
         warn: { label: 'Warning', path: 'M6 1.2l5.3 9.3H.7zM6 4.6v2.8M6 8.9h.01' },
         fail: { label: 'Failed', path: 'M2.5 2.5l7 7M9.5 2.5l-7 7' },
+        info: { label: 'Note', path: 'M6 5.2v3.6M6 3.1h.01' },
       };
       const SVG = 'http://www.w3.org/2000/svg';
       function markEl(result) {

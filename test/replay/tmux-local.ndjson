@@ -1,0 +1,7 @@
+{"v":2,"name":"tmux-local","description":"An agent in a local tmux session: the pane reads tmux and idle until a hook push names its pane key, then follows the pushed states. Synthetic fixture until the WP1 captures replace it.","sides":["b"],"keys":{"1":"a"}}
+{"at":0,"do":"orca.pane.add","pane":"a","agent":null,"title":"tmux"}
+{"at":0,"do":"expect.key","key":1,"state":"idle"}
+{"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"working","agentType":"claude","stateStartedAt":1800000000100}}
+{"at":100,"do":"expect.key","key":1,"state":"working"}
+{"at":150,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-a","state":"done","outcome":"success","agentType":"claude","stateStartedAt":1800000000150}}
+{"at":150,"do":"expect.key","key":1,"state":"completed"}

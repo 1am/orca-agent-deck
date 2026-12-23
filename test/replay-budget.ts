@@ -26,3 +26,15 @@ export function replayBudget(): ReplayBudget {
     perCore > MAX_SCALE ? `, capped at ${MAX_SCALE}x (load is ${perCore.toFixed(1)} per core)` : '';
   return { ms: BASE_MS * scale, note: `${BASE_MS / 1000} s x ${scale}${capped}` };
 }
+
+/**
+ * A scenario that fails while the machine is starved gets one more run: a push that expired before a slow
+ * harness read it, or output that kept streaming through a long wait, is timing, not behaviour. At least
+ * `RETRY_LOAD_PER_CORE` of load per core counts as starved; an idle machine never retries, so a real failure
+ * there stays a failure.
+ */
+export const RETRY_LOAD_PER_CORE = 2;
+
+export function starved(): boolean {
+  return loadavg()[0]! / Math.max(1, cpus().length) >= RETRY_LOAD_PER_CORE;
+}

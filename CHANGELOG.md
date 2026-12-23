@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+## [1.2.0] - 2026-12-20
+
+tmux keys, local and remote. Keys show the state of agents running inside tmux, in a local Orca pane, on an Orca server and in plain `ssh` from a pane, and the Setup list tells you when a host's tmux setup sends states to the wrong key. Panes are named after their tab and Orca's own pane title. What waits on Orca: several agents in one tmux session, and a detached or reattached session (both show the agent on the pane it started in), and Orca SSH workspaces without an Orca server on the host (their panes are not listed, so they cannot be put on a key). See [docs/working-with-tmux.md](docs/working-with-tmux.md). Update the Stream Deck plugin and the Orca plugin together.
+
+### Added
+
+- **A note for remote tmux panes that send no state.** When a pane on an SSH host or paired server reads `tmux` and sends no agent state while another pane on that host does, the Setup list shows `tmux on <host>` with the likely causes (missing `update-environment` on the host, or a session attached from outside Orca). It is a note, not a warning: the Status key does not count it.
+
+- **ssh from a pane keeps the remote agent's state on the pane's key.** `scripts/orca-ssh.sh` forwards Orca's hook port and the pane's hook variables to the remote host (no sshd change), also from tmux in the pane. Recipe, security note and limits in `docs/working-with-tmux.md`. The Setup note "tmux env?" also appears for this machine when a tmux pane sends no state while local tmux is set up right.
+- **The remote tmux note also shows in the key's settings** for the pane it concerns.
+- **tmux documentation from a live run on local, SSH, paired-server and ssh topologies:** what works and what waits on Orca (several agents per session, detach, reattach) is now stated in `docs/working-with-tmux.md`, `docs/known-issues.md` and `docs/compatibility.md`.
+
+### Changed
+
+- **Pane names put Orca's own pane title after the tab title** (`lead-123 · dev`), on keys, in the key settings and in the Orca panel. A title you set (Set pane title, or a renamed single-pane tab) is shown as is. A pane whose title equals its tab's shows it once, and panes of one tab that still share a name keep the `pane N` suffix. A pane without a title of its own now shows its tab's title on its key, where it showed the branch before.
+- **The Stream Deck plugin runs on Node 24 in the Elgato app** (it ran on Node 20) and needs Stream Deck 7.6 or newer (was 7.1). OpenDeck still uses the Node installed on your machine.
+
+### Fixed
+
+- **Keys follow the titles Orca gives each pane.** A key used to take its tab's title, which Orca changes to the focused pane's, so every pane of a tab showed the same name plus "pane N" and changed when you clicked another pane. A key now shows the pane's own Orca title; a title you set with Set pane title, or a tab you renamed that holds only that pane, still comes first.
+
 ## [1.1.0] - 2026-12-02
 
 The Attention key becomes one "what next" key: the panes that need you first, then the agents that finished while you were away, then your recent panes. The pane list in the Agent Deck panel follows Orca's sidebar, a key no longer sticks on "needs you" after you answer an agent, and Orca's plugin directory now leads with a photo of a real Stream Deck. Update the Stream Deck plugin and the Orca plugin together to get the "needs you" fix; plugins from 0.4.0 on still work with each other.

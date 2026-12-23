@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/*.sdPlugin/bin/**', 'coverage/**', 'out/**'],
+    ignores: ['**/dist/**', '**/*.sdPlugin/bin/**', 'coverage/**', 'out/**', '**/.orca/**'],
   },
   js.configs.recommended,
   {

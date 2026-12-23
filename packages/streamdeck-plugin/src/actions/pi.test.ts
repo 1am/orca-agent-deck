@@ -38,6 +38,7 @@ describe('Property Inspector routing (OpenDeck mounts a hidden PI per action)', 
         clear: vi.fn(),
         listPanes: () => [],
         slotConfig: (id: string) => ({ id }),
+        tmuxHintFor: () => null,
         refresh: vi.fn(async () => new Map()),
       };
       return { c, slot: new PaneSlot(async () => c as never) };
@@ -56,6 +57,7 @@ describe('Property Inspector routing (OpenDeck mounts a hidden PI per action)', 
         type: 'state',
         panes: [],
         config: { id: 'A' },
+        tmuxHint: null,
         context: 'A',
       });
     });

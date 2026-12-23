@@ -167,6 +167,41 @@ export function tabTitles(layouts: { root?: unknown }[] | undefined): Map<string
   return out;
 }
 
+/** The terminal leaves under a tab's `panes` tree, in layout order. */
+function tabLeaves(panes: unknown): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const o = n as Record<string, unknown>;
+    if (o['type'] === 'terminal') out.push(o);
+    for (const k of ['first', 'second', 'children']) if (k in o) walk(o[k]);
+  };
+  walk(panes);
+  return out;
+}
+
+/**
+ * tabId -> title for the tabs the user renamed that hold a single pane: the title names that pane. Orca titles
+ * a tab after its focused pane, so a tab title equal to its pane's own title says nothing about the pane, and a
+ * renamed tab with several panes names the tab, not any one of them.
+ */
+export function ownTabTitles(layouts: { root?: unknown }[] | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const o = n as Record<string, unknown>;
+    if (typeof o['tabId'] === 'string' && typeof o['title'] === 'string' && 'panes' in o) {
+      const leaves = tabLeaves(o['panes']);
+      if (o['title'] && leaves.length === 1 && leaves[0]?.['title'] !== o['title']) {
+        out.set(o['tabId'], o['title']);
+      }
+    }
+    for (const v of Object.values(o)) if (typeof v === 'object') walk(v);
+  };
+  for (const l of layouts ?? []) walk(l.root);
+  return out;
+}
+
 /**
  * The pane the user is looking at, from Orca's layout tree: the group's `activeTabId` names the
  * selected tab and that tab's `activeLeafId` the selected pane. `terminal show` cannot be used for

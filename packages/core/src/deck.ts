@@ -1,3 +1,4 @@
+import { silentTmuxHosts, TmuxHint, type SilentTmuxHost } from './tmux-hint.ts';
 import {
   isStaleHandle,
   unreadableResponse,
@@ -11,7 +12,7 @@ import { MappingStore, type PaneBinding, type SlotPosition } from './mapping.ts'
 import { PaneRegistry } from './registry.ts';
 import type { AssignResult, PressResult, Raise, SlotConfig, SlotView } from './deck-types.ts';
 import { Reconciler, bindingOf } from './reconciler.ts';
-import { PANEL_PANES_MAX, paneRows, paneSuffix, type PaneRow } from './picker.ts';
+import { PANEL_PANES_MAX, paneName, paneRows, type PaneRow } from './picker.ts';
 import { ShellActivity } from './shell-activity.ts';
 import { AckTracker, type AckSource } from './ack.ts';
 import {
@@ -36,9 +37,9 @@ function hostLabel(hostId: string | undefined, name?: string | null): string | n
   return !hostId || isLocalHost(hostId) ? null : name || 'Remote';
 }
 
-function labelOf(b: PaneBinding, suffix = ''): string {
+function labelOf(b: PaneBinding): string {
   const k = b.lastKnown;
-  return (k.paneTitle || k.branch || k.repo || b.paneKey) + suffix;
+  return k.paneTitle || k.branch || k.repo || b.paneKey;
 }
 
 /** Orca titles a pane running a tmux client `tmux`. */
@@ -196,7 +197,9 @@ export class DeckController {
   /** Devices whose keys appeared in this run (see `MappingStore.locate`). */
   private readonly seenDevices = new Set<string>();
 
-  private downHostName(hostId: string): string {
+  /** Name of any remote host (alias, the name Orca gave it, else a readable id), up or down. */
+  private hostDisplayName(hostId: string): string {
+    if (isLocalHost(hostId)) return TmuxHint.ThisMachine;
     return (
       this.hostAliases[hostId]?.trim() ||
       this.reconciler.seenHostName(hostId) ||
@@ -580,6 +583,44 @@ export class DeckController {
     return this.store.mappedCount();
   }
 
+  /**
+   * Remote hosts whose mapped tmux panes look like they miss the Orca hook variables. The activity
+   * indicator's own statuses (`synthetic`) are not agent state.
+   */
+  silentTmuxHosts(localEnvOk = false): { hostId: string; name: string; panes: number }[] {
+    return this.silentTmux(localEnvOk).map((h) => ({
+      hostId: h.hostId,
+      name: this.hostDisplayName(h.hostId),
+      panes: h.paneKeys.length,
+    }));
+  }
+
+  /** The tmux hint for the pane on this slot, only when that pane is one of the silent ones; else null. */
+  tmuxHintFor(slot: string, localEnvOk = false): string | null {
+    const key = this.store.get(slot)?.pane?.paneKey;
+    const host = key
+      ? this.silentTmux(localEnvOk).find((h) => h.paneKeys.includes(key))
+      : undefined;
+    if (!host) return null;
+    const local = isLocalHost(host.hostId);
+    return `${TmuxHint.Reason(this.hostDisplayName(host.hostId), 1, local)}. ${local ? TmuxHint.LocalHint : TmuxHint.Hint}`;
+  }
+
+  private silentTmux(localEnvOk = false): SilentTmuxHost[] {
+    if (!this.orcaRunning) return [];
+    const statusKeys = new Set(
+      [...this.statusByKey].filter(([, st]) => !st.synthetic).map(([k]) => k),
+    );
+    return silentTmuxHosts({
+      panes: this.snapshot.panes,
+      statusKeys,
+      mapped: this.store.mappedPaneKeys(),
+      down: new Set(this.snapshot.omittedHostIds),
+      now: Date.now(),
+      localEnvOk,
+    });
+  }
+
   /** Health plus urgent count, from the latest refresh. Omitted hosts keep their keys' last state: not down. */
   overview(): Overview {
     const urgent = this.urgentPanes();
@@ -592,7 +633,7 @@ export class DeckController {
       unsupported: this.health.unsupported,
       badResponse: this.orcaRunning && this.readFailure !== null,
       hostsDown: down.length,
-      hostsDownNames: down.map((id) => this.downHostName(id)),
+      hostsDownNames: down.map((id) => this.hostDisplayName(id)),
       urgent: urgent.length,
       topState: urgent[0]?.state ?? null,
       offDeck: urgent.filter((u) => !onKeys.has(u.pane.paneKey)).length,
@@ -723,11 +764,6 @@ export class DeckController {
     if (!b || !this.orcaRunning)
       return { state: 'unmapped', stale: false, label: '', line2: lineTwo('unmapped') };
     const pane = this.registry.get(b.paneKey, b.executionHostId);
-    // A split tab with unnamed panes: the key says which one it is.
-    const suffix = (p: PaneInfo) => {
-      const s = paneSuffix(p, this.snapshot.panes);
-      return s ? ` · ${s}` : '';
-    };
     const status = this.statusByKey.get(b.paneKey);
     const hostDown = this.snapshot.omittedHostIds.includes(b.executionHostId ?? LOCAL_HOST);
     // Trust the live agentType while the pane exists (agent exited -> plain shell); lastKnown only when offline.
@@ -748,7 +784,8 @@ export class DeckController {
     return {
       state: shown,
       stale: d.stale,
-      label: labelOf(b, pane && suffix(pane)),
+      // The name the picker shows: tab, Orca's pane title, and the position when panes of a tab share a name.
+      label: pane ? paneName(pane, this.snapshot.panes) || labelOf(b) : labelOf(b),
       agent: kind,
       host: this.hostName(b.executionHostId, b.lastKnown.host),
       focused:

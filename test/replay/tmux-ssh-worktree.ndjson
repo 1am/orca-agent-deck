@@ -1,0 +1,11 @@
+{"v":2,"name":"tmux-ssh-worktree","description":"An agent in tmux on an Orca SSH worktree: the remote pane follows pushed states, and a push for the other pane does not touch it. Synthetic fixture until the WP1 captures replace it.","sides":["b"],"keys":{"1":"r","2":"a"}}
+{"at":0,"do":"orca.host.add","id":"ssh-1","kind":"ssh","name":"remote"}
+{"at":0,"do":"orca.pane.add","pane":"r","agent":null,"title":"tmux","host":"ssh-1"}
+{"at":0,"do":"orca.pane.add","pane":"a","agent":null,"title":"tmux"}
+{"at":0,"do":"expect.key","key":1,"state":"idle"}
+{"at":100,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-r","state":"working","agentType":"claude","stateStartedAt":1800000000100}}
+{"at":100,"do":"expect.key","key":1,"state":"working"}
+{"at":100,"do":"expect.key","key":2,"state":"idle"}
+{"at":200,"do":"bridge.frame","from":"a","frame":{"type":"agentStatus","paneKey":"tab-1:leaf-r","state":"done","outcome":"success","agentType":"claude","stateStartedAt":1800000000200}}
+{"at":200,"do":"expect.key","key":1,"state":"completed"}
+{"at":200,"do":"expect.key","key":2,"state":"idle"}
