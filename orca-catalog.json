@@ -201,9 +201,9 @@
       "categories": [],
       "releases": [
         {
-          "version": "1.2.0",
-          "commit": "e35a84c9c917c29efdabdbd8d1356db4991c97c0",
-          "contentHash": "47a876863272fc8d87df02d57753e14ba8a7d88900080da5428709da285f0da5",
+          "version": "1.2.1",
+          "commit": "e3a92e3f442bbd287637a8500b8a8a71a8774ffb",
+          "contentHash": "c4d26822209659314ec8efb594a0206cd3540b9cd2608e147e3d50807e364e1d",
           "execution": "trusted-worker",
           "minimumOrca": "1.4.248",
           "name": "Agent Deck for Orca",
@@ -275,6 +275,50 @@
               }
             ]
           }
+        },
+        {
+          "version": "1.2.0",
+          "commit": "e35a84c9c917c29efdabdbd8d1356db4991c97c0",
+          "contentHash": "47a876863272fc8d87df02d57753e14ba8a7d88900080da5428709da285f0da5",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Agent Deck for Orca",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Agent Deck"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Open panel"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Show status"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Record events"
+            },
+            {
+              "kind": "commands",
+              "name": "Agent Deck: Uninstall"
+            },
+            {
+              "kind": "events",
+              "name": "agent.status.changed"
+            },
+            {
+              "kind": "keybindings",
+              "name": "Mod+Alt+K",
+              "detail": "deck.map"
+            },
+            {
+              "kind": "statusBarItems",
+              "name": "Agent Deck"
+            }
+          ],
+          "capabilities": ["agent:read", "workspace:write"]
         },
         {
           "version": "1.1.0",
