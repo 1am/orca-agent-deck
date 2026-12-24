@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-24
+
 ### Fixed
 
 - **A pane title you set keeps its tab's name.** A pane titled `lead` in the tab `auto-dev` reads `auto-dev · lead` on its key, in the key settings and in the Orca panel, where it read `lead` before. A title equal to the tab's still shows once.
