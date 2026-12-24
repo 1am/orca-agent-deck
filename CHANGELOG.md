@@ -2,13 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
 ## [1.2.1] - 2026-12-24
 
 ### Added
 
 - **core:** agent icons from Orca v1.4.321 (Gemini, MiniMax Code, Reasonix)
-
-## [Unreleased]
 
 ## [1.2.0] - 2026-12-20
 
