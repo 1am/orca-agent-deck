@@ -22,19 +22,19 @@ jobs:
       # Prettier wants LF: do not let the Windows checkout turn files into CRLF.
       - if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
       # The Elgato app runs the plugin on its bundled Node 24 and OpenDeck uses the Node on the machine: the replay suite
       # runs the built plugin on 24 (Linux; macOS and Windows use the Node below). Captured here, before the Node that runs the scripts.
       - if: runner.os == 'Linux'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
       - if: runner.os == 'Linux'
         run: echo "NODE_SD=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
