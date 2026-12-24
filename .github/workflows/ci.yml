@@ -1,7 +1,16 @@
 name: CI
+# Pull requests are checked by their pull_request run; a push runs CI only on main, where the
+# Release workflow waits for it. One run per commit keeps the scarce macOS runners for what counts.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer commit cancels the older run of the same pull request. Runs on main always finish: each
+# one decides whether its commit is released.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
