@@ -30,8 +30,16 @@ describe('composePaneName', () => {
     );
   });
 
-  it('uses a title the user set as is, without the tab', () => {
-    expect(composePaneName(pane('a', { title: 'build', set: true }))).toBe('build');
+  it('puts a title the user set after the tab title too, in a tab of any size', () => {
+    for (const panes of [1, 4]) {
+      const p = pane('a', { title: 'lead', tabTitle: 'auto-dev', set: true, panes });
+      expect(composePaneName(p)).toBe('auto-dev · lead');
+    }
+  });
+
+  it('shows a title the user set once when the tab has the same one', () => {
+    const p = pane('a', { title: 'build', tabTitle: 'build', set: true, panes: 4 });
+    expect(composePaneName(p)).toBe('build');
   });
 
   it('does not repeat the tab title when the pane title equals it', () => {
@@ -75,11 +83,14 @@ describe('paneName', () => {
 
   it('tells two user-titled panes of the same title apart too', () => {
     const panes = [pane('a', { title: 'x', set: true }), pane('b', { title: 'x', set: true })];
-    expect(paneName(panes[1]!, panes)).toBe('x · pane 2');
+    expect(paneName(panes[1]!, panes)).toBe('lead-123 · x · pane 2');
   });
 
   it('a user title does not collide with an untitled pane that composes to the same text', () => {
-    const panes = [pane('a', { title: 'lead-123 · dev', set: true }), pane('b', { title: 'dev' })];
+    const panes = [
+      pane('a', { title: 'lead-123 · dev', set: true, tabTitle: null }),
+      pane('b', { title: 'dev' }),
+    ];
     expect(paneName(panes[0]!, panes)).toBe('lead-123 · dev · pane 1');
   });
 

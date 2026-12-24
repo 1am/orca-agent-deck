@@ -42,10 +42,10 @@ type NamedPane = Pick<
 const NAME_JOINER = ' · ';
 
 /**
- * A pane's name before any position suffix. A title the user set is used as is. Otherwise Orca's own title for
- * the pane follows the tab's title ("lead-123 · dev"). A tab of one pane that Orca titles after it shows the title
- * once; in a tab of several panes the prefix stays even when a pane's title equals the tab's ("lead · lead").
- * Without a tab title the pane's title stands alone, and the other way round.
+ * A pane's name before any position suffix: the tab's title, then the pane's ("lead-123 · dev"), whether the user
+ * set the pane title or Orca did. A title equal to the tab's shows once, except for panes Orca titled in a tab of
+ * several, where the prefix stays ("lead · lead"). Without a tab title the pane's title stands alone, and the
+ * other way round.
  */
 export function composePaneName(
   pane: Pick<PaneInfo, 'title' | 'tabTitle' | 'titleSet' | 'tabPanes'>,
@@ -53,7 +53,7 @@ export function composePaneName(
   const title = pane.title || '';
   const tab = pane.tabTitle || '';
   const alone = (pane.tabPanes ?? 1) <= 1;
-  if (pane.titleSet || !tab || !title || (title === tab && alone)) return title || tab;
+  if (!tab || !title || (title === tab && (pane.titleSet || alone))) return title || tab;
   return `${tab}${NAME_JOINER}${title}`;
 }
 
