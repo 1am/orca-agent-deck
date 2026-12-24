@@ -1,9 +1,15 @@
 name: Release
-# A push to main whose package.json version has no tag yet builds and publishes that release; the
-# tag is created with it. Runs in the public repository only.
+# A push to main whose package.json version has no tag yet builds and publishes that release, once CI
+# has passed for that commit; the tag is created with it. A failed CI run releases nothing, and a rerun
+# that passes releases then. Runs in the public repository only.
+# Override: "Run workflow" (workflow_dispatch) on main releases main's newest commit without waiting
+# for CI, for when CI cannot finish (no GitHub macOS runner). The checks below still run, on Linux.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,7 +20,14 @@ concurrency: release
 
 jobs:
   version:
-    if: github.repository == '1am/orca-agent-deck'
+    # A CI run of a push to main that passed, or a manual run on main. After CI, github.sha is main's
+    # newest commit, not the commit CI checked: every step uses the CI run's head_sha when there is one.
+    if: >-
+      github.repository == '1am/orca-agent-deck' && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -22,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
       - id: v
         run: |
@@ -40,9 +54,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: v${{ needs.version.outputs.version }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0 # release notes fall back to the commits since the previous tag
       - uses: pnpm/action-setup@v4
         with:
@@ -79,7 +95,7 @@ jobs:
         run: |
           flags=""
           case "$TAG" in *-*) flags="--prerelease" ;; esac
-          gh release create "$TAG" $flags --target "$GITHUB_SHA" \
+          gh release create "$TAG" $flags --target "$SHA" \
             --title "Agent Deck for Orca ${TAG#v}" \
             --notes-file dist/RELEASE_NOTES.md \
             dist/*.streamDeckPlugin dist/*.zip dist/collect-diagnostics.mjs dist/SHA256SUMS

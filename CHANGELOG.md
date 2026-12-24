@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-24
+
+### Added
+
+- **core:** agent icons from Orca v1.4.321 (Gemini, MiniMax Code, Reasonix)
+
 ## [1.2.0] - 2026-12-20
 
 tmux keys, local and remote. Keys show the state of agents running inside tmux, in a local Orca pane, on an Orca server and in plain `ssh` from a pane, and the Setup list tells you when a host's tmux setup sends states to the wrong key. Panes are named after their tab and Orca's own pane title. What waits on Orca: several agents in one tmux session, and a detached or reattached session (both show the agent on the pane it started in), and Orca SSH workspaces without an Orca server on the host (their panes are not listed, so they cannot be put on a key). See [docs/working-with-tmux.md](docs/working-with-tmux.md). Update the Stream Deck plugin and the Orca plugin together.
